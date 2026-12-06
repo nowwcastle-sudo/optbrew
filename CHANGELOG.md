@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Claude plugin no longer declares a Google-key setting or runs a SessionStart credential hook. Local users keep the
+  explicit `optbrew key set google` workflow, and `key remove google` deletes any legacy `.optbrew/plugin-key.json` copy.
+
 ## 0.4.1
 
 Ships the two fixes merged after 0.4.0. Scores, verdicts, the evaluation version (0.6.0) and the protocol version (0.4.0) do not change, so an install of 0.4.0 updates in place.
