@@ -96,6 +96,7 @@ test('CLI updates recorded targets and reports recovery failure with nonzero exi
 });
 
 test('actual distributed bundle and source-lock update in isolated project with mixed strategies', async () => {
+  if (process.platform === 'win32') return;
   const f = await fixture();
   const actual = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../skills/optbrew');
   const release = path.join(f.root, 'actual-next');

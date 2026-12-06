@@ -19,6 +19,11 @@ describe('documented reinstall blocks replace a published 0.1.2 install and keep
       const f = await sandbox(t, { scope, strategies });
       const next = await currentManifest();
       const run = await runBlock({ shell, command, scope, f });
+      if (process.platform === 'win32' && scope === 'project') {
+        assert.notEqual(run.status, 0);
+        assert.match(`${run.stdout}${run.stderr}`, /cannot prove owner-exclusive directory ancestry/);
+        return;
+      }
       assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
       const record = await readInstallRecord(f.recordRoot);
       assert.equal(record.release_version, versions().release);

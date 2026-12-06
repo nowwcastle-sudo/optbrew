@@ -47,10 +47,12 @@ test('installed junction and physical entrypoints both audit and score; imports 
   await writeFile(contextPath, JSON.stringify(context));
   const projectRoot = path.join(root, 'project');
   await mkdir(projectRoot);
-  const installed = await install({ agents: ['codex'], scope: 'project', projectRoot,
+  const location = process.platform === 'win32' ? { scope: 'user', home: projectRoot } : { scope: 'project', projectRoot };
+  const installed = await install({ agents: ['codex'], ...location,
     bundleRoot: fileURLToPath(new URL('../skills/optbrew/', import.meta.url)) });
   assert.equal(installed.verification.status, 'valid');
-  const roots = [path.join(projectRoot, '.agents/skills/optbrew'), path.join(projectRoot, '.optbrew/install/bundle')];
+  const managed = process.platform === 'win32' ? '.optbrew/installs/user/bundle' : '.optbrew/install/bundle';
+  const roots = [path.join(projectRoot, '.agents/skills/optbrew'), path.join(projectRoot, managed)];
   for (const [index, skillRoot] of roots.entries()) {
     for (const entry of ['audit.mjs', 'cli.mjs']) {
       const imported = await runNode(['--input-type=module', '-e',
