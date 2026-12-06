@@ -647,6 +647,33 @@ describe('chrome block', async () => {
     });
   });
 
+  test('oversized rendered DOM and link text stop at the aggregate character limit', { skip }, async () => {
+    const { max_render_dom_chars: maxChars } = await import('../skills/optbrew/scripts/core/config.mjs').then(config => config.limits());
+    const pagePort = await listen(createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(`<title>bounded</title><a href="/ordinary">ordinary</a><script>
+        const oversized = document.createElement('a');
+        oversized.href = '/' + 'x'.repeat(${maxChars});
+        document.body.appendChild(oversized);
+        const tail = document.createElement('a');
+        tail.href = '/tail';
+        document.body.appendChild(tail);
+      </script>`);
+    }));
+    const origin = `http://127.0.0.1:${pagePort}`;
+    const scope = { allowed: [{ origin }], local_targets: [{ host: '127.0.0.1', port: pagePort }] };
+    await withChrome({ hostRules }, async chrome => {
+      const page = await scopedPage({ chrome, context: { scope }, budget: 100 });
+      try {
+        const result = await page.goto(`${origin}/`);
+        assert.ok(result.dom.length <= maxChars);
+        assert.deepEqual(result.links, [`${origin}/ordinary`], 'ordinary links before the evidence ceiling are preserved');
+        assert.equal(result.truncated.dom, true);
+        assert.equal(result.truncated.links, true);
+      } finally { await page.close(); }
+    });
+  });
+
   // daybreak csf_e39987f051fee9889a490040: the Fetch interception sees HTTP only. A rendered page could still reach the
   // network outside it: WebRTC ICE sends STUN over UDP, WebTransport runs over QUIC (UDP), and a WebSocket handshake is not
   // paused by Fetch. None of them may leave the browser, whatever address the page names.

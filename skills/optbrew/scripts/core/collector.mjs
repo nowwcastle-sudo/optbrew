@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { assertInScope, assertUrlInScope, urlTarget } from './scope.mjs';
-import { anchorLinks, canonicalLink } from './html.mjs';
+import { canonicalLink, visitAnchorLinks } from './html.mjs';
 import { limits, requestLimit } from './config.mjs';
 import { directTransport } from './transport.mjs';
 
@@ -170,14 +170,17 @@ export function declaredRobotsIndex(artifacts, declaredRobots, pageFinalUrl) {
 
 /**
  * Anchors (the first `max_page_links`) plus the canonical target, which the report needs in order to judge canonical consistency,
- * and the anchors past the cap (`dropped`), so a cut can be recorded and replayed.
+ * and one accepted anchor past the cap (`dropped`), so a cut can be recorded and replayed without retaining the rest.
  */
-export function pageLinks(html, base) {
-  const anchors = anchorLinks(html, base);
-  const kept = anchors.slice(0, limits().max_page_links);
+export function pageLinks(html, base, { acceptDropped = () => true } = {}) {
+  const kept = []; const keptSet = new Set(); const dropped = [];
+  visitAnchorLinks(html, base, href => {
+    if (kept.length < limits().max_page_links) { kept.push(href); keptSet.add(href); }
+    else if (!keptSet.has(href) && acceptDropped(href)) { dropped.push(href); return false; }
+  });
   const canonical = canonicalLink(html);
   if (canonical) { try { kept.push(new URL(canonical, base).href); } catch { /* malformed canonical */ } }
-  return { links: kept, dropped: anchors.slice(limits().max_page_links) };
+  return { links: kept, dropped };
 }
 
 export const links = (html, base) => pageLinks(html, base).links;
@@ -230,6 +233,12 @@ export async function collect(context, { transport, resolve, addressVetting } = 
   };
   // Links past `max_page_links` are not followed. The first one the crawl would have followed is recorded as `link_limit`, once
   // per page, so the run says it is incomplete and the report replay finds it among that page's cut links.
+  const cuttable = (url, depth) => {
+    if (depth > depthLimit || seen.size + skipped.length >= limits().max_discovered_urls) return false;
+    let normalized;
+    try { normalized = assertUrlInScope(url, scope).href; } catch { return false; }
+    return !seen.has(normalized) && !auxiliaryDocument(normalized);
+  };
   const recordCut = (dropped, depth) => {
     if (depth > depthLimit || seen.size + skipped.length >= limits().max_discovered_urls) return;
     for (const url of dropped) {
@@ -281,9 +290,10 @@ export async function collect(context, { transport, resolve, addressVetting } = 
       if (!artifact.error) ledger.push({ url: item.url, requests: used, outcome: 'response', skipped_reason: null, error: null });
       artifacts.push(artifact);
       if (!item.auxiliaryResource && artifact.status === 200 && artifact.capability === 'raw_html') {
-        const found = pageLinks(artifact.body.toString('utf8'), artifact.final_url);
+        const nextDepth = item.depth + 1;
+        const found = pageLinks(artifact.body.toString('utf8'), artifact.final_url, { acceptDropped: url => cuttable(url, nextDepth) });
         for (const next of found.links) enqueue(next, item.depth + 1);
-        recordCut(found.dropped, item.depth + 1);
+        recordCut(found.dropped, nextDepth);
       }
     }
   }
