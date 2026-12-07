@@ -40,7 +40,7 @@ for (const strategy of ['link', 'copy']) {
     await mkdir(path.join(outside, 'skills'), { recursive: true });
     const bundleRoot = await release(root, '0.1.0');
     const faultHook = async stage => { if (stage === 'before_target_write') await swapForLink(path.join(home, '.claude'), outside); };
-    await assert.rejects(install({ bundleRoot, agents: ['claude-code'], scope: 'user', home, strategy, faultHook }), /resolved path changed/);
+    await assert.rejects(install({ bundleRoot, agents: ['claude-code'], scope: 'user', home, strategy, faultHook }), /junction\/link ancestor outside trusted scope/);
     assert.deepEqual(await readdir(path.join(outside, 'skills')), [], 'nothing is left in the folder the link points to');
   });
 }
@@ -53,7 +53,7 @@ test('a managed rename whose destination parent became a link is moved back and 
   await mkdir(path.join(scope, 'b'));
   await mkdir(outside, { recursive: true });
   await assert.rejects(managedRename(scope, from, path.join(scope, 'b', 'dst'), { beforeRename: () => swapForLink(path.join(scope, 'b'), outside) }),
-    /resolved path changed/);
+    /linked ancestor/);
   assert.equal(await readFile(path.join(from, 'file.txt'), 'utf8'), 'kept');
   assert.deepEqual(await readdir(outside), []);
 });
