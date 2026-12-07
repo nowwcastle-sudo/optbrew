@@ -436,10 +436,13 @@ function checkLedger(input, audit, collection, artifacts, requireRef) {
   // links to cannot be a failed fetch or a skipped one, so fabricated entries cannot pad the total or claim a limit.
   // A `link_limit` skip must be one of a collected page's links past `max_page_links` instead.
   const known = new Set(planned); const cut = new Set();
+  const recordedCuts = new Set(entries.filter(entry => entry.outcome === 'skipped' && entry.skipped_reason === 'link_limit').map(entry => entry.url));
   const inScope = (link, into) => { try { into.add(assertUrlInScope(link, input.run_context.scope).href); } catch { /* out of scope: the collector skipped it */ } };
   for (const artifact of responded) {
     if (artifact.status !== 200 || artifact.capability !== 'raw_html' || auxiliary.has(artifact.normalized_url)) continue;
-    const found = pageLinks(requireRef(artifact.evidence_ref).text, artifact.final_url);
+    const found = pageLinks(requireRef(artifact.evidence_ref).text, artifact.final_url, { acceptDropped: link => {
+      try { return recordedCuts.has(assertUrlInScope(link, input.run_context.scope).href); } catch { return false; }
+    } });
     for (const link of found.links) inScope(link, known);
     for (const link of found.dropped) inScope(link, cut);
   }

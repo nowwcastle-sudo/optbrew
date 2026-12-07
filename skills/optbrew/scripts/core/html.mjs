@@ -15,12 +15,20 @@ const codePoint = n => Number.isSafeInteger(n) && n <= 0x10ffff && !(n >= 0xd800
 export const decodeEntities = value => String(value).replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos|nbsp));/gi,
   (match, dec, hex, name) => dec ? codePoint(Number(dec)) ?? match : hex ? codePoint(parseInt(hex, 16)) ?? match : named[name.toLowerCase()]);
 
+/** Visit absolute anchor hrefs in source order until `visit` asks to stop. */
+export function visitAnchorLinks(html, base, visit) {
+  for (const match of String(html).matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    let href;
+    try { href = new URL(decodeEntities(match[1] ?? match[2]), base).href; }
+    catch { continue; /* malformed link */ }
+    if (visit(href) === false) return;
+  }
+}
+
 /** Absolute hrefs of anchors, resolved against the response URL. */
 export function anchorLinks(html, base) {
   const out = [];
-  for (const match of String(html).matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-    try { out.push(new URL(decodeEntities(match[1] ?? match[2]), base).href); } catch { /* malformed link */ }
-  }
+  visitAnchorLinks(html, base, href => { out.push(href); });
   return out;
 }
 

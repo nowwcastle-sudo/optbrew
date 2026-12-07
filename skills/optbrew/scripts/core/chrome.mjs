@@ -315,19 +315,99 @@ function decide({ url, method }, resourceType, scope) {
 // What `fetchStatic` reports with `error.code`; any other failure is `third_party_failed`.
 const STATIC_FAILURES = { scope_rejected: 'third_party_refused', third_party_redirect: 'third_party_redirect' };
 
-const consoleText =args => args.map(arg => arg.value ?? arg.description ?? '').join(' ');
+/** Join console arguments without first materializing text past the retained evidence limit. */
+const consoleText = (args, maxChars) => {
+  let text = '';
+  for (const arg of args) {
+    if (text.length >= maxChars) break;
+    const separator = text ? ' ' : '';
+    const remaining = maxChars - text.length - separator.length;
+    if (remaining < 0) break;
+    text += separator + String(arg.value ?? arg.description ?? '').slice(0, remaining);
+  }
+  return text;
+};
 
 /**
- * What goes back from the page, cut inside the page so a page that builds a huge DOM or link list cannot fill this process
- * (daybreak csf_9b099e94a9109c6bebd137cd): at most `maxChars` of DOM and title and `maxLinks` links; `truncated` says what was cut.
+ * What goes back from the page, collected only up to fixed limits so a page that builds a huge DOM or link list cannot fill
+ * this process (daybreak csf_9b099e94a9109c6bebd137cd). DOM traversal stops at `maxChars`; rendered links stop at
+ * `maxLinks` entries or `maxChars` aggregate characters. `truncated` says when either walk stopped before the document did.
  */
 const readPage = (maxChars, maxLinks) => `(() => {
-  const dom = document.documentElement.outerHTML;
-  const anchors = document.querySelectorAll('a[href]');
-  const links = [];
-  for (let i = 0; i < anchors.length && i < ${maxLinks}; i++) links.push(anchors[i].href);
-  return JSON.stringify({ final_url: location.href, title: document.title.slice(0, ${maxChars}), dom: dom.slice(0, ${maxChars}), links,
-    truncated: { dom: dom.length > ${maxChars}, links: anchors.length > ${maxLinks} } });
+  const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const rawTextElements = new Set(['iframe', 'noembed', 'noframes', 'plaintext', 'script', 'style', 'xmp']);
+  const escapeText = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escapeAttribute = value => escapeText(value).replace(/\"/g, '&quot;');
+  const serialize = root => {
+    let dom = '';
+    let domTruncated = false;
+    const links = [];
+    let linkChars = 0;
+    let linksTruncated = false;
+    const append = part => {
+      const remaining = ${maxChars} - dom.length;
+      if (part.length <= remaining) { dom += part; return true; }
+      dom += part.slice(0, Math.max(0, remaining));
+      domTruncated = true;
+      return false;
+    };
+    const stack = [{ node: root, raw: false }];
+    while (stack.length && dom.length < ${maxChars}) {
+      const item = stack.pop();
+      if (item.close) {
+        if (!append('</' + item.name + '>')) break;
+        continue;
+      }
+      if (item.children) {
+        if (item.index < item.children.length) {
+          stack.push({ ...item, index: item.index + 1 });
+          stack.push({ node: item.children[item.index], raw: item.raw });
+        }
+        continue;
+      }
+      const node = item.node;
+      if (node.nodeType === 1) {
+        const name = node.localName;
+        const htmlElement = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+        if (!linksTruncated && name === 'a' && node.hasAttribute('href')) {
+          const href = String(node.href);
+          if (links.length >= ${maxLinks} || href.length > ${maxChars} - linkChars) linksTruncated = true;
+          else { links.push(href); linkChars += href.length; }
+        }
+        if (!append('<' + name)) break;
+        let open = true;
+        for (const attribute of node.attributes) {
+          if (!append(' ' + attribute.name + '=\"')) { open = false; break; }
+          const remaining = ${maxChars} - dom.length;
+          const source = String(attribute.value);
+          const clipped = source.slice(0, remaining);
+          if (!append(escapeAttribute(clipped)) || clipped.length < source.length || !append('\"')) {
+            domTruncated = true; open = false; break;
+          }
+        }
+        if (!open || !append('>')) break;
+        if (htmlElement && voidElements.has(name)) continue;
+        stack.push({ close: true, name });
+        const children = name === 'template' && node.content ? node.content.childNodes : node.childNodes;
+        if (children.length) stack.push({ children, index: 0, raw: htmlElement && rawTextElements.has(name) });
+      } else if (node.nodeType === 3) {
+        const remaining = ${maxChars} - dom.length;
+        const length = Math.min(node.length, remaining);
+        if (!append(item.raw ? node.substringData(0, length) : escapeText(node.substringData(0, length))) || length < node.length)
+          domTruncated = true;
+      } else if (node.nodeType === 8) {
+        if (!append('<!--')) break;
+        const remaining = ${maxChars} - dom.length;
+        const length = Math.min(node.length, remaining);
+        if (!append(node.substringData(0, length)) || length < node.length || !append('-->')) { domTruncated = true; break; }
+      }
+    }
+    if (stack.length) domTruncated = true;
+    return { dom, links, domTruncated, linksTruncated: linksTruncated || domTruncated };
+  };
+  const page = serialize(document.documentElement);
+  return JSON.stringify({ final_url: location.href, title: document.title.slice(0, ${maxChars}), dom: page.dom, links: page.links,
+    truncated: { dom: page.domTruncated, links: page.linksTruncated } });
 })()`;
 
 const INTERCEPT_ALL = { patterns: [{ urlPattern: '*' }], handleAuthRequests: true };
@@ -543,7 +623,9 @@ export async function scopedPage({ chrome, context, budget, fetchStatic = null, 
       if (consoleErrors.length >= limits().max_console_errors) { consoleDropped += 1; return; }
       consoleErrors.push(String(text ?? '').slice(0, limits().max_console_error_chars));
     };
-    on('Runtime.consoleAPICalled', ({ type, args }) => { if (type === 'error') keepConsole(consoleText(args)); });
+    on('Runtime.consoleAPICalled', ({ type, args }) => {
+      if (type === 'error') keepConsole(consoleText(args, limits().max_console_error_chars));
+    });
     on('Runtime.exceptionThrown', ({ exceptionDetails }) => { keepConsole(exceptionDetails.exception?.description ?? exceptionDetails.text); });
     await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: NO_RAW_SOCKETS, runImmediately: true });
