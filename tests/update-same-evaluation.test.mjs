@@ -32,7 +32,7 @@ async function setup(t, edit) {
   const released = path.join(temp, 'skills', 'optbrew');
   const archive = path.join(temp, 'release-0.4.0.tar');
   execFileSync('git', ['archive', '--format=tar', '--output', archive, publishedCommit, 'skills/optbrew'], { cwd: root });
-  execFileSync('tar', ['-xf', archive, '-C', temp]);
+  execFileSync('tar', ['-xf', path.basename(archive)], { cwd: temp });
   assert.equal((await manifestOf(released)).bundle_hash, published040, 'the fixture is the published 0.4.0 bundle');
   const next = path.join(temp, 'release-0.4.1');
   await copyCurrent(next);
