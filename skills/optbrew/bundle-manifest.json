@@ -904,11 +904,11 @@
     },
     {
       "path": "scripts/core/chrome.mjs",
-      "sha256": "708b9ea123de2e6bdbbeaffee979dc8ea65b1102e77c77038bdd6685ed6c03af"
+      "sha256": "e44471985968f4689e4a31057c16caeb35a3011555ee53c02a9d94e703a867aa"
     },
     {
       "path": "scripts/core/collector.mjs",
-      "sha256": "d44743f8b1a50eda22153d84f6338349d9ff4c56b115eb1d7df54a0653cb6725"
+      "sha256": "94b9075b7ba302b769a78040afa6fa4c627437ae0d2b02dc9046400475661cf7"
     },
     {
       "path": "scripts/core/compare.mjs",
@@ -972,7 +972,7 @@
     },
     {
       "path": "scripts/core/html.mjs",
-      "sha256": "9bcf0437d092f1d73741edf880556893a0fc0e2d2cb471c21a6eede1737fa8bf"
+      "sha256": "76d2faaf10c8f0390ee19ea5a6c92f978b284a3a2e7baaacf1df77036825c7d8"
     },
     {
       "path": "scripts/core/index-targets.mjs",
@@ -1052,7 +1052,7 @@
     },
     {
       "path": "scripts/core/report.mjs",
-      "sha256": "84bff9f93e3d38f66df4a313feb4c1f8398b73ef4bde40998dac8c41df018097"
+      "sha256": "cf5a18eccdc98507454566c636d3510691f384de3739a3c8d0f429d9e55c8538"
     },
     {
       "path": "scripts/core/runbooks.mjs",
@@ -1103,5 +1103,5 @@
       "sha256": "f7119e765139292f4d88685e617f91feab3615003a30eae1ff05e6bf7e561497"
     }
   ],
-  "bundle_hash": "2f1a2d11aab979c1d7d038fd943b4f64b226cf696845ad9482527eac68762315"
+  "bundle_hash": "fa544ac7632df3a5081ddaa4e0f65465843a6577ed2888d8adcb4e8f29165965"
 }
