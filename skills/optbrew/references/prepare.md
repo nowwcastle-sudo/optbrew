@@ -16,7 +16,7 @@ node "<SKILL_DIR>/scripts/cli.mjs" runbook --ids "<id>" --level <수준>
    1. 출력은 사용자에게 보낼 Markdown이다. 경로는 이미 사용자 환경에 맞게 바뀌어 있다. 런북 파일을 직접 열지 않는다. 파일에는 바뀌기 전의 자리표시가 남아 있다.
    2. 출력을 줄이거나 요약하지 않고 이 턴의 마지막 메시지에 그대로 붙인다. 그 메시지 끝에 아래 「런북 뒤」의 안내나 「내보내기」의 질문을 붙인다.
 3. 키 파일 점검. "키"를 펼치기 전에 한다. 이 점검은 파일을 읽기만 하고 아무것도 바꾸거나 지우지 않는다.
-   1. `node "<SKILL_DIR>/scripts/key.mjs" status`를 실행한다. 출력은 `google.present`와 `google.sha256_8`이고, 키 파일이 JSON 객체가 아니면 `google.corrupt: true`가 더 붙는다. `google.sources`는 값 없이 출처별 상태(`plugin_setting`·`env`·`key_file`)와 실제로 쓰이는 출처(`used`)를 보여 준다.
+   1. `node "<SKILL_DIR>/scripts/key.mjs" status`를 실행한다. 출력은 `google.present`와 `google.sha256_8`이고, 키 파일이 JSON 객체가 아니면 `google.corrupt: true`가 더 붙는다. `google.sources`는 값 없이 출처별 상태(`env`·`key_file`)와 실제로 쓰이는 출처(`used`)를 보여 준다.
    2. `google.present`가 `true`이면 키가 이미 있다. 키 런북을 펼치지 않고 그렇게 말한다.
    3. `present`가 `false`이고 `google.corrupt`가 `true`이면 키 파일이 깨진 것이다. 파일은 사용자 홈 폴더의 `.optbrew/credentials.json`이다. 그 경로를 알려 주고 "이 파일을 고치거나 지운 뒤 다시 말해 주세요"라고 한다. 키 입력 안내는 하지 않는다.
    4. 그 밖이면(`present`가 `false`이고 `corrupt`가 없음) 문제가 없다. "키"의 런북을 이어 펼친다.
