@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -16,7 +17,7 @@ import { tempDir } from './support/temp-dir.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const currentBundle = path.join(root, 'skills', 'optbrew');
 const sameEvaluationText = JSON.parse(await readFile(path.join(root, 'lib/evaluation-equivalence.json'), 'utf8'));
-const before = path.join(root, 'tests/fixtures/evaluation-0.6.0-before-docs-fix');
+const publishedCommit = 'e6bd804fe0b48c1dd07780470c239f409c081a97';
 // The bundle_hash that release 0.4.0 (commit e6bd804) published. It proves the fixture below is that release byte for byte.
 const published040 = '97358d424ea7f31110fec6c845cd6b8fcfaebe867b10bb2fd5cff9115307bac8';
 
@@ -28,12 +29,10 @@ const manifestOf = async dir => JSON.parse(await readFile(path.join(dir, 'bundle
 /** A managed install of release 0.4.0 as published, and a follow-up release built from this checkout. */
 async function setup(t, edit) {
   const temp = await tempDir('optbrew same evaluation ');
-  const released = path.join(temp, 'release-0.4.0');
-  await copyCurrent(released);
-  const versionsFile = path.join(released, 'references', 'versions.json');
-  await writeFile(versionsFile, (await readFile(versionsFile, 'utf8')).replace('"release": "0.4.1"', '"release": "0.4.0"'));
-  for (const name of ['scoring.md', 'measurement.md']) await copyFile(path.join(before, name), path.join(released, 'references', name));
-  await seal(released, '0.4.0');
+  const released = path.join(temp, 'skills', 'optbrew');
+  const archive = path.join(temp, 'release-0.4.0.tar');
+  execFileSync('git', ['archive', '--format=tar', '--output', archive, publishedCommit, 'skills/optbrew'], { cwd: root });
+  execFileSync('tar', ['-xf', archive, '-C', temp]);
   assert.equal((await manifestOf(released)).bundle_hash, published040, 'the fixture is the published 0.4.0 bundle');
   const next = path.join(temp, 'release-0.4.1');
   await copyCurrent(next);
