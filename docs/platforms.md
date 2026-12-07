@@ -12,13 +12,15 @@ Optbrew v0.4.1 contains one skill source at `skills/optbrew`. The managed CLI ca
 
 The CLI maps only these default targets. Custom roots, host policies, remote agents, and session reload behavior need host-specific checks. `--scope project --project ./site` keeps a managed installation inside an isolated project. `--scope user` addresses the user's default host paths and should be chosen deliberately.
 
+Managed project mutations require POSIX owner-controlled ancestry: the project and existing discovery directories must be owned by the invoking user and must not be group/world-writable. Writable shared ancestors are accepted only when sticky ownership protects the existing user-owned child, as `/tmp` normally does. Node exposes no descriptor-relative mutation API, and its Windows metadata cannot prove an equivalent ACL boundary, so the managed CLI refuses project install, update, rollback, recovery, and reinstall planning on Windows. User scope is unchanged; on Windows use it or one of the native host project routes below.
+
 ## Managed checkout and npm paths
 
 The [README](../README.md) shows the npm, npx, PowerShell, plugin and agent install routes. This section holds the parser-checked commands for a source checkout. Clone `https://github.com/nowwcastle-sudo/optbrew`, create an empty `site` folder, and run them from the repository root. With the npm package installed, replace `node bin/optbrew.mjs` with `optbrew`.
 
 Install into an isolated project folder, after a dry run:
 
-Bash and PowerShell use the same commands:
+Bash and PowerShell on supported POSIX systems use the same commands:
 
 ```text
 node bin/optbrew.mjs install --agents codex,claude-code,cursor,opencode,pi --scope project --project ./site --strategy copy --dry-run --json
@@ -40,7 +42,7 @@ node bin/optbrew.mjs report --input ./remote-only.json --output-dir ./report-out
 
 Check for updates, update, and roll back a managed project install:
 
-Bash and PowerShell use the same commands:
+Bash and PowerShell on supported POSIX systems use the same commands:
 
 ```text
 node bin/optbrew.mjs check-updates --json

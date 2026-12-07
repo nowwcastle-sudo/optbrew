@@ -42,8 +42,13 @@ describe('reinstall-plan refuses a tampered install record before anything could
   }
   it('an untouched record prints the targets first, the managed root last, then the installs and the doctor agents', { skip: skipUnreachable }, async t => {
     const f = await sandbox(t, { strategies: { codex: 'copy', 'claude-code': 'link' } });
-    let out = '';
-    const code = await main(['reinstall-plan', '--scope', 'project', '--project', f.project], { cwd: root, stdout: { write: s => out += s }, stderr: { write() {} } });
+    let out = '', err = '';
+    const code = await main(['reinstall-plan', '--scope', 'project', '--project', f.project], { cwd: root, stdout: { write: s => out += s }, stderr: { write: s => err += s } });
+    if (process.platform === 'win32') {
+      assert.equal(code, 1);
+      assert.match(err, /cannot prove owner-exclusive directory ancestry/);
+      return;
+    }
     assert.equal(code, 0);
     const rows = out.trimEnd().split('\n').map(line => line.split('\t'));
     assert.deepEqual(rows, [['delete-dir', f.targets[0].path], ['delete-link', f.targets[1].path], ['delete-dir', f.recordRoot],
