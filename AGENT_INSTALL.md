@@ -12,6 +12,7 @@ Package: `optbrew@0.4.1` on npm. Source: https://github.com/nowwcastle-sudo/optb
 - Show the user the planned changes (step 3) before you install.
 - Run every `npx` and `npm` command of this guide from the user's home folder (`cd ~`), never from a site or project folder. npm reads an `.npmrc` in the folder it starts from, and a project's `.npmrc` can point it at another registry that serves a fake optbrew. Keep the `--registry=https://registry.npmjs.org/` option on every command; if the user's network allows only a private npm mirror, ask the user for its URL and use that instead.
 - On Windows in PowerShell, write `npx.cmd` wherever this guide says `npx`. Plain `npx` runs `npx.ps1`, which the default execution policy blocks with "running scripts is disabled".
+- Managed `project` scope is available only on POSIX when the project and discovery ancestors are owned by the invoking user and are not group/world-writable. On Windows, or for a shared writable project, choose `user` scope or a host's native project installer; the managed CLI refuses because Node cannot bind its writes to checked directory handles there.
 
 ## 1. Ask the user two questions
 

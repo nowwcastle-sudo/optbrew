@@ -50,7 +50,16 @@ test('documented local commands parse and operate in isolated project', async ()
   for (const args of required) {
     const result = run(args.split(' '), temp);
     commands.push({ argv: [process.execPath, cli, ...args.split(' ')], cwd: temp, ...result });
-    if (args.startsWith('rollback ')) {
+    if (process.platform === 'win32' && args.startsWith('install ') && args.includes('--scope project')) {
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /cannot prove owner-exclusive directory ancestry/);
+    } else if (process.platform === 'win32' && args.startsWith('update --scope project')) {
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /install record missing/);
+    } else if (process.platform === 'win32' && args.startsWith('rollback --scope project')) {
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /install record missing/);
+    } else if (args.startsWith('rollback ')) {
       // A fresh install has no retained earlier version. This must reach that boundary, not fail argument parsing.
       assert.equal(result.code, 1);
       assert.match(result.stderr, /^verified previous release not found\r?\n$/);

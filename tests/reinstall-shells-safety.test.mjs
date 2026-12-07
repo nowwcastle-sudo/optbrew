@@ -51,6 +51,11 @@ describe('documented reinstall blocks refuse tampering, follow the CLI home and 
       // The first run got as far as deleting the first target and then stopped; the record and the second target remain.
       await rm(f.targets[0].path, { recursive: true, force: true });
       const run = await runBlock({ shell, command, scope: 'project', f });
+      if (process.platform === 'win32') {
+        assert.notEqual(run.status, 0);
+        assert.match(`${run.stdout}${run.stderr}`, /cannot prove owner-exclusive directory ancestry/);
+        return;
+      }
       assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
       const report = await doctor({ agents, ...f.where });
       assert.ok(report.targets.every(x => x.registered && x.hash_ok), JSON.stringify(report));

@@ -40,7 +40,7 @@ for (const strategy of ['link', 'copy']) {
     await mkdir(path.join(outside, 'skills'), { recursive: true });
     const bundleRoot = await release(root, '0.1.0');
     const faultHook = async stage => { if (stage === 'before_target_write') await swapForLink(path.join(home, '.claude'), outside); };
-    await assert.rejects(install({ bundleRoot, agents: ['claude-code'], scope: 'user', home, strategy, faultHook }), /resolved path changed/);
+    await assert.rejects(install({ bundleRoot, agents: ['claude-code'], scope: 'user', home, strategy, faultHook }), /junction\/link ancestor outside trusted scope/);
     assert.deepEqual(await readdir(path.join(outside, 'skills')), [], 'nothing is left in the folder the link points to');
   });
 }
@@ -53,9 +53,53 @@ test('a managed rename whose destination parent became a link is moved back and 
   await mkdir(path.join(scope, 'b'));
   await mkdir(outside, { recursive: true });
   await assert.rejects(managedRename(scope, from, path.join(scope, 'b', 'dst'), { beforeRename: () => swapForLink(path.join(scope, 'b'), outside) }),
-    /resolved path changed/);
+    /linked ancestor/);
   assert.equal(await readFile(path.join(from, 'file.txt'), 'utf8'), 'kept');
   assert.deepEqual(await readdir(outside), []);
+});
+
+// A path check is a durable boundary only when another OS principal cannot rename the checked project ancestors.
+test('project install refuses group-writable discovery ancestry before creating managed state', async () => {
+  if (process.platform === 'win32') return;
+  const root = await tempDir('optbrew-project-perm-');
+  const projectRoot = path.join(root, 'project');
+  await mkdir(path.join(projectRoot, '.agents'), { recursive: true });
+  await chmod(path.join(projectRoot, '.agents'), 0o770);
+  const bundleRoot = await release(root, '0.1.0');
+  await assert.rejects(install({ bundleRoot, agents: ['codex'], scope: 'project', projectRoot }), /not owner-exclusive/);
+  await assert.rejects(stat(path.join(projectRoot, '.optbrew')), { code: 'ENOENT' });
+});
+
+test('project install refuses a replaceable ancestor above an owner-only project', async () => {
+  if (process.platform === 'win32') return;
+  const root = await tempDir('optbrew-project-parent-');
+  const shared = path.join(root, 'shared'), projectRoot = path.join(shared, 'project');
+  await mkdir(projectRoot, { recursive: true, mode: 0o700 });
+  await chmod(shared, 0o777);
+  const bundleRoot = await release(root, '0.1.0');
+  await assert.rejects(install({ bundleRoot, agents: ['claude-code'], scope: 'project', projectRoot }), /concurrently writable/);
+  await assert.rejects(stat(path.join(projectRoot, '.optbrew')), { code: 'ENOENT' });
+});
+
+test('project managed rename refuses a group-writable destination parent', async () => {
+  if (process.platform === 'win32') return;
+  const scope = await tempDir('optbrew-project-rename-');
+  const from = path.join(scope, 'a', 'src'), parent = path.join(scope, 'b');
+  await mkdir(from, { recursive: true });
+  await writeFile(path.join(from, 'file.txt'), 'kept');
+  await mkdir(parent);
+  await chmod(parent, 0o770);
+  await assert.rejects(managedRename(scope, from, path.join(parent, 'dst'), { project: true }), /not owner-exclusive/);
+  assert.equal(await readFile(path.join(from, 'file.txt'), 'utf8'), 'kept');
+  assert.deepEqual(await readdir(parent), []);
+});
+
+test('managed project scope fails closed when owner-exclusive ancestry cannot be established', async () => {
+  if (process.platform !== 'win32') return;
+  const root = await tempDir('optbrew-project-platform-');
+  const bundleRoot = await release(root, '0.1.0');
+  await assert.rejects(install({ bundleRoot, agents: ['codex'], scope: 'project', projectRoot: path.join(root, 'project') }),
+    /cannot prove owner-exclusive directory ancestry/);
 });
 
 // daybreak csf_0274d90e248e: owner exports and raw bodies are owner-only on POSIX. Windows keeps the profile's inherited ACL.

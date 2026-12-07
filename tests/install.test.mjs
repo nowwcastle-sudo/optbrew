@@ -106,6 +106,7 @@ test('copy requires explicit strategy and records it', async () => {
 });
 
 test('project mapping and missing registered link are detected', async () => {
+  if (process.platform === 'win32') return;
   const { root, bundleRoot } = await fixture();
   const projectRoot = path.join(root, 'project (한글)');
   const target = resolveTargets({ agents: ['pi'], scope: 'project', projectRoot })[0].path;
@@ -229,6 +230,7 @@ test('installer rechecks outstanding journal after obtaining its lock', async ()
 });
 
 test('final review M3: the recovery hint uses literal single quotes for PowerShell and POSIX shells', async () => {
+  if (process.platform === 'win32') return;
   const { root, bundleRoot } = await fixture();
   const projectRoot = path.join(root, "proj $HOME $(x) it's");
   const managed = path.join(path.resolve(projectRoot), '.optbrew/install');
