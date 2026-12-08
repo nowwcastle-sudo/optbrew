@@ -215,6 +215,9 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.equal(main.attributes['data-theme'], 'dark');
   dashboard.click('Light');
   assert.equal(main.attributes['data-theme'], 'light');
+  const scoreLedger = dashboard.nodes().find(node => node.className === 'score-ledger');
+  assert.deepEqual(scoreLedger?.children.map(column => column.className), ['score-col', 'score-col', 'score-col']);
+  assert.match(dashboardHtml, /\.score-ledger \{ border-top: 2px solid var\(--rule-strong\)/);
 
   const telemetry = dashboard.nodes().find(node => node.className === 'telemetry');
   assert.ok(telemetry);
