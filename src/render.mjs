@@ -136,8 +136,27 @@ function installObservers() {
     value: snapshot => {
       if (!snapshot) return { loaded: document.readyState === 'complete', quietMs: performance.now() - lastMutation };
       for (const [observer, update] of observers) observer.takeRecords().forEach(update);
+      const body = document.body;
+      const skipped = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'TEXTAREA', 'HEAD', 'TITLE']);
+      const blocks = new Set(('ADDRESS ARTICLE ASIDE BLOCKQUOTE BODY BR DD DIV DL DT FIELDSET FIGCAPTION FIGURE ' +
+        'FOOTER FORM H1 H2 H3 H4 H5 H6 HEADER HR LI MAIN NAV OL P PRE SECTION TABLE TD TH TR UL').split(' '));
+      const hiddenStyle = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i;
+      const parts = [];
+      function collectText(node) {
+        if (node.nodeType === Node.TEXT_NODE) parts.push(node.nodeValue);
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = node.tagName.toUpperCase();
+        if (skipped.has(tag) || node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true' ||
+          hiddenStyle.test(node.getAttribute('style') || '')) return;
+        const block = blocks.has(tag);
+        if (block) parts.push(' ');
+        for (const child of node.childNodes) collectText(child);
+        if (block) parts.push(' ');
+      }
+      if (body) collectText(body);
       return {
-        rendered_text: (document.body?.innerText ?? '').slice(0, 1024 * 1024),
+        rendered_text: (body?.innerText ?? '').slice(0, 1024 * 1024),
+        rendered_dom_chars: parts.join('').replace(/\s+/g, ' ').trim().length,
         rendered_links: Array.from(document.querySelectorAll('a[href]')).slice(0, 10000).map(element => element.href)
           .filter(href => href.length <= 4096 && /^https?:\/\//i.test(href)),
         lcp_ms: lcp, cls,
@@ -153,7 +172,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
   const lifecycle = new AbortController();
   const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), lifecycle.signal]);
   assertAllowedUrl(url, scope);
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', background: true }, undefined, signal);
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true }, undefined, signal);
   let sessionId;
   let requests = Promise.resolve();
   try {
@@ -201,10 +220,12 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installObservers.toString() + ')();' }),
       send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }),
     ]);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+    await send('Page.bringToFront').catch(() => {});
     const navigation = await send('Page.navigate', { url });
     if (navigation.errorText) throw new Error('Chrome navigation failed');
-    async function evaluate(expression) {
-      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
+    async function evaluate(expression, awaitPromise = false) {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise });
       return exceptionDetails ? null : result.value;
     }
     let loadTime = null;
@@ -216,6 +237,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       }
       await delay(50, undefined, { signal });
     }
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))', true);
     const record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
     if (!record) throw new Error('Chrome snapshot missing');
     return { ...record, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };

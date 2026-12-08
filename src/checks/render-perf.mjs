@@ -23,8 +23,11 @@ export function renderChecks({ pages, rendered }) {
       return result('render-content-loss', page, 'unknown', rendered?.reason ?? 'render_unavailable', null, { applicable: false });
     }
     const rawChars = record?.rawChars ?? page.rawChars ?? visibleText(page.html).length;
-    const reason = renderContentLoss(rawChars, renderedChars);
-    const check = result('render-content-loss', page, reason ? 'fail' : 'pass', reason, { rawChars, renderedChars });
+    const renderedDomChars = record?.rendered_dom_chars ?? record?.renderedDomChars ?? page.rendered_dom_chars;
+    const reason = renderContentLoss(rawChars, renderedChars, renderedDomChars);
+    const check = result('render-content-loss', page, reason ? 'fail' : 'pass', reason, {
+      rawChars, renderedChars, ...(Number.isFinite(renderedDomChars) ? { renderedDomChars } : {}),
+    });
     if (reason) anomalies.push(check);
     return check;
   });

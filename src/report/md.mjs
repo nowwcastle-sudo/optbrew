@@ -37,11 +37,23 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   for (const [key, plane] of Object.entries(report.planes)) {
     lines.push('- **' + m[key] + '** · ' + score(plane, m) + ' · ' + m.coverage + ' ' + plane.coverage + '%');
   }
-  lines.push('', '## ' + m.clusters, '',
-    ...rank(report).map(fix => '- **' + m.severities[fix.severity] + '** · ' + literal(fix['summary_' + lang]) +
-      ' (' + fix.affected_urls.length + ' · ' + m.affected + ')'));
+  lines.push('', '## ' + m.clusters, '');
+  for (const fix of rank(report)) {
+    const urls = fix.affected_urls ?? [];
+    const rest = urls.length - 3;
+    const samples = urls.length ? ' · ' + urls.slice(0, 3).map(literal).join(', ') + (rest > 0 ? ' (+' + rest + ')' : '') : '';
+    lines.push('- **' + m.severities[fix.severity] + '** · ' + code(fix.id) + ' · ' + code(fix.check_id) + ' · ' +
+      literal(fix['summary_' + lang]) + ' (' + urls.length + ' · ' + m.affected + samples + ')');
+  }
   if (report.sieve_anomalies.length) {
-    lines.push('', '## ' + m.sieve, '', ...report.sieve_anomalies.map(row => '- ' + literal(row.reason) + ' · ' + literal(row.url)));
+    lines.push('', '## ' + m.sieve, '');
+    for (const row of report.sieve_anomalies) {
+      const { field, observed, expected, rawChars, renderedChars } = row.evidence ?? {};
+      let detail = '';
+      if (field != null && observed != null && expected != null) detail = field + ': ' + observed + ' != ' + expected;
+      else if (rawChars != null && renderedChars != null) detail = rawChars + ' -> ' + renderedChars;
+      lines.push('- ' + literal(row.reason) + ' · ' + literal(row.url) + (detail ? ' · ' + literal(detail) : ''));
+    }
   }
   if (report.competitor) {
     const other = report.competitor;
@@ -62,14 +74,19 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const lines = ['# ' + m.fixes, '', '## ' + m.clusters, ''];
   for (const fix of rank(report)) {
     const spec = fix.fix_spec;
-    lines.push('### ' + literal(fix.id) + ' · ' + literal(m.checks[fix.check_id]?.[0] ?? fix.check_id),
+    const urls = fix.affected_urls ?? [];
+    lines.push('### ' + code(fix.id) + ' · ' + code(fix.check_id) + ' · ' + literal(m.checks[fix.check_id]?.[0] ?? fix.check_id),
       '', literal(fix['summary_' + lang]), '',
       '- ' + m.severity + ' · ' + m.severities[fix.severity],
       '- ' + m.roi + ' · ' + fix.roi_score,
       '- ' + m.layer + ' · ' + literal(m.layers[spec.layer] ?? spec.layer),
-      '- ' + m.affected + ' · ' + fix.affected_urls.length,
+      '- ' + m.affected + ' · ' + urls.length,
       '- ' + m.confidence + ' · ' + literal(m.confidences[spec.confidence] ?? spec.confidence ?? m.unknown),
       '- ' + m.verify + ' · ' + code(spec.verify_cmd));
+    if (urls.length) {
+      lines.push('- URL (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + literal(url)));
+      if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
+    }
     if (spec.candidate_files.length) {
       lines.push('- ' + m.candidates, ...spec.candidate_files.map(({ path, line, confidence }) =>
         '  - ' + code(path + ':' + line) + ' · ' + literal(m.confidences[confidence] ?? confidence)));

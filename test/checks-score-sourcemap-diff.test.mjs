@@ -246,6 +246,29 @@ test('sieve tracks repeated chrome, date markers and majority findings without o
   assert(audit.anomalies.some(row => row.url === absolute('/b') && row.reason === 'thin_page'));
   assert(audit.anomalies.some(row => row.url === absolute('/') && row.reason === 'stale_date_candidate'));
   assert(!audit.anomalies.some(row => row.url === absolute('/b') && row.reason === 'stale_date_candidate'));
+  const conflict = find(audit, 'facts-consistency', '/b');
+  assert.equal(conflict.status, 'fail');
+  assert.deepEqual(conflict.evidence.conflicts.map(row => row.reason), ['confirmed_conflict']);
+});
+
+test('inferred fact conflicts are advisory and compatible Korean brand names agree', async () => {
+  const jointName = '더청춘요양원 · 더청춘주야간보호센터';
+  const majority = '<p>기관명: ' + jointName + '</p><p>주소: 100 Main Street</p><p>전화: 02-1234-5678</p>';
+  const pages = [
+    page('/a', majority), page('/b', majority), page('/c', majority),
+    page('/brand', '<p>기관명: 더청춘</p><p>주소: 200 Side Street</p><p>전화: 02-8765-4321</p>'),
+    page('/facility', '<p>기관명: 더청춘요양원</p>'),
+  ];
+  const audit = await runAllChecks({ pages, config: { ...defaults, only: 'facts' } });
+  assert.equal(audit.inferredFacts.name, jointName);
+  const conflicts = audit.anomalies.filter(row => row.reason === 'inferred_conflict');
+  assert.deepEqual(conflicts.map(row => [row.url, row.evidence.field, row.status]), [
+    [absolute('/brand'), 'phone', 'unknown'], [absolute('/brand'), 'address', 'unknown'],
+  ]);
+  assert.equal(find(audit, 'facts-consistency', '/brand').status, 'pass');
+  assert.equal(scoreAudit({ pages, checks: audit.checks }).planes.plane1_technical.score, 100);
+  const confirmed = await runAllChecks({ pages, config: { ...defaults, only: 'facts', confirmed_facts: { name: '더청춘' } } });
+  assert.equal(find(confirmed, 'facts-consistency', '/facility').reason, 'confirmed_conflict');
 });
 
 function zipFile(name, content) {
@@ -274,9 +297,18 @@ function zipFile(name, content) {
 
 test('render loss boundaries, field tiers and both telemetry export formats', async () => {
   const pages = [page('/', '<p>Short</p>'), page('/collapse', '<p>' + body + '</p>'), page('/missing', '<p>Short</p>')];
+  const domCases = [
+    ['/ssr', 3500, 15800, null],
+    ['/visible-collapse', 50, 15800, 'rendered_content_collapsed'],
+    ['/dom-collapse', 3500, 3500, 'rendered_content_collapsed'],
+  ];
   const rendered = { available: true, rendered: [
     { url: absolute('/'), rawChars: 199, renderedChars: 600 }, { url: absolute('/collapse'), rawChars: 400, renderedChars: 199 },
   ] };
+  for (const [path, renderedChars, renderedDomChars] of domCases) {
+    pages.push(page(path, '<p>' + body + '</p>'));
+    rendered.rendered.push({ url: absolute(path), rawChars: 16000, renderedChars, rendered_dom_chars: renderedDomChars });
+  }
   const ownerExports = { gsc: zipFile('Dates.csv', 'Date,Clicks,Impressions,CTR\n2026-03-01,2,50,4%\n2026-03-02,3,50,6%\n'),
     naver: '2026.03.01 ~ 2026.03.02\n클릭수: 10\n노출수: 100\nCTR: 10%' };
   const config = { ...defaults, only: ['technical', 'cwv'], offline: false };
@@ -285,6 +317,16 @@ test('render loss boundaries, field tiers and both telemetry export formats', as
   assert.equal(find(audit, 'render-content-loss', '/').reason, 'csr_dependency');
   assert.equal(find(audit, 'render-content-loss', '/collapse').reason, 'rendered_content_collapsed');
   assert.equal(find(audit, 'render-content-loss', '/missing').status, 'unknown');
+  for (const [path, renderedChars, renderedDomChars, reason] of domCases) {
+    const row = find(audit, 'render-content-loss', path);
+    assert.equal(row.status, reason ? 'fail' : 'pass');
+    assert.equal(row.reason, reason ?? undefined);
+    assert.deepEqual(row.evidence, { rawChars: 16000, renderedChars, renderedDomChars });
+    const previews = buildPagePreviews(page(path, '<p>' + body + '</p>', {
+      rawChars: 16000, render: { rendered_text: 'x'.repeat(renderedChars), rendered_dom_chars: renderedDomChars },
+    }), origin);
+    assert.equal(previews.ai_markdown.includes('[Raw and rendered content differ substantially]'), Boolean(reason));
+  }
   assert.equal(find(audit, 'field-cwv-vitals').severity, 'P2');
   assert.equal(find(audit, 'field-cwv-vitals').reason, 'cwv_needs_improvement');
   const exports = audit.checks.filter(row => row.check_id === 'owner-export-signal');

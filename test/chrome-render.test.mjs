@@ -47,6 +47,7 @@ test('headless Chrome renders a loopback preview and collects lab metrics', { ti
     const [record] = result.rendered;
     assert.equal(record.url, url);
     assert.match(record.rendered_text, /^Rendered Title\b/);
+    assert.ok(Number.isFinite(record.rendered_dom_chars) && record.rendered_dom_chars > 0);
     const start = record.rendered_text.indexOf('<html');
     assert.ok(start > 0, 'fixture serialized the post-script DOM');
     const dom = record.rendered_text.slice(start);
@@ -54,6 +55,7 @@ test('headless Chrome renders a loopback preview and collects lab metrics', { ti
     assert.deepEqual(metaTags(dom).description, ['Client rendered description']);
     assert.deepEqual(jsonLdBlocks(dom).map(text => JSON.parse(text)), [article]);
     assert.ok(result.lab_cwv);
+    assert.ok(Number.isFinite(result.lab_cwv.lcp_ms) && result.lab_cwv.lcp_ms > 0);
     for (const key of ['lcp_ms', 'cls']) {
       const value = result.lab_cwv[key];
       assert.ok(value === null || (Number.isFinite(value) && value >= 0), key + ': ' + value);

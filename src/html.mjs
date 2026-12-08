@@ -274,9 +274,13 @@ const truncate = (value, limit) => {
   return chars.length <= limit ? value : chars.slice(0, limit - 3).join('') + '...';
 };
 
-export function renderContentLoss(rawChars, renderedChars) {
+export function renderContentLoss(rawChars, renderedChars, renderedDomChars) {
   if (!Number.isFinite(renderedChars)) return null;
   if (rawChars < 200 && renderedChars >= 600) return 'csr_dependency';
+  if (Number.isFinite(renderedDomChars)) {
+    return (renderedDomChars < rawChars * 0.5 || (rawChars >= 600 && renderedChars < 200)) ?
+      'rendered_content_collapsed' : null;
+  }
   return renderedChars < rawChars * 0.5 ? 'rendered_content_collapsed' : null;
 }
 
@@ -294,7 +298,8 @@ export function buildPagePreviews(page, baseUrl) {
   if (markdown.length > 4000) notes.push('[Truncated at 4000 characters]');
   const raw = page.rawChars ?? visibleText(html).length;
   const rendered = page.renderedChars ?? page.rendered_text?.length ?? page.render?.rendered_text?.length;
-  if (renderContentLoss(raw, rendered)) {
+  const renderedDom = page.rendered_dom_chars ?? page.render?.rendered_dom_chars;
+  if (renderContentLoss(raw, rendered, renderedDom)) {
     notes.push('[Raw and rendered content differ substantially]');
   }
   return {

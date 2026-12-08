@@ -48,6 +48,11 @@ export function normalizeFact(key, value) {
   return text.replace(/[\p{P}\p{Z}\s]+/gu, ' ').trim();
 }
 
+function nameCompatible(observedNorm, expectedNorm) {
+  return observedNorm === expectedNorm || (observedNorm.length >= 2 && expectedNorm.length >= 2 &&
+    (expectedNorm.includes(observedNorm) || observedNorm.includes(expectedNorm)));
+}
+
 function labels(html) {
   // Block boundaries keep a labelled value from consuming the next field.
   return extractAiMarkdown(html).split('\n').map(line => line.replace(/^#+\s+|^[-*]\s+/, '').trim());
@@ -146,15 +151,24 @@ export function runFactsSieve({ pages, config = {} }) {
     const conflicts = [];
     for (const key of factKeys) for (const [observed, value] of facts[i][key]) {
       for (const [reason, expected] of [['confirmed_conflict', confirmed[key]], ['inferred_conflict', inferred_summary[key]]]) {
-        if (expected && observed !== normalizeFact(key, expected)) conflicts.push({ reason, field: key, observed: value, expected });
+        if (!expected) continue;
+        const expectedNorm = normalizeFact(key, expected);
+        const compatible = reason === 'inferred_conflict' && key === 'name' ?
+          nameCompatible(observed, expectedNorm) : observed === expectedNorm;
+        if (!compatible) conflicts.push({ reason, field: key, observed: value, expected });
       }
     }
-    for (const conflict of conflicts) anomalies.push(result('facts-consistency', page, 'fail', conflict.reason, conflict));
+    const confirmedConflicts = conflicts.filter(conflict => conflict.reason === 'confirmed_conflict');
+    for (const conflict of conflicts) {
+      anomalies.push(result('facts-consistency', page,
+        conflict.reason === 'confirmed_conflict' ? 'fail' : 'unknown', conflict.reason, conflict));
+    }
     const applicable = factKeys.some(key => facts[i][key].size || confirmed[key]);
     if (applicable) {
       const observed = (confirmedKeys.length ? confirmedKeys : factKeys).some(key => facts[i][key].size);
-      checks.push(result('facts-consistency', page, conflicts.length ? 'fail' : observed ? 'pass' : 'unknown',
-        conflicts[0]?.reason ?? (observed ? null : 'facts_unobserved'), conflicts.length ? { conflicts } : null));
+      checks.push(result('facts-consistency', page, confirmedConflicts.length ? 'fail' : observed ? 'pass' : 'unknown',
+        confirmedConflicts[0]?.reason ?? (observed ? null : 'facts_unobserved'),
+        confirmedConflicts.length ? { conflicts: confirmedConflicts } : null));
     }
   }
   return { checks, anomalies, ...siteChrome, inferred_summary };

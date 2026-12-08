@@ -172,11 +172,68 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     assert.ok(blocked.find('p', 'Reason · Blocked by robots.txt'));
   }
 
-  for (const markdown of [renderReportMarkdown(report), renderFixesMarkdown(report)]) {
+  report.clusters[0].affected_urls = [
+    'https://audit.example/[sample]?a=1&b=2',
+    ...Array.from({ length: 5 }, (_, i) => 'https://audit.example/sample-' + (i + 2)),
+  ];
+  report.sieve_anomalies.push(
+    { reason: 'inferred_conflict', url: targetUrl, evidence: { field: 'name', observed: '[old]', expected: '<new>' } },
+    { reason: 'rendered_content_collapsed', url: targetUrl, evidence: { rawChars: 600, renderedChars: 0 } },
+  );
+  const reportMarkdown = renderReportMarkdown(report);
+  const fixesMarkdown = renderFixesMarkdown(report);
+  const escapedSample = 'https&#58;&#47;&#47;audit&#46;example&#47;&#91;sample&#93;&#63;a&#61;1&#38;b&#61;2';
+  for (const markdown of [reportMarkdown, fixesMarkdown]) {
     assert.ok(markdown.includes('RAW'));
     assert.doesNotMatch(markdown, /\[click\]\(|!\[image\]|```|<script>/);
     assert.match(markdown, /&#91;click&#93;/);
+    assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
+    assert.ok(markdown.includes(escapedSample));
   }
+  assert.match(reportMarkdown, /sample&#45;3 \(\+3\)\)/);
+  assert.doesNotMatch(reportMarkdown, /sample&#45;4/);
+  assert.match(reportMarkdown, /name&#58; &#91;old&#93; &#33;&#61; &#60;new&#62;/);
+  assert.match(reportMarkdown, /600 &#45;&#62; 0/);
+  assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
+  assert.match(fixesMarkdown, /sample&#45;5\n  - \.\.\. \(\+1\)/);
+  assert.doesNotMatch(fixesMarkdown, /sample&#45;6/);
+
+  const dashboardReport = sampleReport();
+  dashboardReport.render.pages_rendered = 1;
+  dashboardReport.render.lab_cwv = { lcp_ms: 1234.6, cls: 0.125 };
+  const unsafeUrl = 'javascript:<svg onload=alert(1)>';
+  const escapedUrl = 'https://audit.example/<svg>?a="test"&b=2';
+  dashboardReport.clusters[0].affected_urls = [escapedUrl, unsafeUrl,
+    ...Array.from({ length: 19 }, (_, i) => targetUrl + i)];
+  const dashboardHtml = renderReportHtml(dashboardReport);
+  const dashboardData = dashboardHtml.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  assert.ok(dashboardData.includes('\\u003csvg\\u003e?a=\\"test\\"\\u0026b=2'));
+  const dashboard = viewerHarness(dashboardData);
+  const main = dashboard.find('main');
+  assert.equal(main.attributes['data-theme'], 'light');
+  dashboard.click('Dark');
+  assert.equal(main.attributes['data-theme'], 'dark');
+  dashboard.click('Light');
+  assert.equal(main.attributes['data-theme'], 'light');
+
+  const telemetry = dashboard.nodes().find(node => node.className === 'telemetry');
+  assert.ok(telemetry);
+  assert.deepEqual(telemetry.children.map(metric => metric.children.map(node => node.textContent)), [
+    ['Crawled pages', '1'], ['Template clusters', '1'], ['Chrome rendered', '1'],
+    ['Lab LCP', '1235 ms'], ['Lab CLS', '0.13'], ['P0 fails', '1'], ['P1 fails', '0'],
+  ]);
+  const drawer = dashboard.nodes().find(node => node.tag === 'details' && node.className === 'url-drawer');
+  assert.ok(drawer);
+  const [summary, urls] = drawer.children;
+  assert.equal(summary.textContent, 'Affected pages (21)');
+  assert.equal(urls.children.length, 21);
+  assert.equal(urls.children[0].children[0].tag, 'a');
+  assert.equal(urls.children[0].children[0].textContent, escapedUrl);
+  assert.equal(urls.children[0].children[0].href, new URL(escapedUrl).href);
+  assert.equal(urls.children[1].children[0].tag, 'span');
+  assert.equal(urls.children[1].children[0].textContent, unsafeUrl);
+  assert.equal(urls.children[1].children[0].href, undefined);
+  assert.equal(urls.children.at(-1).textContent, '+1 more');
 });
 
 test('preview directory produces four reports, evidence manifest, queue-only receipt and verified judge results', async t => {
