@@ -13,10 +13,11 @@ const prohibited = /(?:^|\/)(?:private|tests|evals|runs|dist|_백업_원본_[^/]
 /** Source metadata must describe one release and one contained skill. */
 export async function releaseMetadataErrors(root, version) {
   const read = async name => JSON.parse(await readFile(path.join(root, name), 'utf8'));
-  const [pkg, lock, portable, codex, claude, marketplace, served] = await Promise.all([
+  const [pkg, lock, portable, codex, claude, marketplace, served, codexMarket, openaiYaml] = await Promise.all([
     read('package.json'), read('package-lock.json'), read('plugin.json'),
     read('.codex-plugin/plugin.json'), read('.claude-plugin/plugin.json'),
     read('.claude-plugin/marketplace.json'), read('skills/.claude-plugin/plugin.json'),
+    read('.agents/plugins/marketplace.json'), readFile(path.join(root, 'skills/optbrew/agents/openai.yaml'), 'utf8'),
   ]);
   const errors = [];
   const expect = (condition, file, code) => { if (!condition) errors.push({ path: file, code }); };
@@ -43,6 +44,13 @@ export async function releaseMetadataErrors(root, version) {
   expect(served.name === 'optbrew' && served.version === version &&
     JSON.stringify(served.skills) === JSON.stringify(['./optbrew']),
   'skills/.claude-plugin/plugin.json', 'marketplace_plugin_mismatch');
+  expect(codexMarket?.name === 'optbrew' && codexMarket.plugins?.length === 1 &&
+    codexMarket.plugins[0]?.name === 'optbrew' && codexMarket.plugins[0]?.source?.source === 'local' &&
+    codexMarket.plugins[0]?.source?.path === './',
+  '.agents/plugins/marketplace.json', 'codex_marketplace_mismatch');
+  expect(openaiYaml.includes('display_name:') && openaiYaml.includes('$optbrew') &&
+    !/allow_implicit_invocation:\s*false/.test(openaiYaml),
+  'skills/optbrew/agents/openai.yaml', 'openai_yaml_mismatch');
   return errors;
 }
 

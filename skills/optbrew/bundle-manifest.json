@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "release_version": "0.4.1",
+  "release_version": "0.4.2",
   "evaluation_version": "0.6.0",
   "protocol_version": "0.4.0",
   "evaluation_sources": [
@@ -724,11 +724,11 @@
     },
     {
       "path": "references/runbooks/chrome-install.md",
-      "sha256": "3c3c5d96740a741a9a9964d783cd3cbfd987223724179c0a5c80d1cd0f6501cd"
+      "sha256": "35a3b8a0705a748498e2d43a65f2c6d686e8a7bdd6a3206c7eb78b0041c61d1b"
     },
     {
       "path": "references/runbooks/cwv-site-collection.md",
-      "sha256": "16e1cbedb2dd9c7896ee8dc5e6aa1f16c01c02a163344d247812054ef480a851"
+      "sha256": "8805e3ee5c593a37aae297147396f1fd3cfc45f920b5737157d9e3ff49f6dc69"
     },
     {
       "path": "references/runbooks/google-api-key.md",
@@ -736,7 +736,7 @@
     },
     {
       "path": "references/runbooks/gsc-export.md",
-      "sha256": "5ec2d1fc05dc1b161d8d274e6309284e6972542f7e400801c4159673b0df5ea5"
+      "sha256": "60e98df28cec7c5fbaceb792771a7f54472d0a8cdf9cfc0a5617be79d0554290"
     },
     {
       "path": "references/runbooks/index.json",
@@ -748,15 +748,15 @@
     },
     {
       "path": "references/runbooks/key-set-codex.md",
-      "sha256": "7c06b95a10d237d69055c9f6dfc5b39c0c678951e1cf68bbb49d8a2c484bab2d"
+      "sha256": "a0f906f0ef76c61543bd423f991015a6e5d77cd800c5299734f7a02623839454"
     },
     {
       "path": "references/runbooks/key-set-local.md",
-      "sha256": "7ea4e996cdc33de33c0c4abc40d70d6151cc14d63c1e3c31903372b95761dfe4"
+      "sha256": "6123ed818e1f42e57105c42f3931555ac320284ea3b2dca52c82c443d2a0efdb"
     },
     {
       "path": "references/runbooks/naver-searchadvisor-export.md",
-      "sha256": "bc999f7dbc44008fdcc617974a19d571f34bce5640c38052e84431d07a0aa32d"
+      "sha256": "b79f50a80050f8d6482c58e7f7b568f3d7d010c4b3f003f9f912717d2753a825"
     },
     {
       "path": "references/runbooks/network-claude-cloud-custom.md",
@@ -768,11 +768,11 @@
     },
     {
       "path": "references/runbooks/network-codex-config.md",
-      "sha256": "785bc8d89aa9347f55c6e19e671c48387b26dc7b47c44b867bf1ccdee240e69a"
+      "sha256": "3b457822c89adf6a926d4598750236cf374ade539cea744446234c276b4927ae"
     },
     {
       "path": "references/runbooks/seranking.md",
-      "sha256": "431ba3715a4640cbad409f481e318579ce81581bfbaec4f8de9327afd9a72885"
+      "sha256": "dbc1e7fbf1220075692981acbaf8673eb76db8eda8a07e9a1d2f547684577166"
     },
     {
       "path": "references/schemas/contract.schema.json",
@@ -788,7 +788,7 @@
     },
     {
       "path": "references/versions.json",
-      "sha256": "f7d26e081e290919f9c7c7955a087fa6f4b96979ea97ec3e716cc416831d72bc"
+      "sha256": "631e784a72f810b7a1e665f0461f1e819b89da93f67173f1353cab69d5758679"
     },
     {
       "path": "scripts/adapters/anthropic.mjs",
@@ -1103,5 +1103,5 @@
       "sha256": "f7119e765139292f4d88685e617f91feab3615003a30eae1ff05e6bf7e561497"
     }
   ],
-  "bundle_hash": "fa544ac7632df3a5081ddaa4e0f65465843a6577ed2888d8adcb4e8f29165965"
+  "bundle_hash": "844fa4f816fc0c44de7becf3e7cfd15ff140334fc87d4c96e9a5c4fea724d614"
 }

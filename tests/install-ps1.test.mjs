@@ -35,4 +35,22 @@ for (const shell of shells) {
     assert.match(result.stdout, /encoding_restored=True/);
     assert.match(result.stdout, /leaked=0/);
   });
+
+  test(`${shell}: Windows rejects managed project scope before npx and restores caller state`, { skip: process.platform !== 'win32' }, () => {
+    const script = `
+      $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($env:OPTBREW_INSTALLER))
+      [Console]::OutputEncoding = [Text.Encoding]::ASCII
+      $encoding = [Console]::OutputEncoding.WebName
+      function npx { throw 'npx must not run for Windows project scope' }
+      function npx.cmd { throw 'npx.cmd must not run for Windows project scope' }
+      try { & ([scriptblock]::Create($text)) -Scope project -Project 'C:\\tmp'; 'result=finished' } catch { "result=$($_.Exception.Message)" }
+      "encoding_restored=$([Console]::OutputEncoding.WebName -eq $encoding)"
+      "leaked=$(@('npx', 'agentList', 'target', 'plan', 'doctor' | Where-Object { Get-Variable $_ -ErrorAction SilentlyContinue }).Count + @(Get-Command Invoke-Optbrew -ErrorAction SilentlyContinue).Count)"`;
+    const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      encoding: 'utf8', env: { ...process.env, OPTBREW_INSTALLER: installer } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /result=Managed project scope is not supported on Windows/);
+    assert.match(result.stdout, /encoding_restored=True/);
+    assert.match(result.stdout, /^leaked=0$/m);
+  });
 }

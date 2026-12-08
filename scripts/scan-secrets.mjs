@@ -43,13 +43,35 @@ export async function scanSecrets({ root, files }) {
 }
 
 export async function readGitScanInputs({ root }) {
-  const names = args => execFileSync('git', ['ls-files', '-z', ...args], { cwd: root }).toString('utf8').split('\0').filter(Boolean);
-  const tracked = [...new Set(names(['--cached']))];
-  const untracked = names(['--others', '--exclude-standard']);
+  const tracked = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+    .toString('utf8').split('\0').filter(Boolean);
+  const entries = [];
+  const seen = new Set();
+  for (const record of tracked) {
+    const tab = record.indexOf('\t');
+    const [mode, oid] = record.slice(0, tab).split(' ');
+    const relative = record.slice(tab + 1).replaceAll('\\', '/');
+    if (mode === '160000' || seen.has(relative)) continue;
+    seen.add(relative);
+    entries.push({ relative, oid });
+  }
+  const untracked = execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard'], { cwd: root })
+    .toString('utf8').split('\0').filter(Boolean);
+  const batch = entries.length ? execFileSync('git', ['cat-file', '--batch'], {
+    cwd: root, input: entries.map(entry => `${entry.oid}\n`).join(''), maxBuffer: 256 * 1024 * 1024,
+  }) : Buffer.alloc(0);
   const inputs = [];
-  for (const name of tracked) {
-    const relative = name.replaceAll('\\', '/');
-    const staged = execFileSync('git', ['show', `:${name}`], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  let offset = 0;
+  for (const { relative, oid } of entries) {
+    const newline = batch.indexOf(0x0a, offset);
+    if (newline === -1) throw new Error(`missing git blob header: ${relative}`);
+    const header = batch.toString('utf8', offset, newline);
+    const match = /^([0-9a-f]+) blob (\d+)$/.exec(header);
+    if (match?.[1] !== oid) throw new Error(`unexpected git blob header for ${relative}: ${header}`);
+    const end = newline + 1 + Number(match[2]);
+    if (batch[end] !== 0x0a) throw new Error(`invalid git blob size: ${relative}`);
+    const staged = batch.subarray(newline + 1, end);
+    offset = end + 1;
     inputs.push({ path: relative, version: 'index', bytes: staged });
     try {
       const working = await readFile(path.join(root, relative));

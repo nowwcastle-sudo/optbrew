@@ -25,7 +25,7 @@ network_access = true
 7. 파일을 저장합니다.
 8. Codex를 다시 켭니다.
 9. 감사를 다시 요청합니다. 이제 네트워크 승인 창이 뜨지 않으면 성공입니다.
-10. 그래도 막히면 설정이 적용되지 않은 것입니다. 설정에 `sandbox_mode = "workspace-write"`가 있는지 확인하고, macOS에서는 이 설정이 적용되지 않는다는 사용자 보고가 있으므로 `network-codex-approval` 런북(승인 창)으로 돌아갑니다. (화면 확인 필요)
+10. 그래도 막히면 `sandbox_mode = "workspace-write"`가 설정되어 있는지 확인합니다. macOS에서 설정이 적용되지 않으면 `network-codex-approval` 런북의 승인 창 절차를 따릅니다.
 
 설정을 되돌리려면 위에서 추가한 줄을 지웁니다. 이 설정은 Codex가 실행하는 모든 작업에 적용되므로, 신뢰하지 않는 프로젝트가 있는 컴퓨터에서는 승인 창 방식을 권합니다.
 
@@ -33,4 +33,4 @@ network_access = true
 
 - 사용자 설정 `~/.codex/config.toml`(Windows는 사용자 폴더의 `.codex\config.toml`)에 `[sandbox_workspace_write]` 아래 `network_access = true`를 둡니다.
 - 한 번의 실행에만 필요하면 `-c 'sandbox_workspace_write.network_access=true'`를 인자로 줍니다.
-- Codex를 다시 켠 뒤 적용됩니다. macOS에서는 적용되지 않는다는 보고가 있어 안 되면 승인 창(`network-codex-approval`)으로 갑니다. (화면 확인 필요)
+- Codex를 다시 켜고 감사를 요청합니다. macOS에서 설정이 적용되지 않으면 `network-codex-approval` 런북의 승인 창 절차를 따릅니다.

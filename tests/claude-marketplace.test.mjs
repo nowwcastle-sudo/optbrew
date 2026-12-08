@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { releaseMetadataErrors } from '../scripts/verify-release.mjs';
+import { tempDir } from './support/temp-dir.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = async file => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -84,4 +85,37 @@ test('the served plugin folder meets the directory listing rules', async () => {
 test('release metadata accepts the current marketplace layout', async () => {
   const { version } = await readJson('package.json');
   assert.deepEqual(await releaseMetadataErrors(root, version), []);
+});
+
+async function copyReleaseMetadata() {
+  const fixture = await tempDir('optbrew-release-metadata-');
+  for (const file of [
+    'package.json', 'package-lock.json', 'plugin.json', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json',
+    '.claude-plugin/marketplace.json', 'skills/.claude-plugin/plugin.json', '.agents/plugins/marketplace.json',
+    'skills/optbrew/agents/openai.yaml',
+  ]) {
+    const target = path.join(fixture, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(path.join(root, file), target);
+  }
+  return fixture;
+}
+
+test('release metadata rejects a Codex marketplace with the wrong source path', async () => {
+  const fixture = await copyReleaseMetadata();
+  const { version } = await readJson('package.json');
+  const file = '.agents/plugins/marketplace.json';
+  const marketplace = await readJson(file);
+  marketplace.plugins[0].source.path = './skills';
+  await writeFile(path.join(fixture, file), JSON.stringify(marketplace));
+  assert.deepEqual(await releaseMetadataErrors(fixture, version), [{ path: file, code: 'codex_marketplace_mismatch' }]);
+});
+
+test('release metadata rejects OpenAI skill metadata that disables implicit invocation', async () => {
+  const fixture = await copyReleaseMetadata();
+  const { version } = await readJson('package.json');
+  const file = 'skills/optbrew/agents/openai.yaml';
+  const yaml = await readFile(path.join(fixture, file), 'utf8');
+  await writeFile(path.join(fixture, file), `${yaml}\npolicy:\n  allow_implicit_invocation: false\n`);
+  assert.deepEqual(await releaseMetadataErrors(fixture, version), [{ path: file, code: 'openai_yaml_mismatch' }]);
 });

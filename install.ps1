@@ -1,8 +1,9 @@
 # optbrew installer for Windows PowerShell 5.1 and PowerShell 7.
 # It installs the pinned npm release into each agent's skills folder and checks the result.
-#   irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.1/install.ps1 | iex
-# To choose agents or a project folder, download the file and run it with parameters:
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Agents codex,claude-code -Scope project -Project C:\path\to\site
+#   irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.2/install.ps1 | iex
+# To choose agents, download the file and run it with parameters:
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Agents codex,claude-code,cursor
+# Managed -Scope project is POSIX-only; Windows refuses it.
 # npx runs in a new empty temporary folder with the registry named on its command line, so an .npmrc in the folder this
 # starts from (a site project you may not control) can neither swap the package nor add npm options. A private mirror goes
 # in -Registry.
@@ -11,7 +12,7 @@ param(
   [string[]]$Agents = @('codex', 'claude-code'),
   [ValidateSet('user', 'project')][string]$Scope = 'user',
   [string]$Project = '',
-  [string]$Package = 'optbrew@0.4.1',
+  [string]$Package = 'optbrew@0.4.2',
   [string]$Registry = 'https://registry.npmjs.org/'
 )
 # The body runs in a child scope so that irm | iex leaves no variables, functions or preferences in the caller's session.
@@ -32,6 +33,9 @@ param(
     $agentList = (($Agents -join ',') -split '[,\s]+' | Where-Object { $_ }) -join ','
     $target = @('--agents', $agentList, '--scope', $Scope)
     if ($Scope -eq 'project') {
+      if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        throw 'Managed project scope is not supported on Windows because Node cannot verify Windows ACL ancestry. Use -Scope user or a native host project install; see docs/platforms.md.'
+      }
       if (-not $Project) { throw 'Pass -Project with -Scope project.' }
       # Made absolute before the working folder changes below, so a relative -Project still names the folder the user meant.
       $projectPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Project)
@@ -44,7 +48,7 @@ param(
         $scopeArgs = if ($Scope -eq 'project') { "--scope project --project `"$projectPath`"" } else { '--scope user' }
         throw ("optbrew $($Arguments[0]) failed with exit code $LASTEXITCODE (message above). If optbrew is already installed, " +
           "update it from an empty folder with: $npx $($npxArgs -join ' ') optbrew update $scopeArgs`n" +
-          'If update stops with migration_required, see https://github.com/nowwcastle-sudo/optbrew/blob/v0.4.1/docs/platforms.md#reinstall-after-a-migration_required-update')
+          'If update stops with migration_required, see https://github.com/nowwcastle-sudo/optbrew/blob/v0.4.2/docs/platforms.md#reinstall-after-a-migration_required-update')
       }
       ($out -join "`n") | ConvertFrom-Json
     }

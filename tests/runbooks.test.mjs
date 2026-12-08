@@ -97,6 +97,34 @@ test('runbooks carry no key or token value', async () => {
   for (const { id } of index) assert.doesNotMatch(await rawOf(id), /AIza[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{10,}|Bearer\s+[0-9A-Za-z._-]{20,}/, id);
 });
 
+test('runbook Markdown contains no unfinished author notes', async () => {
+  for (const file of await readdir(dir)) {
+    if (!file.endsWith('.md')) continue;
+    assert.doesNotMatch(await readFile(path.join(dir, file), 'utf8'), /화면 확인 필요|확인 안 됨|\bTODO\b/i, file);
+  }
+});
+
+test('owner export runbooks describe supported optbrew import formats at both levels', async () => {
+  const naver = await rawOf('naver-searchadvisor-export');
+  const gsc = await rawOf('gsc-export');
+  for (const level of levels) {
+    const naverText = sectionOf(naver, level);
+    assert.match(naverText, /YYYY\.MM\.DD ~ YYYY\.MM\.DD/, level);
+    assert.match(naverText, /검색 키워드 및 웹문서 TOP 30/, level);
+    assert.match(naverText, /UTF-8/, level);
+
+    const gscText = sectionOf(gsc, level);
+    assert.match(gscText, /CSV 다운로드[^\n]*\.zip/, level);
+    assert.doesNotMatch(gscText, /Google Sheets|Excel|엑셀|스프레드시트/i, level);
+  }
+});
+
+test('CWV collection runbook separates field data from Search Console exports', async () => {
+  const cwv = await rawOf('cwv-site-collection');
+  assert.match(cwv, /Google 키\(CrUX 또는 PageSpeed Insights\)로만 채워지며/);
+  assert.deepEqual(cwv.match(/Search Console[^.\n]*/g), ['Search Console 내보내기는 CWV 실측 칸을 채우지 않습니다']);
+});
+
 test('startRunbooks shows at most one blocking runbook', () => {
   for (const reason of ['codex_sandbox', 'cloud_network_level']) {
     const { blocking } = startRunbooks(probe({ block_reason: reason, google_key: false, chrome: { found: false, kind: null } }), { level: 'beginner', skillRoot });

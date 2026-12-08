@@ -18,18 +18,21 @@ You need Node.js 22 or later, and Python 3.10 or later for the Python audit util
 ```bash
 git clone https://github.com/nowwcastle-sudo/optbrew
 cd optbrew
+pip install -r requirements-dev.txt
 npm test
 python -m unittest discover -s tests/python -p "test_*.py"
 ```
 
 The tests run against local fixtures in temporary folders. They make no paid calls and do not touch your real home folder. Some tests are skipped in a plain clone, and that is fine: the update and reinstall tests need the previous release tag (`git fetch --tags`), and four vendoring tests need the upstream source mirrors that only the maintainer keeps.
 
-To try your change in an agent without touching your own setup, install into a scratch project:
+On POSIX hosts (Linux and macOS), use `--scope project` to try your change in a scratch project:
 
 ```bash
 mkdir site
 node bin/optbrew.mjs install --agents claude-code --scope project --project ./site
 ```
+
+On Windows, use `--scope user --home <temp-dir>` with a temporary directory to keep the install separate from your own setup.
 
 ## Pull requests
 

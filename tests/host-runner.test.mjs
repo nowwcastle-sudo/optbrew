@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { runHostScenarios, runOwnedProcess } from '../scripts/run-host-scenarios.mjs';
 
 test('owned fake host writes logs and an incomplete receipt on timeout', async () => {
@@ -13,7 +14,7 @@ test('owned fake host writes logs and an incomplete receipt on timeout', async (
   const scenarioRoot = path.join(workspaceRoot, 'held-pipe'), outputDir = path.join(root, 'output');
   // The fake host and its grandchild inherit this environment, so keep them out of the real home.
   const home = path.join(root, 'home'), pidFile = path.join(scenarioRoot, 'grandchild.pid');
-  const envKeys = ['PATH', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH'];
+  const envKeys = ['PATH', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'OPTBREW_REAL_NODE'];
   const previousEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
   let grandchildPid;
   try {
@@ -26,7 +27,7 @@ test('owned fake host writes logs and an incomplete receipt on timeout', async (
     // with the killed host's job object.
     await writeFile(path.join(scenarioRoot, 'exec'), `
       const { spawn } = require('node:child_process');
-      const grandchild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'],
+      const grandchild = spawn(process.env.OPTBREW_REAL_NODE, ['-e', 'setTimeout(() => {}, 20000)'],
         { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true, detached: true });
       require('node:fs').writeFileSync('grandchild.pid', String(grandchild.pid));
       process.stdout.write('owned parent stdout\\n');
@@ -35,7 +36,7 @@ test('owned fake host writes logs and an incomplete receipt on timeout', async (
     `);
     Object.assign(process.env, { PATH: `${bin}${path.delimiter}${previousEnv.PATH}`, HOME: home,
       USERPROFILE: home, HOMEDRIVE: path.parse(home).root.replace(/[\\/]$/, ''),
-      HOMEPATH: home.slice(path.parse(home).root.length - 1) });
+      HOMEPATH: home.slice(path.parse(home).root.length - 1), OPTBREW_REAL_NODE: process.execPath });
     // 3 s leaves room for a slow node start under load before the fake host writes its logs.
     const timeoutMs = 3000;
     const receipt = await runHostScenarios({ host: 'codex', scenarios: [{ id: 'held-pipe', request: 'fixture only' }],
@@ -62,8 +63,15 @@ test('owned fake host writes logs and an incomplete receipt on timeout', async (
       if (previousEnv[key] === undefined) delete process.env[key]; else process.env[key] = previousEnv[key];
     }
     grandchildPid ??= Number(await readFile(pidFile, 'utf8').catch(() => NaN));
-    if (grandchildPid) { try { process.kill(grandchildPid); } catch { /* already exited */ } }
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    if (grandchildPid) {
+      try { process.kill(grandchildPid); } catch { /* already exited */ }
+      const deadline = Date.now() + 2000;
+      while (Date.now() < deadline) {
+        try { process.kill(grandchildPid, 0); } catch { break; }
+        await delay(50);
+      }
+    }
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
   }
 });
 

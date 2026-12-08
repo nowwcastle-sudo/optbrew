@@ -9,10 +9,12 @@ A search-readiness audit skill for coding agents. optbrew checks a site for Goog
 
 - One skill for five profiles: **SEO**, **NEO** (Naver), **AEO**, **GEO** and **LLMO**.
 - One call for a beginner: answer one set of start questions, then the agent runs the whole audit and hands you an HTML report.
-- Five pinned audit guide bundles merged into one list of check families. An issue that several guides report is counted once.
+- Six pinned audit guide bundles merged into one list of check families. An issue that several guides report is counted once.
 - Every verdict in the report can be recomputed from the raw responses that were collected and hashed.
 - No headline score when the evidence is thin: below 80% coverage the report shows the measured part and its bounds.
 - Works with Codex, Claude Code, Cursor, OpenCode and Pi. Scoring and reports need no API account.
+
+Generated audit reports and setup runbooks are currently available only in Korean (`ko`). English report localization is planned for a future release.
 
 ## Why optbrew
 
@@ -52,7 +54,7 @@ In Windows PowerShell, if `npx` or `optbrew` reports that running scripts is dis
 ### 1. npm
 
 ```bash
-npm install -g --registry=https://registry.npmjs.org/ optbrew@0.4.1
+npm install -g --registry=https://registry.npmjs.org/ optbrew@0.4.2
 optbrew install --agents codex,claude-code --scope user --dry-run
 optbrew install --agents codex,claude-code --scope user
 optbrew doctor --agents codex,claude-code --scope user
@@ -65,24 +67,24 @@ The dry run prints the folders it will write. `doctor` checks the files and thei
 Runs the same CLI without a global install:
 
 ```bash
-npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.1 install --agents codex,claude-code --scope user
-npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.1 doctor --agents codex,claude-code --scope user
+npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.2 install --agents codex,claude-code --scope user
+npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.2 doctor --agents codex,claude-code --scope user
 ```
 
 ### 3. PowerShell (Windows)
 
 ```powershell
-irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.1/install.ps1 | iex
+irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.2/install.ps1 | iex
 ```
 
 The script is pinned to this release. It checks Node.js, shows the target folders, installs for Codex and Claude Code, and stops with an error if `doctor` finds a problem. To read it first, or to choose agents or a project folder:
 
 ```powershell
-irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.1/install.ps1 -OutFile install.ps1
+irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.2/install.ps1 -OutFile install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Agents codex,claude-code,cursor
 ```
 
-Add `-Scope project -Project C:\path\to\site` to install into one project.
+Managed `-Scope project` is POSIX-only. On Windows, use `-Scope user` or a native host project install route in [docs/platforms.md](docs/platforms.md).
 
 ### 4. Plugin
 
@@ -109,7 +111,7 @@ Plugins follow this repository's `main` branch and update through the host's plu
 Paste this into Codex, Claude Code or another coding agent:
 
 ```text
-Install the optbrew skill for me. Read https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.1/AGENT_INSTALL.md and follow it step by step. Ask me which agents and which scope to use, and show me the planned changes before you install.
+Install the optbrew skill for me. Read https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v0.4.2/AGENT_INSTALL.md and follow it step by step. Ask me which agents and which scope to use, and show me the planned changes before you install.
 ```
 
 [AGENT_INSTALL.md](AGENT_INSTALL.md) gives the agent a command and a pass check for each step, and the cases where it must stop and ask you.
@@ -140,7 +142,7 @@ optbrew key status
 optbrew key remove google
 ```
 
-`set` asks for the key with hidden input. `status` shows only whether a key exists and the first 8 characters of its hash. `remove` deletes it. If you did not install with npm, use `npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.1 key set google`, or answer "키" and copy the exact command from the guide. The skill folder has the same command too: `node <skill folder>/scripts/key.mjs set google`. The key is saved in `.optbrew/credentials.json` in your home folder, outside every project, and the environment variable `OPTBREW_GOOGLE_API_KEY` takes priority if it is set. The Claude Code plugin uses the same explicit key-file workflow and does not request or forward a key through a session hook. `key status` shows which source is used in `google.sources`. optbrew sends the key to Google only in a request header, and never writes it to a report, a log or the evidence.
+`set` asks for the key with hidden input. `status` shows only whether a key exists and the first 8 characters of its hash. `remove` deletes it. If you did not install with npm, use `npx --yes --registry=https://registry.npmjs.org/ optbrew@0.4.2 key set google`, or answer "키" and copy the exact command from the guide. The skill folder has the same command too: `node <skill folder>/scripts/key.mjs set google`. The key is saved in `.optbrew/credentials.json` in your home folder, outside every project, and the environment variable `OPTBREW_GOOGLE_API_KEY` takes priority if it is set. The Claude Code plugin uses the same explicit key-file workflow and does not request or forward a key through a session hook. `key status` shows which source is used in `google.sources`. optbrew sends the key to Google only in a request header, and never writes it to a report, a log or the evidence.
 
 ## Update
 
