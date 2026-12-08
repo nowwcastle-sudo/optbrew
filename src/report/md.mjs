@@ -1,0 +1,95 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { messages as en } from '../i18n/en.mjs';
+import { messages as ko } from '../i18n/ko.mjs';
+
+const dictionary = lang => lang === 'ko' ? ko : en;
+// Entity syntax prevents Markdown parsing, including GFM autolinks and raw HTML.
+const literal = value => String(value ?? '').replace(/\s+/gu, ' ')
+  .replace(/[!-/:-@[-`{-~]/g, char => '&#' + char.charCodeAt(0) + ';');
+function code(value) {
+  const text = String(value ?? '').replace(/\s+/gu, ' ');
+  const fence = '`'.repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length)));
+  return fence + ' ' + text + ' ' + fence;
+}
+const finish = lines => lines.join('\n') + '\n';
+const score = (plane, m) => plane?.score ?? m.unknown;
+const rank = report => [...report.clusters].sort((a, b) => b.roi_score - a.roi_score);
+
+export function renderCompareMarkdown(comparison, { lang } = {}) {
+  const m = dictionary(lang);
+  const lines = ['# ' + m.compare, '',
+    '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta ?? m.unknown),
+    '- ' + m.regression + ' · ' + (comparison.regression ? m.yes : m.no),
+    '- ' + m.new_p0_count + ' · ' + comparison.new_p0_count,
+    '- ' + m.new_p1_count + ' · ' + comparison.new_p1_count];
+  for (const key of ['common_urls', 'resolved_clusters', 'new_clusters', 'persisting_clusters']) {
+    const rows = comparison[key];
+    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + literal(row)));
+  }
+  return finish(lines);
+}
+
+export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
+  const m = dictionary(lang);
+  const lines = ['# ' + m.report, '', literal(report.target.url), '',
+    '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', '## ' + m.planes, ''];
+  for (const [key, plane] of Object.entries(report.planes)) {
+    lines.push('- **' + m[key] + '** · ' + score(plane, m) + ' · ' + m.coverage + ' ' + plane.coverage + '%');
+  }
+  lines.push('', '## ' + m.clusters, '',
+    ...rank(report).map(fix => '- **' + m.severities[fix.severity] + '** · ' + literal(fix['summary_' + lang]) +
+      ' (' + fix.affected_urls.length + ' · ' + m.affected + ')'));
+  if (report.sieve_anomalies.length) {
+    lines.push('', '## ' + m.sieve, '', ...report.sieve_anomalies.map(row => '- ' + literal(row.reason) + ' · ' + literal(row.url)));
+  }
+  if (report.competitor) {
+    const other = report.competitor;
+    lines.push('', '## ' + m.competitor, '', literal(other.url), '',
+      '- ' + m[other.status] + (other.reason ? ' · ' + literal(m.reasons[other.reason] ?? other.reason) : ''));
+    if (other.status === 'ok') {
+      lines.push('- ' + m.primary + ' · ' + score(report.planes.plane1_technical, m),
+        '- ' + m.competitor + ' · ' + score(other.planes?.plane1_technical, m),
+        '- ' + m.competitorDelta + ' · ' + (other.gaps?.plane1_delta ?? m.unknown));
+    }
+  }
+  if (report.diff) lines.push('', renderCompareMarkdown(report.diff, { lang }).trimEnd().replace(/^#/gm, '##'));
+  return finish(lines);
+}
+
+export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
+  const m = dictionary(lang);
+  const lines = ['# ' + m.fixes, '', '## ' + m.clusters, ''];
+  for (const fix of rank(report)) {
+    const spec = fix.fix_spec;
+    lines.push('### ' + literal(fix.id) + ' · ' + literal(m.checks[fix.check_id]?.[0] ?? fix.check_id),
+      '', literal(fix['summary_' + lang]), '',
+      '- ' + m.severity + ' · ' + m.severities[fix.severity],
+      '- ' + m.roi + ' · ' + fix.roi_score,
+      '- ' + m.layer + ' · ' + literal(m.layers[spec.layer] ?? spec.layer),
+      '- ' + m.affected + ' · ' + fix.affected_urls.length,
+      '- ' + m.confidence + ' · ' + literal(m.confidences[spec.confidence] ?? spec.confidence ?? m.unknown),
+      '- ' + m.verify + ' · ' + code(spec.verify_cmd));
+    if (spec.candidate_files.length) {
+      lines.push('- ' + m.candidates, ...spec.candidate_files.map(({ path, line, confidence }) =>
+        '  - ' + code(path + ':' + line) + ' · ' + literal(m.confidences[confidence] ?? confidence)));
+    }
+    lines.push('');
+  }
+  if (!report.clusters.length) lines.push(m.noFindings);
+  return finish(lines);
+}
+
+async function writeMarkdown(outDir, name, content) {
+  await mkdir(outDir, { recursive: true });
+  const file = join(outDir, name);
+  await writeFile(file, content, 'utf8');
+  return file;
+}
+
+export const writeReportMarkdown = (outDir, report, options) =>
+  writeMarkdown(outDir, 'report.md', renderReportMarkdown(report, options));
+export const writeFixesMarkdown = (outDir, report, options) =>
+  writeMarkdown(outDir, 'fixes.md', renderFixesMarkdown(report, options));
+export const writeCompareMarkdown = (outDir, comparison, options) =>
+  writeMarkdown(outDir, 'compare.md', renderCompareMarkdown(comparison, options));

@@ -1,8 +1,8 @@
 {
   "name": "optbrew",
-  "version": "0.4.2",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Pinned search audit and improvement skill bundle",
+  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,33 +31,25 @@
   "files": [
     "bin/",
     "lib/",
+    "src/",
     "skills/optbrew/",
     "skills/.claude-plugin/",
     "skills/README.md",
     "plugin.json",
     ".codex-plugin/",
     ".claude-plugin/",
+    ".agents/",
     "README.md",
     "README.ko.md",
     "AGENT_INSTALL.md",
     "CHANGELOG.md",
-    "docs/platforms.md",
-    "docs/release.md",
-    "docs/contracts/api.md",
-    "docs/contracts/report.md",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
-    "source-lock.json",
-    "!**/__pycache__/**",
-    "!**/*.pyc",
-    "!**/evals/**",
-    "!**/tests/**",
-    "!**/test_*.py"
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "test": "node scripts/test.mjs",
-    "build-bundle": "node scripts/build-bundle.mjs --bundle skills/optbrew",
-    "vendor": "node scripts/vendor.mjs",
+    "build-release": "node scripts/build-release.mjs",
+    "verify-release": "node scripts/verify-release.mjs",
     "scan-secrets": "node scripts/scan-secrets.mjs --tracked-and-staged"
   }
 }

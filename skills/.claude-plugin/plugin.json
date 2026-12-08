@@ -1,8 +1,8 @@
 {
   "name": "optbrew",
   "displayName": "optbrew",
-  "version": "0.4.2",
-  "description": "Audit a site for Google, Naver and AI answer engines, fix the local files you approve, re-check under the same conditions and write a scored report",
+  "version": "1.0.0",
+  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "author": {
     "name": "nowwcastle-sudo",
     "url": "https://github.com/nowwcastle-sudo"

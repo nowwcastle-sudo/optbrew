@@ -1,0 +1,84 @@
+// @optbrew-chrome
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
+import test from 'node:test';
+import { jsonLdBlocks, metaTags } from '../src/html.mjs';
+import { renderPages } from '../src/render.mjs';
+import { createScope } from '../src/scope.mjs';
+
+const article = { '@context': 'https://schema.org', '@type': 'Article', headline: 'Rendered Title' };
+const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const html = `<!doctype html><html lang="en"><head><title>Chrome fixture</title></head><body>
+<script>
+  const heading = document.createElement('h1');
+  heading.textContent = 'Rendered Title';
+  const meta = document.createElement('meta');
+  meta.name = 'description';
+  meta.content = 'Client rendered description';
+  const ld = document.createElement('script');
+  ld.type = 'application/ld+json';
+  ld.textContent = ${JSON.stringify(JSON.stringify(article))};
+  document.head.append(meta, ld);
+
+  const image = new Image(120, 80);
+  image.src = ${JSON.stringify(gif)};
+  document.body.append(heading, image);
+
+  // Expose the browser's serialized DOM through the renderer's text-only snapshot.
+  document.currentScript.remove();
+  const snapshot = document.createElement('pre');
+  snapshot.textContent = document.documentElement.outerHTML;
+  document.body.append(snapshot);
+</script></body></html>`;
+
+test('headless Chrome renders a loopback preview and collects lab metrics', { timeout: 50_000 }, async () => {
+  const server = createServer((_, response) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/';
+    const scope = createScope('preview', { targetUrl: url });
+    const result = await renderPages({ pages: [{ url, html }], scope, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(result.available, true, result.reason);
+    assert.equal(result.rendered.length, 1, result.reason);
+    const [record] = result.rendered;
+    assert.equal(record.url, url);
+    assert.match(record.rendered_text, /^Rendered Title\b/);
+    const start = record.rendered_text.indexOf('<html');
+    assert.ok(start > 0, 'fixture serialized the post-script DOM');
+    const dom = record.rendered_text.slice(start);
+    assert.match(dom, /<h1>Rendered Title<\/h1>/);
+    assert.deepEqual(metaTags(dom).description, ['Client rendered description']);
+    assert.deepEqual(jsonLdBlocks(dom).map(text => JSON.parse(text)), [article]);
+    assert.ok(result.lab_cwv);
+    for (const key of ['lcp_ms', 'cls']) {
+      const value = result.lab_cwv[key];
+      assert.ok(value === null || (Number.isFinite(value) && value >= 0), key + ': ' + value);
+    }
+  } finally {
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  }
+  assert.equal(server.listening, false);
+});
+
+test('missing Chrome returns an unavailable result without launching a browser', async t => {
+  const missing = '/nonexistent/chrome-missing';
+  const stat = t.mock.method(fs, 'statSync', () => {
+    throw Object.assign(new Error('Chrome executable not found'), { code: 'ENOENT' });
+  });
+  syncBuiltinESMExports();
+  try {
+    const result = await renderPages({ env: { CHROME_PATH: missing, OPTBREW_CHROME_PATH: missing } });
+    assert.equal(stat.mock.calls[0].arguments[0], missing);
+    assert.deepEqual(result, { available: false, reason: 'chrome_not_found', rendered: [], lab_cwv: null });
+  } finally {
+    stat.mock.restore();
+    syncBuiltinESMExports();
+  }
+});

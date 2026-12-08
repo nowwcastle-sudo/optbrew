@@ -1,7 +1,7 @@
 {
   "name": "optbrew",
-  "version": "0.4.2",
-  "description": "Pinned search audit and improvement skill bundle",
+  "version": "1.0.0",
+  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "author": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
   "skills": ["./skills/optbrew"]
 }
