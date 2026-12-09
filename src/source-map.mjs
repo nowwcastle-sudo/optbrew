@@ -99,6 +99,26 @@ function rankFile(file, search) {
   return { path: file.path, line, rank: weight + offsets.length * 3, literal: offsets.length > 0, topology: weight > 0 };
 }
 
+const allowedLenses = new Set(['technical', 'naver', 'ai', 'schema', 'cwv', 'links', 'facts', 'conversion']);
+
+export function buildVerifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens } = {}) {
+  const chosen = allowedLenses.has(lens) ? lens : 'technical';
+  if (targetClass === 'preview') {
+    if (dir && cwd) {
+      const rel = relative(cwd, dir).split(sep).join('/') || '.';
+      if (rel === '.' || (/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rel) && !rel.split('/').some(part => part === '.' || part === '..'))) {
+        return 'optbrew preview --dir ' + rel + ' --only ' + chosen;
+      }
+    }
+    const parsed = safeUrl(targetUrl);
+    if (parsed && parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
+      return 'optbrew preview ' + parsed.origin + ' --only ' + chosen;
+    }
+    return 'optbrew preview http://localhost:3000 --only ' + chosen;
+  }
+  return repoDir ? 'optbrew preview http://localhost:3000 --only ' + chosen : 'optbrew audit --only ' + chosen;
+}
+
 export function enrichSourceMap({ repoDir, clusters = [], pages = [], config = {}, includeSnippets = false } = {}) {
   if (!repoDir) return { clusters, suggested_config: null };
   const root = realpathSync(repoDir);
@@ -129,7 +149,8 @@ export function enrichSourceMap({ repoDir, clusters = [], pages = [], config = {
     }));
     const lens = CHECK_CATALOG[cluster.check_id]?.lenses[0] ?? 'technical';
     return { ...cluster, fix_spec: { layer, candidate_files, confidence: candidate_files[0]?.confidence ?? 'runtime_or_cms',
-      verify_cmd: 'optbrew preview http://localhost:3000 --only ' + lens } };
+      verify_cmd: buildVerifyCmd({ targetClass: config.targetClass, targetUrl: config.url, dir: config.dir,
+        cwd: config.cwd, repoDir, lens }) } };
   });
   let suggested_config = null;
   const names = readdirSync(root);

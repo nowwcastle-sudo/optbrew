@@ -342,6 +342,8 @@ Three physically separate scope constructors (`createScope('production' | 'previ
     }
   ],
   "sieve_anomalies": [],
+  "semantic_judgments": [],
+  "field_telemetry": null,
   "suggested_config": null,
   "competitor": null,
   "diff": null
@@ -358,7 +360,8 @@ Three physically separate scope constructors (`createScope('production' | 'previ
   - Naver SERP: title `38` chars, description `110` chars.
   - Kakao/OG Card: title `45` chars, description `80` chars.
   - AI Markdown View: first `4000` chars of extracted Markdown + raw-vs-rendered loss warning badge.
-- Safe 1-Click Agent Fix Prompt copies ONLY `Fix optbrew finding ${fix.id} (${fix.check_id}) at ${candidate_files.map(c => c.path + ':' + c.line).join(', ')}. Verify with: ${fix.verify_cmd}` — zero untrusted target-page text.
+- Safe 1-Click Agent Fix Prompt copies ONLY `Fix optbrew finding ${fix.id} (${fix.check_id}) at ${candidate_files.map(c => c.path + ':' + c.line).join(', ')}. Verify with: ${fix.verify_cmd}` where `verify_cmd` is restricted strictly to `optbrew preview --dir <safe-rel> --only <lens>`, `optbrew preview http://localhost|127.0.0.1|[::1]:<port> --only <lens>`, or `optbrew audit --only <lens>` — zero untrusted target-page text.
+- When `semantic_judgments` or `field_telemetry` are populated, `report.html` exposes a dedicated `Evidence` (`판정 근거`) tab (and Markdown sections) rendering verified quotes and search telemetry metrics via `.textContent`. When `suggested_config` is emitted, it renders in an expandable config panel inside `Clusters` and `report.md`.
 
 ### 3.9 Slim Installer & Antigravity Target (`lib/paths.mjs`, `lib/installer.mjs`, `install.ps1`)
 

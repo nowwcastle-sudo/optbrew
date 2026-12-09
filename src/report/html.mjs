@@ -9,7 +9,8 @@ function viewer() {
   const { report, translations, initialLang } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const tabs = ['clusters', 'preview', ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
+  const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
   const fixes = [...report.clusters].sort((a, b) => b.roi_score - a.roi_score);
   const dashboardLabels = {
     en: {
@@ -190,7 +191,16 @@ function viewer() {
         distribution.append(segment);
         legend.append(el('span', m[outcome] + ' ' + count));
       }
-      column.append(meta, figure, el('p', m[key + '_description'], 'plane-description'), distribution, legend);
+      let description = m[key + '_description'];
+      if (key === 'plane2_semantic' && report.semantic_judgments?.length) {
+        description += ' · ' + new Set(report.semantic_judgments.map(row => row.url)).size + ' ' + m.exemplarNote;
+      } else if (key === 'plane3_field' && report.field_telemetry) {
+        const parts = (report.field_telemetry.owner_exports ?? []).filter(item => item.status === 'pass')
+          .map(item => String(item.source).toUpperCase() + ' ' + item.clicks + '/' + item.impressions);
+        if (report.field_telemetry.cwv) parts.push('CWV ' + String(report.field_telemetry.cwv.source).toUpperCase());
+        if (parts.length) description += ' · ' + parts.join(' · ');
+      }
+      column.append(meta, figure, el('p', description, 'plane-description'), distribution, legend);
       grid.append(column);
     }
     board.append(grid);
@@ -198,8 +208,8 @@ function viewer() {
   }
   function promptFor(fix) {
     const spec = fix.fix_spec;
-    if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) ||
-        !/^optbrew preview http:\/\/localhost:3000 --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/.test(spec.verify_cmd)) return '';
+    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
+    if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) || !verifyPattern.test(spec.verify_cmd)) return '';
     const locations = spec.candidate_files.filter(file =>
       /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N} _./@()[\]-]+$/u.test(file.path) &&
       Number.isSafeInteger(file.line) && file.line > 0).map(file => file.path + ':' + file.line);
@@ -322,6 +332,11 @@ function viewer() {
       sieve.append(el('summary', m.sieve + ' (' + anomalies.length + ')'), table([m.reason, ui.url, ui.evidence], rows));
       panel.append(sieve);
     }
+    if (report.suggested_config) {
+      const box = el('details', null, 'sieve-panel');
+      box.append(el('summary', m.suggestedConfig), el('pre', JSON.stringify(report.suggested_config, null, 2), 'config-preview'));
+      panel.append(box);
+    }
   }
   function previewMedia(image, className) {
     const frame = el('div', null, className);
@@ -426,6 +441,51 @@ function viewer() {
     table.append(head, body);
     return table;
   }
+  function evidencePanel(panel) {
+    const stack = el('div', null, 'evidence-stack');
+    const field = report.field_telemetry;
+    if (field) {
+      const section = el('section');
+      const heading = el('div', null, 'section-heading');
+      heading.append(el('span', 'P3', 'section-index'), el('h3', m.fieldTelemetry));
+      section.append(heading);
+      if (field.owner_exports?.length) {
+        section.append(table(
+          [m.source, m.period, m.clicks, m.impressions, m.ctr, m.verdict],
+          field.owner_exports.map(item => [
+            String(item.source ?? '').toUpperCase(),
+            item.from && item.to ? item.from + ' ~ ' + item.to : m.unknown,
+            item.clicks ?? '—', item.impressions ?? '—',
+            Number.isFinite(item.ctr) ? (item.ctr * 100).toFixed(1) + '%' : '—',
+            m[item.status] ?? item.status ?? m.unknown,
+          ]),
+        ));
+      }
+      if (field.cwv) {
+        const cwv = field.cwv;
+        section.append(table(
+          [m.source, 'LCP', 'INP', 'CLS', m.verdict],
+          [[String(cwv.source ?? '').toUpperCase(), cwv.lcp_ms == null ? '—' : Math.round(cwv.lcp_ms) + ' ms',
+            cwv.inp_ms == null ? '—' : Math.round(cwv.inp_ms) + ' ms', cwv.cls == null ? '—' : Number(cwv.cls).toFixed(2),
+            m[cwv.status] ?? cwv.status ?? m.unknown]],
+        ));
+      }
+      stack.append(section);
+    }
+    const rows = report.semantic_judgments ?? [];
+    if (rows.length) {
+      const section = el('section');
+      const heading = el('div', null, 'section-heading');
+      heading.append(el('span', 'P2', 'section-index'), el('h3', m.semanticJudgments));
+      section.append(heading, table(
+        [ui.url, m.unit, m.verdict, m.quote, m.reason],
+        rows.map(row => [link(row.url), m.checks[row.unit_id]?.[0] ?? row.unit_id, m[row.status] ?? row.status,
+          row.quote || '—', row.reason || '—']),
+      ));
+      stack.append(section);
+    }
+    panel.append(stack);
+  }
   function benchmark(panel) {
     const other = report.competitor;
     const ledger = el('div', null, 'verdict-ledger');
@@ -494,7 +554,7 @@ function viewer() {
     function showTab() {
       content.setAttribute('aria-label', m[tab]);
       content.replaceChildren();
-      ({ clusters: fixBoard, preview: inspector, competitor: benchmark, compare: delta })[tab](content);
+      ({ clusters: fixBoard, preview: inspector, evidence: evidencePanel, competitor: benchmark, compare: delta })[tab](content);
     }
     panel.append(tabBar(tabs, tab, m.report, key => { tab = key; showTab(); }), content);
     showTab();
@@ -792,6 +852,9 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 details { min-width: 0; }
 .url-drawer, .sieve-panel { border-block: 1px solid var(--rule); }
 .sieve-panel { margin-top: 1.15rem; }
+.config-preview { padding: .85rem 1rem; border-top: 1px solid var(--rule); background: var(--surface-2); font-size: .8rem; line-height: 1.6; overflow-x: auto; }
+.evidence-stack { display: grid; gap: 1.5rem; }
+.evidence-stack section { display: grid; gap: .6rem; min-width: 0; }
 .compare-group { border-bottom: 1px solid var(--rule); }
 summary { padding: .5rem 0; color: var(--fg); font-size: .85rem; font-weight: 650; }
 summary::marker { color: var(--primary); }

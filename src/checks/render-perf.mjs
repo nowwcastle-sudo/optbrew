@@ -192,7 +192,7 @@ function zipCsv(zip) {
     decoded += size;
     csv.push({ name, text: utf8.decode(body) });
   }
-  return csv.sort((a, b) => Number(/(?:dates|chart|날짜)\.csv$/i.test(b.name)) - Number(/(?:dates|chart|날짜)\.csv$/i.test(a.name)));
+  return csv.sort((a, b) => Number(/(?:dates|chart|날짜|차트)\.csv$/i.test(b.name)) - Number(/(?:dates|chart|날짜|차트)\.csv$/i.test(a.name)));
 }
 
 function isoDate(text = '') {

@@ -8,10 +8,31 @@ import { buildPagePreviews } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
+import { buildVerifyCmd } from '../source-map.mjs';
+
+const verdictRank = { fail: 0, partial: 1, pass: 2 };
+
+function buildFieldTelemetry(checks = []) {
+  const plane3 = checks.filter(row => row?.plane === 'plane3');
+  if (!plane3.length) return null;
+  const cwvRow = plane3.find(row => row.check_id === 'field-cwv-vitals' && row.status !== 'unknown');
+  const cwv = cwvRow ? {
+    status: cwvRow.status, reason: cwvRow.reason ?? null, source: cwvRow.evidence?.source ?? 'field',
+    lcp_ms: cwvRow.evidence?.lcp_ms ?? null, inp_ms: cwvRow.evidence?.inp_ms ?? null, cls: cwvRow.evidence?.cls ?? null,
+  } : null;
+  const owner_exports = plane3.filter(row => row.check_id === 'owner-export-signal').map(row => ({
+    source: row.evidence?.source ?? 'unknown', status: row.status, reason: row.reason ?? null,
+    from: row.evidence?.from ?? null, to: row.evidence?.to ?? null,
+    clicks: row.evidence?.clicks ?? null, impressions: row.evidence?.impressions ?? null, ctr: row.evidence?.ctr ?? null,
+  }));
+  return cwv || owner_exports.length ? { cwv, owner_exports } : null;
+}
+
 export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
-  suggested_config = null, competitor = null, diff = null,
+  suggested_config = null, competitor = null, diff = null, judgeResults = [], checks = [],
+  dir, cwd, repoDir,
 }) {
   const membership = new Map(pageClusters.flatMap(group =>
     (group.pages ?? []).map(page => [typeof page === 'string' ? page : page.url ?? page.final_url ?? page.normalized_url, group.cluster_id])));
@@ -32,10 +53,17 @@ export function buildReportJson({
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',
-        verify_cmd: 'optbrew preview http://localhost:3000 --only ' + lens,
+        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens }),
       },
     };
   });
+  const semantic_judgments = judgeResults.filter(row => row && row.status && row.status !== 'unknown')
+    .map(({ url, cluster_id, unit_id, status, quote, reason }) => ({
+      url, cluster_id: cluster_id ?? null, unit_id, status, quote: quote ?? '', reason: reason ?? null,
+    }))
+    .sort((a, b) => (verdictRank[a.status] ?? 9) - (verdictRank[b.status] ?? 9) ||
+      a.url.localeCompare(b.url) || a.unit_id.localeCompare(b.unit_id));
+  const field_telemetry = buildFieldTelemetry(checks);
   const normalizedUrls = [
     ...reportPages.map(page => page.url), ...reportClusters.flatMap(cluster => cluster.affected_urls),
   ];
@@ -45,7 +73,8 @@ export function buildReportJson({
       ...(rendered?.reason ? { reason: rendered.reason } : {}) },
     planes: scores.planes, ship_readiness: scores.ship_readiness,
     page_clusters: pageClusters.map(({ cluster_id, pattern, exemplar_url, count }) => ({ cluster_id, pattern, exemplar_url, count })),
-    clusters: reportClusters, pages: reportPages, sieve_anomalies, suggested_config, competitor, diff,
+    clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, field_telemetry,
+    suggested_config, competitor, diff,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
     normalized_urls: [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort(),
   };

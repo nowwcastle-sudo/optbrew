@@ -65,7 +65,7 @@ function sampleReport() {
     { check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true },
   ] });
   const report = buildReportJson({ target: { url: targetUrl, class: 'production', lang: 'en', engines: ['google'] },
-    scores, pages, pageClusters, sieve_anomalies: [{ reason: 'fixture', url: targetText }],
+    repoDir: '.', scores, pages, pageClusters, sieve_anomalies: [{ reason: 'fixture', url: targetText }],
     competitor: { url: 'https://rival.example/', status: 'ok', planes: scores.planes, page_count: 1,
       gaps: { plane1_delta: 0, checks: [{ check_id: 'index-meta-noindex', primary_affected: 1, competitor_affected: 1 }] } },
     diff: { plane1_delta: 10, common_urls: [targetUrl], new_p0_count: 0, new_p1_count: 0,
@@ -201,6 +201,12 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   const dashboardReport = sampleReport();
   dashboardReport.render.pages_rendered = 1;
   dashboardReport.render.lab_cwv = { lcp_ms: 1234.6, cls: 0.125 };
+  dashboardReport.clusters[0].fix_spec.verify_cmd = 'optbrew preview --dir dist --only technical';
+  dashboardReport.suggested_config = { url: targetUrl, inferred_facts: { name: 'Alpha' }, questions: ['Who?</script>'] };
+  dashboardReport.semantic_judgments = [{ url: targetUrl, cluster_id: 'c1', unit_id: 'claim_support', status: 'partial',
+    quote: payload, reason: 'Static body lacks schedule' }];
+  dashboardReport.field_telemetry = { cwv: { status: 'pass', source: 'crux', lcp_ms: 1900, inp_ms: 120, cls: 0.04 },
+    owner_exports: [{ source: 'gsc', status: 'pass', from: '2026-11-01', to: '2026-11-28', clicks: 37, impressions: 434, ctr: 37 / 434 }] };
   const unsafeUrl = 'javascript:<svg onload=alert(1)>';
   const escapedUrl = 'https://audit.example/<svg>?a="test"&b=2';
   dashboardReport.clusters[0].affected_urls = [escapedUrl, unsafeUrl,
@@ -237,6 +243,28 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.equal(urls.children[1].children[0].textContent, unsafeUrl);
   assert.equal(urls.children[1].children[0].href, undefined);
   assert.equal(urls.children.at(-1).textContent, '+1 more');
+  await dashboard.click(en.copy);
+  assert.match(dashboard.copied[0], /optbrew preview --dir dist --only technical$/);
+  dashboard.click(en.evidence);
+  assert.ok(dashboard.find('td', '2026-11-01 ~ 2026-11-28'));
+  assert.ok(dashboard.find('td', payload));
+  const dashboardMd = renderReportMarkdown(dashboardReport);
+  assert.match(dashboardMd, /GSC · 2026&#45;11&#45;01 &#126; 2026&#45;11&#45;28 · Clicks 37 · Impressions 434/);
+  assert.match(dashboardMd, /Suggested optbrew\.config\.json/);
+  assert.doesNotMatch(dashboardMd, /<script>/);
+
+  const unsafePromptReport = sampleReport();
+  unsafePromptReport.clusters[0].fix_spec.verify_cmd = 'optbrew audit --only technical; rm -rf /';
+  const unsafeView = viewerHarness(renderReportHtml(unsafePromptReport).match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(unsafeView.nodes().some(node => node.tag === 'button' && node.textContent === en.copy), false);
+
+  const remoteBuild = buildReportJson({ target: { url: targetUrl, class: 'production', lang: 'en', engines: ['google'] },
+    scores: scoreAudit({ pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
+      checks: [{ check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true }] }),
+    pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
+    pageClusters: clusterPages([{ url: targetUrl, status: 200, html: '<title>A</title>' }]),
+  });
+  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit --only technical');
 });
 
 test('preview directory produces four reports, evidence manifest, queue-only receipt and verified judge results', async t => {

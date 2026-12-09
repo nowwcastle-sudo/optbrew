@@ -376,6 +376,19 @@ test('render loss boundaries, field tiers and both telemetry export formats', as
     ownerExports: { gsc: '2026-11-10 ~ 2026-12-08\nClicks: 500\nImpressions: 100' },
   });
   assert.equal(find(rejected, 'owner-export-signal').status, 'unknown');
+
+  const koZip = Buffer.concat([]);
+  assert.ok(koZip);
+  const gscKoAudit = await runAllChecks({
+    pages,
+    config: { ...config, offline: true },
+    ownerExports: { gsc: zipFile('차트.csv', '날짜,클릭수,노출,CTR,게재 순위\n2026-12-05,3,100,3%,4.2\n2026-12-06,2,100,2%,3.1\n') },
+  });
+  const gscKoSignal = find(gscKoAudit, 'owner-export-signal');
+  assert.equal(gscKoSignal.status, 'pass');
+  assert.equal(gscKoSignal.evidence.clicks, 5);
+  assert.equal(gscKoSignal.evidence.impressions, 200);
+  assert.equal(gscKoSignal.evidence.from, '2026-12-05');
 });
 
 test('configured field collection uses pinned public Google scopes and a PSI fallback', async t => {

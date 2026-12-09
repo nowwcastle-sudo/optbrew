@@ -37,6 +37,18 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   for (const [key, plane] of Object.entries(report.planes)) {
     lines.push('- **' + m[key] + '** · ' + score(plane, m) + ' · ' + m.coverage + ' ' + plane.coverage + '%');
   }
+  if (report.field_telemetry) {
+    const { cwv, owner_exports = [] } = report.field_telemetry;
+    for (const item of owner_exports.filter(row => row.status === 'pass')) {
+      lines.push('  - ' + literal(String(item.source).toUpperCase()) + ' · ' + literal(item.from + ' ~ ' + item.to) +
+        ' · ' + m.clicks + ' ' + item.clicks + ' · ' + m.impressions + ' ' + item.impressions +
+        ' · ' + m.ctr + ' ' + (item.ctr * 100).toFixed(1) + '%');
+    }
+    if (cwv) {
+      lines.push('  - ' + literal(String(cwv.source).toUpperCase()) + ' · LCP ' +
+        (cwv.lcp_ms ?? m.unknown) + ' · INP ' + (cwv.inp_ms ?? m.unknown) + ' · CLS ' + (cwv.cls ?? m.unknown));
+    }
+  }
   lines.push('', '## ' + m.clusters, '');
   for (const fix of rank(report)) {
     const urls = fix.affected_urls ?? [];
@@ -63,6 +75,27 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       lines.push('- ' + m.primary + ' · ' + score(report.planes.plane1_technical, m),
         '- ' + m.competitor + ' · ' + score(other.planes?.plane1_technical, m),
         '- ' + m.competitorDelta + ' · ' + (other.gaps?.plane1_delta ?? m.unknown));
+    }
+  }
+  if (report.semantic_judgments?.length) {
+    lines.push('', '## ' + m.semanticJudgments, '');
+    const notables = report.semantic_judgments.filter(row => row.status !== 'pass');
+    const sample = notables.length ? notables : report.semantic_judgments.slice(0, 12);
+    for (const row of sample) {
+      lines.push('- **' + literal(m[row.status] ?? row.status) + '** · ' + code(row.unit_id) + ' · ' +
+        literal(row.url) + (row.quote ? ' · ' + literal(row.quote) : '') + (row.reason ? ' · ' + literal(row.reason) : ''));
+    }
+    const passedCount = report.semantic_judgments.filter(row => row.status === 'pass').length;
+    if (notables.length && passedCount) lines.push('- ' + m.passed + ' · ' + passedCount);
+  }
+  if (report.suggested_config) {
+    lines.push('', '## ' + m.suggestedConfig, '');
+    if (report.suggested_config.url) lines.push('- URL · ' + literal(report.suggested_config.url));
+    for (const [key, value] of Object.entries(report.suggested_config.inferred_facts ?? {})) {
+      lines.push('- ' + literal(key) + ' · ' + literal(value));
+    }
+    for (const q of report.suggested_config.questions ?? []) {
+      lines.push('- ? · ' + literal(q));
     }
   }
   if (report.diff) lines.push('', renderCompareMarkdown(report.diff, { lang }).trimEnd().replace(/^#/gm, '##'));

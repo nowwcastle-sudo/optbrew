@@ -238,9 +238,10 @@ export async function runAuditPipeline(options = {}) {
     }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
-      config: { ...config, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
+      config: { ...config, cwd, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
     const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
-      rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, ...source });
+      rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
+      dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
       timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });
