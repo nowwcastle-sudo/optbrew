@@ -15,9 +15,10 @@ const verdictRank = { fail: 0, partial: 1, pass: 2 };
 function buildFieldTelemetry(checks = []) {
   const plane3 = checks.filter(row => row?.plane === 'plane3');
   if (!plane3.length) return null;
-  const cwvRow = plane3.find(row => row.check_id === 'field-cwv-vitals' && row.status !== 'unknown');
+  const cwvRow = plane3.find(row => row.check_id === 'field-cwv-vitals');
   const cwv = cwvRow ? {
-    status: cwvRow.status, reason: cwvRow.reason ?? null, source: cwvRow.evidence?.source ?? 'field',
+    status: cwvRow.status, reason: cwvRow.reason ?? null,
+    source: cwvRow.evidence?.source ?? (cwvRow.status === 'unknown' ? 'crux/psi' : 'field'),
     lcp_ms: cwvRow.evidence?.lcp_ms ?? null, inp_ms: cwvRow.evidence?.inp_ms ?? null, cls: cwvRow.evidence?.cls ?? null,
   } : null;
   const owner_exports = plane3.filter(row => row.check_id === 'owner-export-signal').map(row => ({
@@ -26,6 +27,19 @@ function buildFieldTelemetry(checks = []) {
     clicks: row.evidence?.clicks ?? null, impressions: row.evidence?.impressions ?? null, ctr: row.evidence?.ctr ?? null,
   }));
   return cwv || owner_exports.length ? { cwv, owner_exports } : null;
+}
+
+function buildSemanticSummary(judgeResults = []) {
+  if (!judgeResults.length) return null;
+  const skipReasons = new Set(['skipped_by_cluster', 'thin_page', 'quote_mismatch']);
+  return {
+    judged_pages: new Set(judgeResults.filter(row => row?.status && row.status !== 'unknown').map(row => row.url)).size,
+    skipped_cluster_pages: new Set(judgeResults.filter(row => row?.reason === 'skipped_by_cluster').map(row => row.url)).size,
+    skipped_cluster_units: judgeResults.filter(row => row?.reason === 'skipped_by_cluster').length,
+    thin_pages: new Set(judgeResults.filter(row => row?.reason === 'thin_page').map(row => row.url)).size,
+    quote_mismatch_units: judgeResults.filter(row => row?.reason === 'quote_mismatch').length,
+    unjudged_units: judgeResults.filter(row => row?.status === 'unknown' && !skipReasons.has(row.reason)).length,
+  };
 }
 
 export function buildReportJson({
@@ -64,6 +78,7 @@ export function buildReportJson({
     .sort((a, b) => (verdictRank[a.status] ?? 9) - (verdictRank[b.status] ?? 9) ||
       a.url.localeCompare(b.url) || a.unit_id.localeCompare(b.unit_id));
   const field_telemetry = buildFieldTelemetry(checks);
+  const semantic_summary = buildSemanticSummary(judgeResults);
   const normalizedUrls = [
     ...reportPages.map(page => page.url), ...reportClusters.flatMap(cluster => cluster.affected_urls),
   ];
@@ -73,7 +88,7 @@ export function buildReportJson({
       ...(rendered?.reason ? { reason: rendered.reason } : {}) },
     planes: scores.planes, ship_readiness: scores.ship_readiness,
     page_clusters: pageClusters.map(({ cluster_id, pattern, exemplar_url, count }) => ({ cluster_id, pattern, exemplar_url, count })),
-    clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, field_telemetry,
+    clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, semantic_summary, field_telemetry,
     suggested_config, competitor, diff,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
     normalized_urls: [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort(),

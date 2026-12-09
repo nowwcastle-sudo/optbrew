@@ -34,8 +34,23 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   const m = dictionary(lang);
   const lines = ['# ' + m.report, '', literal(report.target.url), '',
     '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', '## ' + m.planes, ''];
+  if (report.render?.lab_cwv) {
+    const { lcp_ms, cls } = report.render.lab_cwv;
+    const lcpGrade = lcp_ms == null ? m.unknown : lcp_ms <= 2500 ? m.grades.lcpGood : lcp_ms <= 4000 ? m.grades.lcpWarn : m.grades.lcpPoor;
+    const clsGrade = cls == null ? m.unknown : cls <= 0.1 ? m.grades.clsGood : cls <= 0.25 ? m.grades.clsWarn : m.grades.clsPoor;
+    lines.push('- **Lab CWV** · LCP ' + (lcp_ms == null ? m.unknown : Math.round(lcp_ms) + ' ms (' + literal(lcpGrade) + ')') +
+      ' · CLS ' + (cls == null ? m.unknown : Number(cls).toFixed(2) + ' (' + literal(clsGrade) + ')'));
+  }
   for (const [key, plane] of Object.entries(report.planes)) {
     lines.push('- **' + m[key] + '** · ' + score(plane, m) + ' · ' + m.coverage + ' ' + plane.coverage + '%');
+    if (key === 'plane1_technical' && plane.failed > 0) {
+      lines.push('  - ' + m.failed + ' ' + plane.failed + ' · ' + m.clusters + ' ' + report.clusters.length);
+    } else if (key === 'plane2_semantic' && report.semantic_summary?.skipped_cluster_units) {
+      const s = report.semantic_summary;
+      lines.push('  - ' + literal(m.reasons.skipped_by_cluster) + ' (' + s.judged_pages + 'p / ' + s.skipped_cluster_pages + 'p, ' + s.skipped_cluster_units + ')');
+    } else if (key === 'plane2_semantic' && plane.applicable > 0 && plane.unknown === plane.applicable) {
+      lines.push('  - ' + literal(m.reasons.judge_disabled));
+    }
   }
   if (report.field_telemetry) {
     const { cwv, owner_exports = [] } = report.field_telemetry;
@@ -45,8 +60,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
         ' · ' + m.ctr + ' ' + (item.ctr * 100).toFixed(1) + '%');
     }
     if (cwv) {
-      lines.push('  - ' + literal(String(cwv.source).toUpperCase()) + ' · LCP ' +
-        (cwv.lcp_ms ?? m.unknown) + ' · INP ' + (cwv.inp_ms ?? m.unknown) + ' · CLS ' + (cwv.cls ?? m.unknown));
+      const detail = cwv.status === 'unknown' ? literal(m.reasons[cwv.reason] ?? cwv.reason ?? m.unknown) :
+        'LCP ' + (cwv.lcp_ms ?? m.unknown) + ' · INP ' + (cwv.inp_ms ?? m.unknown) + ' · CLS ' + (cwv.cls ?? m.unknown);
+      lines.push('  - ' + literal(String(cwv.source).toUpperCase()) + ' · ' + detail);
     }
   }
   lines.push('', '## ' + m.clusters, '');

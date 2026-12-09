@@ -32,7 +32,8 @@ function viewer() {
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let m = translations[lang], ui = dashboardLabels[lang];
+  let activeTerm = null, tourStep = -1, showPanel = null;
+  let m = translations[lang], ui = dashboardLabels[lang], refs = {};
 
   function el(tag, value, className) {
     const node = document.createElement(tag);
@@ -85,14 +86,139 @@ function viewer() {
     nav.append(...buttons);
     return nav;
   }
-  function metric(label, value, tone = '', unit = '') {
+  function helpDot(termKey, labelText) {
+    const info = m.glossary?.[termKey];
+    if (!info) return null;
+    const dot = button('?', event => {
+      event?.stopPropagation?.();
+      openTerm(termKey, dot);
+    });
+    dot.className = 'help-dot';
+    dot.setAttribute('aria-label', (labelText || info.term) + ' · ' + m.learnMore);
+    dot.setAttribute('aria-expanded', String(activeTerm === termKey));
+    return dot;
+  }
+  function closeTerm() {
+    activeTerm = null;
+    refs.termPop?.replaceChildren?.();
+    refs.termPop?.setAttribute('hidden', '');
+    for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
+  }
+  function openTerm(termKey, anchor) {
+    if (activeTerm === termKey) { closeTerm(); return; }
+    const info = m.glossary?.[termKey];
+    if (!info || !refs.termPop) return;
+    activeTerm = termKey;
+    for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
+    anchor?.setAttribute?.('aria-expanded', 'true');
+    const head = el('div', null, 'term-head');
+    const closeBtn = button(m.close, () => { closeTerm(); anchor?.focus?.(); });
+    closeBtn.className = 'popover-close';
+    head.append(el('strong', info.term), closeBtn);
+    const dl = el('dl', null, 'glossary-dl');
+    for (const [label, value] of [[m.glossaryWhat, info.what], [m.glossaryWhy, info.why],
+      [m.glossaryGood, info.good], [m.glossaryTypical, info.typical]]) {
+      const row = el('div', null, 'glossary-item');
+      row.append(el('dt', label), el('dd', value));
+      dl.append(row);
+    }
+    refs.termPop.replaceChildren(head, dl);
+    refs.termPop.removeAttribute?.('hidden');
+    const w = globalThis.innerWidth ?? 1360;
+    const h = globalThis.innerHeight ?? 900;
+    if (w > 820 && anchor?.getBoundingClientRect) {
+      const rect = anchor.getBoundingClientRect();
+      const left = Math.max(12, Math.min(rect.left, w - 372));
+      const preferBottom = rect.bottom + 8 + 260 <= h;
+      const top = preferBottom ? rect.bottom + 8 : Math.max(12, rect.top - 268);
+      refs.termPop.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px');
+    } else {
+      refs.termPop.removeAttribute?.('style');
+    }
+  }
+  function syncTour() {
+    if (!refs.tourLayer) return;
+    if (tourStep < 0 || !m.tourSteps?.length) {
+      refs.tourLayer.setAttribute('hidden', '');
+      refs.tourPop?.replaceChildren?.();
+      return;
+    }
+    closeTerm();
+    const step = m.tourSteps[tourStep];
+    if (step.tab && tabs.includes(step.tab) && tab !== step.tab) {
+      tab = step.tab;
+      const navButtons = refs.mainTabs?.querySelectorAll?.('button') ?? [];
+      navButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
+      showPanel?.();
+    }
+    if (step.openGlossary && refs.glossary) refs.glossary.open = true;
+    const targetMap = {
+      '.verdict-ledger': refs.verdict, '.score-ledger': refs.scoreLedger,
+      '.panel': refs.panel, '.preview-stage': refs.previewStage ?? refs.panel,
+      '#glossary-section': refs.glossary,
+    };
+    const targetNode = targetMap[step.target] ?? refs.verdict;
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    targetNode?.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    const count = el('span', String(tourStep + 1).padStart(2, '0') + ' / ' + String(m.tourSteps.length).padStart(2, '0'), 'section-index');
+    const closeBtn = button(m.close, () => { tourStep = -1; syncTour(); });
+    closeBtn.className = 'popover-close';
+    const top = el('div', null, 'term-head');
+    top.append(count, closeBtn);
+    const nav = el('div', null, 'tour-nav');
+    const prevBtn = button(m.prev, () => { if (tourStep > 0) { tourStep--; syncTour(); } });
+    prevBtn.disabled = tourStep === 0;
+    const last = tourStep === m.tourSteps.length - 1;
+    const nextBtn = button(last ? m.finish : m.next, () => {
+      if (last) tourStep = -1;
+      else tourStep++;
+      syncTour();
+    });
+    nextBtn.className = 'primary-button';
+    nav.append(prevBtn, nextBtn);
+    refs.tourPop.replaceChildren(top, el('h3', step.title), el('p', step.body), nav);
+    refs.tourLayer.removeAttribute?.('hidden');
+    positionTour(targetNode);
+  }
+  function positionTour(targetNode) {
+    if (!refs.tourSpot || !refs.tourPop) return;
+    const w = globalThis.innerWidth ?? 1360;
+    const h = globalThis.innerHeight ?? 900;
+    const rect = targetNode?.getBoundingClientRect?.();
+    if (!rect || rect.width === 0) {
+      refs.tourSpot.removeAttribute?.('style');
+      refs.tourPop.removeAttribute?.('style');
+      return;
+    }
+    const left = Math.max(4, rect.left - 6);
+    const top = Math.max(4, rect.top - 6);
+    const width = Math.min(rect.width + 12, w - left - 4);
+    const height = Math.min(rect.height + 12, h - top - 4);
+    refs.tourSpot.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+      Math.round(width) + 'px;height:' + Math.round(height) + 'px');
+    if (w > 820) {
+      const pWidth = 360;
+      const pLeft = Math.max(16, Math.min(left, w - pWidth - 16));
+      const spaceBelow = h - (rect.bottom + 14);
+      const pTop = spaceBelow >= 210 ? rect.bottom + 14 : Math.max(16, rect.top - 220);
+      refs.tourPop.setAttribute('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
+    } else {
+      refs.tourPop.removeAttribute?.('style');
+    }
+  }
+  function metric(label, value, tone = '', unit = '', termKey = '', grade = null) {
     const cell = el('div', null, tone ? 'metric ' + tone : 'metric');
+    const head = el('div', null, 'metric-head');
+    head.append(el('span', label));
+    const dot = termKey ? helpDot(termKey, label) : null;
+    if (dot) head.append(dot);
     const figure = el('strong', unit ? value + ' ' + unit : value);
     if (unit) {
       figure.setAttribute('data-value', value);
       figure.setAttribute('data-unit', unit);
     }
-    cell.append(el('span', label), figure);
+    cell.append(head, figure);
+    if (grade) cell.append(el('span', grade[0], 'metric-grade ' + grade[1]));
     return cell;
   }
   function utilityBar(languageToggle) {
@@ -106,6 +232,8 @@ function viewer() {
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
+    const tourBtn = button(m.startTour, () => { tourStep = 0; syncTour(); });
+    tourBtn.className = 'tour-button';
     const themeToggle = button('', () => {
       theme = theme === 'light' ? 'dark' : 'light';
       syncTheme();
@@ -119,7 +247,7 @@ function viewer() {
       themeToggle.setAttribute('aria-label', ui.theme + ' · ' + themeToggle.textContent);
     }
     syncTheme();
-    actions.append(themeToggle, languageToggle);
+    actions.append(tourBtn, themeToggle, languageToggle);
     frame.append(identity, actions);
     header.append(frame);
     return header;
@@ -138,24 +266,97 @@ function viewer() {
       stamp.setAttribute('datetime', created);
       kicker.append(el('span', ' · '), stamp);
     }
-    intro.append(kicker, el('h1', m.report), target);
+    const cta = button(m.tourCta, () => { tourStep = 0; syncTour(); });
+    cta.className = 'hero-tour-link';
+    intro.append(kicker, el('h1', m.report), target, cta);
     const overview = el('div', null, 'verdict-ledger');
+    refs.verdict = overview;
     const readiness = report.ship_readiness;
-    overview.append(el('p', m.readiness + ' · ' + (m[readiness] ?? m.unknown), 'readiness ' + readiness));
+    const readyBar = el('p', null, 'readiness ' + readiness);
+    readyBar.append(el('span', m.readiness + ' · ' + (m[readiness] ?? m.unknown)));
+    const readyDot = helpDot('readiness', m.readiness);
+    if (readyDot) readyBar.append(readyDot);
+    overview.append(readyBar);
     const telemetry = el('div', null, 'telemetry');
     const lab = report.render?.lab_cwv;
+    const lcpGrade = lab?.lcp_ms == null ? null : lab.lcp_ms <= 2500 ? [m.grades.lcpGood, 'passed'] :
+      lab.lcp_ms <= 4000 ? [m.grades.lcpWarn, 'partial'] : [m.grades.lcpPoor, 'failed'];
+    const clsGrade = lab?.cls == null ? null : lab.cls <= 0.1 ? [m.grades.clsGood, 'passed'] :
+      lab.cls <= 0.25 ? [m.grades.clsWarn, 'partial'] : [m.grades.clsPoor, 'failed'];
+    const p0Count = report.p0_fail_count ?? 0;
+    const p1Count = report.p1_fail_count ?? 0;
     telemetry.append(
-      metric(ui.crawled, report.pages.length),
-      metric(ui.templates, report.page_clusters?.length ?? 0),
-      metric(ui.rendered, report.render?.pages_rendered ?? 0),
-      metric('Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms'),
-      metric('Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2)),
-      metric(ui.p0, report.p0_fail_count ?? 0, 'sev-P0'),
-      metric(ui.p1, report.p1_fail_count ?? 0, 'sev-P1'),
+      metric(ui.crawled, report.pages.length, '', '', 'crawled'),
+      metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
+      metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
+      metric('Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
+      metric('Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
+      metric(ui.p0, p0Count, 'sev-P0', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'passed']),
+      metric(ui.p1, p1Count, 'sev-P1', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'passed']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
     return hero;
+  }
+  function jumpToTab(targetTab, node) {
+    if (tabs.includes(targetTab) && tab !== targetTab) {
+      tab = targetTab;
+      refs.mainTabs?.querySelectorAll?.('button').forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
+      showPanel?.();
+    }
+    node?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+  function planeNoteNode(key, plane) {
+    const box = el('div', null, 'plane-note');
+    let text = '';
+    let jump = null;
+    if (key === 'plane1_technical') {
+      if (plane.failed > 0) {
+        text = lang === 'ko' ? '실패 ' + plane.failed + '건이 아래 ' + report.clusters.length + '개 근본 원인으로 묶였습니다.' :
+          plane.failed + ' failures grouped into ' + report.clusters.length + ' fix clusters below.';
+        jump = ['clusters', m.viewFixes];
+      } else {
+        text = plane.unknown > 0 ? m.unknown + ' ' + plane.unknown + ' · ' + m.reasons.chrome_not_found :
+          (lang === 'ko' ? '기술·구조 검사를 모두 통과했습니다.' : 'All technical checks passed.');
+      }
+    } else if (key === 'plane2_semantic') {
+      const s = report.semantic_summary;
+      if (s) {
+        const parts = [];
+        if (s.skipped_cluster_units > 0) {
+          parts.push(lang === 'ko' ? '미확인 ' + s.skipped_cluster_units + '건: 대표 ' + s.judged_pages + 'p만 검증(형제 ' + s.skipped_cluster_pages + 'p 생략)' :
+            s.skipped_cluster_units + ' unknown: ' + s.judged_pages + ' exemplars judged, ' + s.skipped_cluster_pages + ' siblings skipped');
+        }
+        if (plane.partial > 0) parts.push(m.partial + ' ' + plane.partial + (lang === 'ko' ? '건(근거 보강)' : ' (needs evidence)'));
+        if (s.thin_pages > 0) parts.push(m.reasons.thin_page + ' (' + s.thin_pages + 'p)');
+        if (s.quote_mismatch_units > 0) parts.push(m.reasons.quote_mismatch + ' (' + s.quote_mismatch_units + ')');
+        text = parts.join(' · ') || (lang === 'ko' ? '대표 페이지 의미 검증을 완료했습니다.' : 'Semantic evaluation completed.');
+        if (hasEvidence) jump = ['evidence', m.viewEvidence];
+      } else if (plane.applicable > 0 && plane.unknown === plane.applicable) {
+        text = m.reasons.judge_disabled;
+      }
+    } else if (key === 'plane3_field') {
+      const ft = report.field_telemetry;
+      if (ft) {
+        const parts = [];
+        const okExports = (ft.owner_exports ?? []).filter(item => item.status === 'pass').map(item => String(item.source).toUpperCase());
+        if (okExports.length) parts.push(okExports.join(' · ') + (lang === 'ko' ? ' 연동' : ' loaded'));
+        if (ft.cwv?.status === 'unknown') {
+          parts.push((lang === 'ko' ? '미확인 1건: ' : '1 unknown: ') + (m.reasons[ft.cwv.reason] ?? ft.cwv.reason ?? m.unknown));
+        }
+        text = parts.join(' · ');
+        if (hasEvidence) jump = ['evidence', m.viewEvidence];
+      } else if (plane.applicable > 0 && plane.unknown === plane.applicable) {
+        text = m.reasons.field_data_unavailable;
+      }
+    }
+    if (text) box.append(el('span', text));
+    if (jump) {
+      const linkBtn = button(jump[1], () => jumpToTab(jump[0], refs.panel));
+      linkBtn.className = 'inline-link';
+      box.append(linkBtn);
+    }
+    return box;
   }
   function scoreboard() {
     const board = el('section', null, 'scoreboard');
@@ -166,6 +367,8 @@ function viewer() {
     heading.append(index, el('h2', m.planes));
     board.append(heading);
     const grid = el('div', null, 'score-ledger');
+    refs.scoreLedger = grid;
+    const planeTerms = { plane1_technical: 'plane1', plane2_semantic: 'plane2', plane3_field: 'plane3' };
     for (const [i, [key, plane]] of planes.entries()) {
       const column = el('div', null, 'score-col');
       const meta = el('div', null, 'score-meta');
@@ -173,8 +376,13 @@ function viewer() {
       const ordinal = el('span', String(i + 1).padStart(2, '0') + ' / ', 'section-index');
       ordinal.setAttribute('aria-hidden', 'true');
       title.append(ordinal, el('span', m[key]));
-      const coverage = el('span', plane.coverage + '%', 'coverage');
+      const planeDot = helpDot(planeTerms[key], m[key]);
+      if (planeDot) title.append(planeDot);
+      const coverage = el('span', null, 'coverage');
       coverage.setAttribute('aria-label', m.coverage + ' ' + plane.coverage + '%');
+      coverage.append(el('span', plane.coverage + '%'));
+      const covDot = helpDot('coverage', m.coverage);
+      if (covDot) coverage.append(covDot);
       meta.append(title, coverage);
       const figure = el('div', null, 'plane-figure');
       figure.append(el('strong', plane.score ?? '—'));
@@ -197,10 +405,12 @@ function viewer() {
       } else if (key === 'plane3_field' && report.field_telemetry) {
         const parts = (report.field_telemetry.owner_exports ?? []).filter(item => item.status === 'pass')
           .map(item => String(item.source).toUpperCase() + ' ' + item.clicks + '/' + item.impressions);
-        if (report.field_telemetry.cwv) parts.push('CWV ' + String(report.field_telemetry.cwv.source).toUpperCase());
+        if (report.field_telemetry.cwv && report.field_telemetry.cwv.status !== 'unknown') {
+          parts.push('CWV ' + String(report.field_telemetry.cwv.source).toUpperCase());
+        }
         if (parts.length) description += ' · ' + parts.join(' · ');
       }
-      column.append(meta, figure, el('p', description, 'plane-description'), distribution, legend);
+      column.append(meta, figure, el('p', description, 'plane-description'), distribution, legend, planeNoteNode(key, plane));
       grid.append(column);
     }
     board.append(grid);
@@ -235,9 +445,12 @@ function viewer() {
     const spec = fix.fix_spec;
     const row = el('article', null, 'fix-row sev-' + fix.severity);
     const rail = el('div', null, 'fix-rail');
+    const roiLine = el('span', null, 'roi');
+    roiLine.append(el('span', 'ROI ' + fix.roi_score));
+    const roiDot = helpDot('roi', 'ROI');
+    if (roiDot) roiLine.append(roiDot);
     rail.append(el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
-      el('code', fix.id), el('code', fix.check_id),
-      el('span', 'ROI ' + fix.roi_score, 'roi'));
+      el('code', fix.id), el('code', fix.check_id), roiLine);
     const content = el('div', null, 'fix-content');
     const metadata = el('div', null, 'fix-meta');
     metadata.append(
@@ -355,6 +568,7 @@ function viewer() {
     const controls = el('div', null, 'inspector-controls');
     const pageInfo = el('div', null, 'page-info');
     const stage = el('div', null, 'preview-stage');
+    refs.previewStage = stage;
     function redraw() {
       const audited = report.pages[page];
       const entry = audited.previews[previewTab];
@@ -439,7 +653,9 @@ function viewer() {
       body.append(row);
     }
     table.append(head, body);
-    return table;
+    const wrap = el('div', null, 'table-wrap');
+    wrap.append(table);
+    return wrap;
   }
   function evidencePanel(panel) {
     const stack = el('div', null, 'evidence-stack');
@@ -464,10 +680,11 @@ function viewer() {
       if (field.cwv) {
         const cwv = field.cwv;
         section.append(table(
-          [m.source, 'LCP', 'INP', 'CLS', m.verdict],
+          [m.source, 'LCP', 'INP', 'CLS', m.verdict, m.reason],
           [[String(cwv.source ?? '').toUpperCase(), cwv.lcp_ms == null ? '—' : Math.round(cwv.lcp_ms) + ' ms',
             cwv.inp_ms == null ? '—' : Math.round(cwv.inp_ms) + ' ms', cwv.cls == null ? '—' : Number(cwv.cls).toFixed(2),
-            m[cwv.status] ?? cwv.status ?? m.unknown]],
+            m[cwv.status] ?? cwv.status ?? m.unknown,
+            cwv.reason ? (m.reasons[cwv.reason] ?? cwv.reason) : '—']],
         ));
       }
       stack.append(section);
@@ -538,9 +755,32 @@ function viewer() {
     }
     panel.append(ledger, groups);
   }
+  function glossarySection() {
+    const details = el('details', null, 'sieve-panel glossary-panel');
+    details.id = 'glossary-section';
+    refs.glossary = details;
+    details.append(el('summary', m.glossaryTitle));
+    const ledger = el('div', null, 'glossary-ledger');
+    for (const item of Object.values(m.glossary ?? {})) {
+      const row = el('article', null, 'glossary-row');
+      const rail = el('div', null, 'glossary-rail');
+      rail.append(el('h3', item.term), el('p', m.glossaryGood + ' · ' + item.good, 'glossary-good'));
+      const dl = el('dl', null, 'glossary-dl');
+      for (const [label, value] of [[m.glossaryWhat, item.what], [m.glossaryWhy, item.why], [m.glossaryTypical, item.typical]]) {
+        const pair = el('div', null, 'glossary-item');
+        pair.append(el('dt', label), el('dd', value));
+        dl.append(pair);
+      }
+      row.append(rail, dl);
+      ledger.append(row);
+    }
+    details.append(ledger);
+    return details;
+  }
   function render() {
     m = translations[lang];
     ui = dashboardLabels[lang];
+    activeTerm = null;
     document.documentElement.lang = lang;
     document.title = m.report;
     const toggle = button(lang === 'ko' ? 'KO / EN →' : '← KO / EN', () => {
@@ -550,17 +790,67 @@ function viewer() {
     toggle.setAttribute('aria-label', m.language + ' · KO / EN');
     const workspace = el('div', null, 'frame workspace');
     const panel = el('div', null, 'panel');
+    refs.panel = panel;
     const content = el('section', null, 'panel-content');
-    function showTab() {
+    showPanel = () => {
       content.setAttribute('aria-label', m[tab]);
       content.replaceChildren();
       ({ clusters: fixBoard, preview: inspector, evidence: evidencePanel, competitor: benchmark, compare: delta })[tab](content);
-    }
-    panel.append(tabBar(tabs, tab, m.report, key => { tab = key; showTab(); }), content);
-    showTab();
-    workspace.append(masthead(), scoreboard(), panel);
-    root.replaceChildren(utilityBar(toggle), workspace);
+    };
+    const navBar = tabBar(tabs, tab, m.report, key => { tab = key; showPanel(); });
+    refs.mainTabs = navBar;
+    panel.append(navBar, content);
+    showPanel();
+    const termPop = el('aside', null, 'term-popover');
+    termPop.setAttribute('role', 'dialog');
+    termPop.setAttribute('aria-label', m.glossaryTitle);
+    termPop.setAttribute('hidden', '');
+    refs.termPop = termPop;
+    const tourLayer = el('div', null, 'tour-layer');
+    tourLayer.setAttribute('hidden', '');
+    const tourSpot = el('div', null, 'tour-spotlight');
+    const tourPop = el('aside', null, 'tour-popover');
+    tourPop.setAttribute('role', 'dialog');
+    tourPop.setAttribute('aria-label', m.startTour);
+    tourLayer.append(tourSpot, tourPop);
+    refs.tourLayer = tourLayer;
+    refs.tourSpot = tourSpot;
+    refs.tourPop = tourPop;
+    workspace.append(masthead(), scoreboard(), panel, glossarySection());
+    root.replaceChildren(utilityBar(toggle), workspace, termPop, tourLayer);
+    if (tourStep >= 0) syncTour();
     return toggle;
+  }
+  globalThis.document?.addEventListener?.('click', event => {
+    if (!activeTerm || !refs.termPop || refs.termPop.hasAttribute('hidden')) return;
+    if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) closeTerm();
+  });
+  globalThis.document?.addEventListener?.('keydown', event => {
+    if (event.key === 'Escape') {
+      if (activeTerm) closeTerm();
+      else if (tourStep >= 0) { tourStep = -1; syncTour(); }
+    } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
+      tourStep++; syncTour();
+    } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
+      tourStep--; syncTour();
+    }
+  });
+  let rafPending = false;
+  for (const eventName of ['resize', 'scroll']) {
+    globalThis.window?.addEventListener?.(eventName, () => {
+      if (tourStep < 0 || rafPending) return;
+      rafPending = true;
+      globalThis.requestAnimationFrame?.(() => {
+        rafPending = false;
+        const step = m.tourSteps?.[tourStep];
+        const targetMap = {
+          '.verdict-ledger': refs.verdict, '.score-ledger': refs.scoreLedger,
+          '.panel': refs.panel, '.preview-stage': refs.previewStage ?? refs.panel,
+          '#glossary-section': refs.glossary,
+        };
+        if (step) positionTour(targetMap[step.target] ?? refs.verdict);
+      });
+    }, { passive: true });
   }
   render();
 }
@@ -742,6 +1032,8 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .eyebrow time { display: inline-block; }
 .hero h1 { font-size: clamp(2.1rem, 4.2vw, 3.35rem); letter-spacing: -0.025em; line-height: 1.12; word-break: keep-all; }
 .hero-target { display: block; width: fit-content; margin-top: .85rem; color: var(--primary); font: .875rem/1.6 var(--font-mono); }
+.hero-tour-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; margin-top: .55rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 600; }
+.hero-tour-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .25em; }
 .verdict-ledger, .score-ledger { border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
 .readiness, .regression {
   display: flex;
@@ -754,6 +1046,7 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
   font-weight: 650;
 }
 .readiness::before, .regression::before { content: ''; flex: 0 0 7px; height: 7px; background: currentColor; }
+.readiness .help-dot { margin-inline-start: auto; }
 .telemetry { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .telemetry .metric { grid-column: span 4; border-top: 1px solid var(--rule); }
 .telemetry .metric:nth-child(n+4) { grid-column: span 3; }
@@ -761,13 +1054,29 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .metric {
   --metric-size: clamp(1.1rem, 2vw, 1.65rem);
   display: grid;
-  align-content: space-between;
-  gap: .28rem;
+  align-content: start;
+  gap: .24rem;
   min-width: 0;
   padding: .65rem clamp(.45rem, 1.2vw, .9rem);
 }
-.metric > span { color: var(--muted); font-size: .72rem; line-height: 1.3; word-break: keep-all; }
+.metric-head { display: flex; align-items: center; justify-content: space-between; gap: .25rem; color: var(--muted); font-size: .72rem; line-height: 1.3; word-break: keep-all; }
 .metric strong { color: var(--tone, var(--fg)); font: 500 var(--metric-size)/1.1 var(--font-mono); }
+.metric-grade { font: 600 .69rem/1.3 var(--font-sans); color: var(--tone, var(--muted)); }
+.help-dot {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--input-border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 600 .68rem/1 var(--font-mono);
+}
+.help-dot:hover, .help-dot[aria-expanded="true"] { border-color: var(--primary); background: var(--accent-soft); color: var(--primary); }
 /* Keep the complete measurement as text while typesetting its unit separately. */
 @supports (content: "" / "") {
   .metric strong[data-unit] { font-size: 0; white-space: nowrap; }
@@ -785,7 +1094,7 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .score-ledger { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
 .score-col {
   display: grid;
-  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-rows: auto auto 1fr auto auto auto;
   gap: .6rem;
   min-width: 0;
   padding: 1.05rem clamp(.75rem, 2vw, 1.5rem) 1.15rem;
@@ -793,12 +1102,12 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .score-col + .score-col { border-inline-start: 1px solid var(--rule); }
 @media (width > 820px) {
   @supports (grid-template-rows: subgrid) {
-    .score-col { grid-row: span 5; grid-template-rows: subgrid; }
+    .score-col { grid-row: span 6; grid-template-rows: subgrid; }
   }
 }
-.score-meta { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
-.score-meta h3 { font-size: .875rem; font-weight: 650; }
-.coverage { flex: none; color: var(--muted); }
+.score-meta { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.score-meta h3 { display: inline-flex; align-items: center; gap: .35rem; font-size: .875rem; font-weight: 650; }
+.coverage { display: inline-flex; align-items: center; gap: .25rem; flex: none; color: var(--muted); }
 .plane-figure { display: flex; align-items: baseline; gap: .45rem; margin-block: .1rem; }
 .plane-figure strong { font-size: clamp(2.6rem, 4.5vw, 3.6rem); font-weight: 400; line-height: 1; letter-spacing: -.035em; }
 .plane-figure > span { color: var(--muted); font: .75rem/1 var(--font-mono); }
@@ -808,6 +1117,9 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .dist-legend { color: var(--muted); font-size: .75rem; }
 .dist-legend span { display: inline-block; }
 .dist-legend span + span::before { content: ' · '; color: var(--subtle); white-space: pre; }
+.plane-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; padding-top: .5rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.inline-link { min-height: 1.5rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .78rem; font-weight: 650; }
+.inline-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .2em; }
 
 .panel { margin-top: clamp(1.35rem, 3vw, 2.35rem); min-width: 0; }
 .tabs {
@@ -843,7 +1155,7 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .fix-rail { display: grid; align-content: start; gap: .22rem; border-top: 2px solid var(--tone, var(--rule-strong)); padding-top: .55rem; }
 .severity { color: var(--tone, var(--fg)); font-size: .875rem; }
 .fix-rail code { color: var(--muted); font-size: .76rem; }
-.roi { margin-top: .38rem; font: 500 .95rem/1.4 var(--font-mono); }
+.roi { display: inline-flex; align-items: center; gap: .35rem; margin-top: .38rem; font: 500 .95rem/1.4 var(--font-mono); }
 .fix-content { display: grid; align-content: start; gap: .7rem; min-width: 0; }
 .fix-content h3 { font-size: 1.2rem; }
 .fix-summary { max-width: 74ch; }
@@ -911,19 +1223,52 @@ summary::marker { color: var(--primary); }
 .benchmark-site h3 { margin-bottom: .28rem; font-size: .85rem; }
 .benchmark-site > :is(a, span) { font: .78rem/1.5 var(--font-mono); }
 .benchmark-state > p + p { padding: .45rem .85rem; color: var(--muted); font-size: .85rem; }
+.table-wrap { width: 100%; max-width: 100%; overflow-x: auto; }
 .ruled-table { width: 100%; table-layout: fixed; border-collapse: collapse; border-top: 2px solid var(--rule-strong); font-size: .85rem; }
 .ruled-table :is(th, td) { padding: .58rem .7rem; border-bottom: 1px solid var(--rule); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .ruled-table thead th { color: var(--muted); font-weight: 650; }
+.glossary-panel { margin-top: clamp(1.75rem, 3.5vw, 2.75rem); }
+.glossary-ledger { border-top: 1px solid var(--rule); }
+.glossary-row { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: .8rem 1.5rem; padding-block: 1rem; border-bottom: 1px solid var(--rule); }
+.glossary-rail h3 { font-size: .95rem; font-weight: 700; }
+.glossary-good { margin-top: .3rem; color: var(--pass); font-size: .78rem; font-weight: 600; }
+.glossary-dl { display: grid; gap: .45rem; margin: 0; }
+.glossary-item { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .4rem .8rem; font-size: .84rem; line-height: 1.55; }
+.glossary-item dt { color: var(--muted); font-size: .76rem; font-weight: 650; }
+.glossary-item dd { margin: 0; }
+.term-popover, .tour-popover {
+  position: fixed;
+  width: min(22.5rem, calc(100vw - 1.5rem));
+  padding: .95rem 1.05rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 12px 32px oklch(0.15 0.03 263 / 0.18);
+}
+.term-popover { z-index: 70; }
+.term-popover[hidden], .tour-layer[hidden] { display: none; }
+.term-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .65rem; padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
+.popover-close { min-height: 1.75rem; padding: .15rem .5rem; font-size: .75rem; }
+.tour-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.tour-spotlight { position: fixed; border: 2px solid var(--primary); border-radius: 2px; box-shadow: 0 0 0 9999px oklch(0.18 0.03 263 / 0.52); pointer-events: none; transition: 180ms ease; transition-property: left, top, width, height; }
+[data-theme="dark"] .tour-spotlight { box-shadow: 0 0 0 9999px oklch(0.06 0.02 270 / 0.72); }
+.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .65rem; }
+.tour-popover h3 { font-size: 1rem; }
+.tour-popover p { color: var(--muted); font-size: .85rem; line-height: 1.6; }
+.tour-nav { display: flex; justify-content: flex-end; gap: .45rem; margin-top: .2rem; }
 .fallback section + section { margin-top: 1.6rem; }
 .fallback h2 { margin-bottom: .6rem; }
 
 @media (max-width: 820px) {
-  .hero, .score-ledger, .fix-row, .benchmark-sites, .compare-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero, .score-ledger, .fix-row, .glossary-row, .benchmark-sites, .compare-grid { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 1.5rem; }
   .score-col + .score-col { border-inline-start: 0; border-top: 1px solid var(--rule); }
   .fix-row { gap: .9rem; }
   .fix-rail { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .7rem; }
   .roi { margin: 0 0 0 auto; }
+  .glossary-item { grid-template-columns: minmax(0, 1fr); gap: .12rem; }
+  .term-popover, .tour-popover { left: .75rem; right: .75rem; bottom: .75rem; top: auto; width: auto; max-height: 70vh; overflow-y: auto; }
   .benchmark-sites > * + *, .compare-grid > * + * { border-inline-start: 0; }
   .ruled-table :is(th, td) { padding-inline: .45rem; }
 }
@@ -944,8 +1289,8 @@ summary::marker { color: var(--primary); }
   body, .preview-stage { background: var(--surface); }
   .frame { width: 100%; }
   .workspace { padding: 0; }
-  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea { display: none; }
-  .hero, .score-col, .fix-rail, .fix-actions, .compare-group, .ruled-table tr { break-inside: avoid; }
+  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .hero-tour-link, .inline-link, .term-popover, .tour-layer { display: none; }
+  .hero, .score-col, .fix-rail, .fix-actions, .glossary-row, .compare-group, .ruled-table tr { break-inside: avoid; }
   h2, h3, summary { break-after: avoid; }
   .command { border: 1px solid var(--rule); background: var(--surface); color: var(--fg); }
 }

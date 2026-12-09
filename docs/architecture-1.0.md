@@ -343,6 +343,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
   ],
   "sieve_anomalies": [],
   "semantic_judgments": [],
+  "semantic_summary": null,
   "field_telemetry": null,
   "suggested_config": null,
   "competitor": null,

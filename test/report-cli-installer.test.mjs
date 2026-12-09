@@ -84,6 +84,8 @@ function viewerHarness(data) {
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = nodes; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
+    hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
     addEventListener(name, action) { this.events[name] = action; }
     focus() {}
     select() {}
@@ -227,10 +229,32 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
 
   const telemetry = dashboard.nodes().find(node => node.className === 'telemetry');
   assert.ok(telemetry);
-  assert.deepEqual(telemetry.children.map(metric => metric.children.map(node => node.textContent)), [
-    ['Crawled pages', '1'], ['Template clusters', '1'], ['Chrome rendered', '1'],
-    ['Lab LCP', '1235 ms'], ['Lab CLS', '0.13'], ['P0 fails', '1'], ['P1 fails', '0'],
+  assert.deepEqual(telemetry.children.map(metric => [
+    metric.children[0].children[0].textContent,
+    metric.children[1].textContent,
+    metric.children[2]?.textContent ?? null,
+  ]), [
+    ['Crawled pages', '1', null], ['Template clusters', '1', null], ['Chrome rendered', '1', null],
+    ['Lab LCP', '1235 ms', '≤2.5s Good'], ['Lab CLS', '0.13', '0.10–0.25 Needs work'],
+    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'Clear'],
   ]);
+  const helpDots = dashboard.nodes().filter(node => node.className === 'help-dot');
+  assert.ok(helpDots.length >= 10);
+  helpDots[0].events.click();
+  const termPop = dashboard.nodes().find(node => node.className === 'term-popover');
+  assert.equal(termPop.hasAttribute('hidden'), false);
+  assert.ok(termPop.children[1].children.length === 4);
+  dashboard.click(en.close);
+  assert.equal(termPop.hasAttribute('hidden'), true);
+  dashboard.click(en.startTour);
+  const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
+  assert.equal(tourLayer.hasAttribute('hidden'), false);
+  assert.ok(dashboard.find('h3', en.tourSteps[0].title));
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[1].title));
+  dashboard.click(en.close);
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
+  assert.equal(dashboard.nodes().filter(node => node.className === 'glossary-row').length, Object.keys(en.glossary).length);
   const drawer = dashboard.nodes().find(node => node.tag === 'details' && node.className === 'url-drawer');
   assert.ok(drawer);
   const [summary, urls] = drawer.children;
@@ -260,11 +284,27 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
 
   const remoteBuild = buildReportJson({ target: { url: targetUrl, class: 'production', lang: 'en', engines: ['google'] },
     scores: scoreAudit({ pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
-      checks: [{ check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true }] }),
+      checks: [
+        { check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true },
+        { check_id: 'field-cwv-vitals', plane: 'plane3', status: 'unknown', reason: 'field_data_unavailable', url: targetUrl, applicable: true },
+      ] }),
     pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
     pageClusters: clusterPages([{ url: targetUrl, status: 200, html: '<title>A</title>' }]),
+    checks: [{ check_id: 'field-cwv-vitals', plane: 'plane3', status: 'unknown', reason: 'field_data_unavailable', url: targetUrl, applicable: true }],
+    judgeResults: [
+      { url: targetUrl, unit_id: 'answer_clarity', status: 'pass', quote: 'A' },
+      { url: targetUrl + 'b', unit_id: 'answer_clarity', status: 'unknown', reason: 'skipped_by_cluster' },
+    ],
   });
   assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit --only technical');
+  assert.equal(remoteBuild.field_telemetry.cwv.reason, 'field_data_unavailable');
+  assert.deepEqual(remoteBuild.semantic_summary, {
+    judged_pages: 1, skipped_cluster_pages: 1, skipped_cluster_units: 1,
+    thin_pages: 0, quote_mismatch_units: 0, unjudged_units: 0,
+  });
+  const koMd = renderReportMarkdown(remoteBuild, { lang: 'ko' });
+  assert.match(koMd, /Google API 키 미등록/);
+  assert.match(koMd, /클러스터 대표 페이지만 판정/);
 });
 
 test('preview directory produces four reports, evidence manifest, queue-only receipt and verified judge results', async t => {
