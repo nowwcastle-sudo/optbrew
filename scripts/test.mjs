@@ -21,7 +21,7 @@ const run = (label, files, args) => {
   return spawnSync(process.execPath, ['--test', ...args, ...files], { cwd: root, stdio: 'inherit' }).status ?? 1;
 };
 
-const all = testFiles('tests').sort();
+const all = testFiles('test').sort();
 const chrome = all.filter(file => readFileSync(path.join(root, file), 'utf8').startsWith(chromeMarker));
 const passthrough = process.argv.slice(2);
 const statuses = [

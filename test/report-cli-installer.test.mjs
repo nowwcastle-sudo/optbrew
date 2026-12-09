@@ -1,0 +1,530 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { main } from '../lib/cli.mjs';
+import { doctor, install, uninstall } from '../lib/installer.mjs';
+import { CHECK_CATALOG } from '../src/checks/index.mjs';
+import { clusterPages } from '../src/cluster.mjs';
+import { messages as en } from '../src/i18n/en.mjs';
+import { messages as ko } from '../src/i18n/ko.mjs';
+import { runAuditPipeline } from '../src/pipeline.mjs';
+import { VIEWER_SCRIPT, cspHeaderForScript, renderReportHtml } from '../src/report/html.mjs';
+import { buildReportJson } from '../src/report/json.mjs';
+import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
+import { scoreAudit } from '../src/score.mjs';
+
+const json = async path => JSON.parse(await readFile(path, 'utf8'));
+const payload = '</script><script>alert(1)</script>';
+const targetText = 'RAW-TARGET-ONLY [click](https://bad.invalid) ![image](https://bad.invalid)\n```html\n' + payload;
+const targetUrl = 'https://audit.example/';
+const sampleQuote = 'Verified clinic information';
+const live = '<!doctype html><html lang="ko"><head><title>감사 자료</title><meta name="robots" content="noindex">' +
+  '<meta name="description" content="' + 'A clear page description. '.repeat(4) + '"></head><body><main><h1>' +
+  sampleQuote + '</h1><p>' + Array.from({ length: 40 }, (_, i) => 'Information for readers ' + i + '.').join(' ') +
+  '</p></main></body></html>';
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'optbrew-track-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 30 }));
+  return realpath(root);
+}
+
+async function cli(argv, options) {
+  let stdout = '', stderr = '';
+  const code = await main(argv, {
+    ...options, stdout: { write: text => { stdout += text; } },
+    stderr: { write: text => { stderr += text; } },
+  });
+  return { code, stdout, stderr };
+}
+
+const resolvePublic = async () => ['1.1.1.1'];
+function siteTransport(host, respond, kind = 'direct') {
+  return { kind, timeoutMs: 1000, maxRedirects: 3, async request(url, peer) {
+    assert.equal(url.hostname, host);
+    assert.equal(peer.address, '1.1.1.1');
+    const [status, body, type] = respond(url.pathname);
+    return { status, headers: { 'content-type': type ?? 'text/plain' }, body: Buffer.from(body) };
+  } };
+}
+
+function sampleReport() {
+  const pages = [{ url: targetUrl, status: 200, renderedChars: 12,
+    html: '<html><head><title>' + 'G'.repeat(90) + '</title><meta name="description" content="' + 'D'.repeat(200) +
+      '"><meta property="og:title" content="' + 'N'.repeat(80) + '"><meta property="og:image" content="javascript:alert(1)">' +
+      '<meta property="og:url" content="javascript:alert(1)"></head><main><h1>Visible</h1><p>' + 'T'.repeat(6000) + '</p></main></html>',
+  }];
+  const pageClusters = clusterPages(pages);
+  const scores = scoreAudit({ pages, clusters: pageClusters, checks: [
+    { check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true },
+  ] });
+  const report = buildReportJson({ target: { url: targetUrl, class: 'production', lang: 'en', engines: ['google'] },
+    repoDir: '.', scores, pages, pageClusters, sieve_anomalies: [{ reason: 'fixture', url: targetText }],
+    competitor: { url: 'https://rival.example/', status: 'ok', planes: scores.planes, page_count: 1,
+      gaps: { plane1_delta: 0, checks: [{ check_id: 'index-meta-noindex', primary_affected: 1, competitor_affected: 1 }] } },
+    diff: { plane1_delta: 10, common_urls: [targetUrl], new_p0_count: 0, new_p1_count: 0,
+      resolved_clusters: ['x|index-meta-noindex'], new_clusters: [], persisting_clusters: [], regression: false },
+  });
+  report.clusters[0].fix_spec.candidate_files = [{ path: 'src/app/[slug]/page.tsx', line: 18, confidence: 'candidate' }];
+  report.clusters[0].summary_en = targetText;
+  report.clusters[0].summary_ko = '한국어 수정 안내';
+  report.pages[0].previews.google_serp.description = payload + '&\u2028\u2029';
+  return report;
+}
+
+function viewerHarness(data) {
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.attributes = {}; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
+    hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
+    addEventListener(name, action) { this.events[name] = action; }
+    focus() {}
+    select() {}
+  }
+  const root = new Element('main');
+  const copied = [];
+  const document = {
+    documentElement: {}, createElement: name => new Element(name),
+    getElementById: name => name === 'optbrew-data' ? { textContent: data } : root,
+  };
+  runInNewContext(VIEWER_SCRIPT, { document, URL, navigator: { clipboard: { writeText: async text => copied.push(text) } } });
+  const descendants = node => [node, ...node.children.flatMap(descendants)];
+  const nodes = () => descendants(root);
+  const find = (tag, label) => {
+    const result = nodes().find(node => node.tag === tag && (label === undefined || node.textContent === label));
+    assert.ok(result, tag + ' ' + label);
+    return result;
+  };
+  return { copied, document, find, nodes, click: label => find('button', label).events.click() };
+}
+
+test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and noscript', async () => {
+  const report = sampleReport();
+  for (const messages of [ko, en]) {
+    for (const check of Object.keys(CHECK_CATALOG)) assert.equal(messages.checks[check].length, 2);
+  }
+  const html = renderReportHtml(report);
+  const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 2);
+  assert.equal(scripts[0][1], ' id="optbrew-data" type="application/json"');
+  assert.equal(scripts[1][2], VIEWER_SCRIPT);
+  const hash = createHash('sha256').update(scripts[1][2]).digest('base64');
+  assert.equal(cspHeaderForScript(), "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + hash +
+    "'; img-src data:; form-action 'none'; base-uri 'none'");
+  assert.ok(html.includes('content="' + cspHeaderForScript() + '"'));
+  assert.doesNotMatch(html, /script-src[^;]*unsafe-inline/);
+  assert.doesNotMatch(VIEWER_SCRIPT, /\r|\uFEFF|\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval)\b|document\.write/);
+  assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
+  assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
+  assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
+  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Ship Readiness[\s\S]*Plane 1[\s\S]*&lt;script&gt;/);
+  const previews = report.pages[0].previews;
+  assert.equal(previews.google_serp.title.length, 60);
+  assert.equal(previews.naver_serp.title.length, 38);
+  assert.equal(previews.naver_serp.description.length, 110);
+  assert.equal(previews.og_card.title.length, 45);
+  assert.equal(previews.og_card.description.length, 80);
+  assert.equal(previews.ai_markdown.split('\n\n[')[0].length, 4000);
+
+  const view = viewerHarness(scripts[0][2]);
+  await view.click(en.copy);
+  assert.deepEqual(view.copied, ['Fix optbrew finding fix-1 (index-meta-noindex) at src/app/[slug]/page.tsx:18. Verify with: ' +
+    'optbrew preview http://localhost:3000 --only technical']);
+  assert.doesNotMatch(view.copied[0], /RAW-TARGET-ONLY|audit\.example|alert/);
+  const search = view.find('input');
+  search.value = 'not present';
+  search.events.input();
+  assert.ok(view.find('p', en.noFindings));
+  search.value = 'index-meta';
+  search.events.input();
+  assert.ok(view.find('h3', en.checks['index-meta-noindex'][0]));
+  const select = view.find('select');
+  select.value = 'P2';
+  select.events.change();
+  assert.ok(view.find('p', en.noFindings));
+  select.value = '';
+  select.events.change();
+  view.click('← KO / EN');
+  assert.equal(view.document.documentElement.lang, 'ko');
+  assert.ok(view.find('p', '한국어 수정 안내'));
+  view.click(ko.preview);
+  for (const tab of ['google_serp', 'naver_serp', 'og_card', 'ai_markdown']) {
+    view.click(ko[tab]);
+    assert.ok(view.find('article'));
+    assert.ok(!view.nodes().some(node => node.href?.startsWith('javascript:') || node.src?.startsWith('javascript:')));
+  }
+  assert.ok(view.find('p', ko.loss));
+  view.click(ko.competitor);
+  assert.ok(view.find('td', '0'));
+  view.click(ko.compare);
+  assert.ok(view.find('summary', ko.resolved_clusters + ' (1)'));
+  for (const status of ['blocked', 'error']) {
+    const blocked = viewerHarness(JSON.stringify({ report: { ...report,
+      competitor: { status, reason: 'robots_disallowed', planes: null } }, translations: { en, ko }, initialLang: 'en' }));
+    blocked.click(en.competitor);
+    assert.ok(blocked.find('p', 'Reason · Blocked by robots.txt'));
+  }
+
+  report.clusters[0].affected_urls = [
+    'https://audit.example/[sample]?a=1&b=2',
+    ...Array.from({ length: 5 }, (_, i) => 'https://audit.example/sample-' + (i + 2)),
+  ];
+  report.sieve_anomalies.push(
+    { reason: 'inferred_conflict', url: targetUrl, evidence: { field: 'name', observed: '[old]', expected: '<new>' } },
+    { reason: 'rendered_content_collapsed', url: targetUrl, evidence: { rawChars: 600, renderedChars: 0 } },
+  );
+  const reportMarkdown = renderReportMarkdown(report);
+  const fixesMarkdown = renderFixesMarkdown(report);
+  const escapedSample = 'https&#58;&#47;&#47;audit&#46;example&#47;&#91;sample&#93;&#63;a&#61;1&#38;b&#61;2';
+  for (const markdown of [reportMarkdown, fixesMarkdown]) {
+    assert.ok(markdown.includes('RAW'));
+    assert.doesNotMatch(markdown, /\[click\]\(|!\[image\]|```|<script>/);
+    assert.match(markdown, /&#91;click&#93;/);
+    assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
+    assert.ok(markdown.includes(escapedSample));
+  }
+  assert.match(reportMarkdown, /sample&#45;3 \(\+3\)\)/);
+  assert.doesNotMatch(reportMarkdown, /sample&#45;4/);
+  assert.match(reportMarkdown, /name&#58; &#91;old&#93; &#33;&#61; &#60;new&#62;/);
+  assert.match(reportMarkdown, /600 &#45;&#62; 0/);
+  assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
+  assert.match(fixesMarkdown, /sample&#45;5\n  - \.\.\. \(\+1\)/);
+  assert.doesNotMatch(fixesMarkdown, /sample&#45;6/);
+
+  const dashboardReport = sampleReport();
+  dashboardReport.render.pages_rendered = 1;
+  dashboardReport.render.lab_cwv = { lcp_ms: 1234.6, cls: 0.125 };
+  dashboardReport.clusters[0].fix_spec.verify_cmd = 'optbrew preview --dir dist --only technical';
+  dashboardReport.suggested_config = { url: targetUrl, inferred_facts: { name: 'Alpha' }, questions: ['Who?</script>'] };
+  dashboardReport.semantic_judgments = [{ url: targetUrl, cluster_id: 'c1', unit_id: 'claim_support', status: 'partial',
+    quote: payload, reason: 'Static body lacks schedule' }];
+  dashboardReport.field_telemetry = { cwv: { status: 'pass', source: 'crux', lcp_ms: 1900, inp_ms: 120, cls: 0.04 },
+    owner_exports: [{ source: 'gsc', status: 'pass', from: '2026-11-01', to: '2026-11-28', clicks: 37, impressions: 434, ctr: 37 / 434 }] };
+  const unsafeUrl = 'javascript:<svg onload=alert(1)>';
+  const escapedUrl = 'https://audit.example/<svg>?a="test"&b=2';
+  dashboardReport.clusters[0].affected_urls = [escapedUrl, unsafeUrl,
+    ...Array.from({ length: 19 }, (_, i) => targetUrl + i)];
+  const dashboardHtml = renderReportHtml(dashboardReport);
+  const dashboardData = dashboardHtml.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  assert.ok(dashboardData.includes('\\u003csvg\\u003e?a=\\"test\\"\\u0026b=2'));
+  const dashboard = viewerHarness(dashboardData);
+  const main = dashboard.find('main');
+  assert.equal(main.attributes['data-theme'], 'light');
+  dashboard.click('Dark');
+  assert.equal(main.attributes['data-theme'], 'dark');
+  dashboard.click('Light');
+  assert.equal(main.attributes['data-theme'], 'light');
+  const scoreLedger = dashboard.nodes().find(node => node.className === 'score-ledger');
+  assert.deepEqual(scoreLedger?.children.map(column => column.className), ['score-col', 'score-col', 'score-col']);
+  assert.match(dashboardHtml, /\.score-ledger \{ border-top: 2px solid var\(--rule-strong\)/);
+
+  const telemetry = dashboard.nodes().find(node => node.className === 'telemetry');
+  assert.ok(telemetry);
+  assert.deepEqual(telemetry.children.map(metric => [
+    metric.children[0].children[0].textContent,
+    metric.children[1].textContent,
+    metric.children[2]?.textContent ?? null,
+  ]), [
+    ['Crawled pages', '1', null], ['Template clusters', '1', null], ['Chrome rendered', '1', null],
+    ['Lab LCP', '1235 ms', '≤2.5s Good'], ['Lab CLS', '0.13', '0.10–0.25 Needs work'],
+    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'Clear'],
+  ]);
+  const helpDots = dashboard.nodes().filter(node => node.className === 'help-dot');
+  assert.ok(helpDots.length >= 10);
+  helpDots[0].events.click();
+  const termPop = dashboard.nodes().find(node => node.className === 'term-popover');
+  assert.equal(termPop.hasAttribute('hidden'), false);
+  assert.ok(termPop.children[1].children.length === 4);
+  dashboard.click(en.close);
+  assert.equal(termPop.hasAttribute('hidden'), true);
+  const tourBtn = dashboard.nodes().find(node => node.tag === 'button' && node.textContent === en.startTour);
+  const tourNudge = dashboard.nodes().find(node => node.className === 'tour-nudge');
+  const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
+  assert.equal(tourBtn.className, 'tour-button has-beacon');
+  assert.equal(tourNudge.hasAttribute('hidden'), false);
+  assert.ok(dashboard.find('span', en.tourNudgeTitle));
+  dashboard.click(en.tourNudgeStart);
+  assert.equal(tourBtn.className, 'tour-button');
+  assert.equal(tourNudge.hasAttribute('hidden'), true);
+  assert.equal(tourLayer.hasAttribute('hidden'), false);
+  assert.ok(dashboard.find('h3', en.tourSteps[0].title));
+  assert.ok(dashboard.nodes().some(node => node.className === 'tour-lead'));
+  assert.ok(dashboard.nodes().some(node => node.className === 'tour-live'));
+  const tourPoints = dashboard.nodes().find(node => node.className === 'tour-points');
+  assert.equal(tourPoints.children.length, 3);
+  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 5);
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[1].title));
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[2].title));
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[3].title));
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[4].title));
+  assert.equal(dashboard.nodes().find(node => node.id === 'glossary-section').open, true);
+  dashboard.click(en.finish);
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
+  dashboard.click(en.startTour);
+  assert.equal(tourLayer.hasAttribute('hidden'), false);
+  dashboard.click(en.close);
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
+  dashboard.click(en.clusters);
+  assert.equal(dashboard.nodes().filter(node => node.className === 'glossary-row').length, Object.keys(en.glossary).length);
+  const drawer = dashboard.nodes().find(node => node.tag === 'details' && node.className === 'url-drawer');
+  assert.ok(drawer);
+  const [summary, urls] = drawer.children;
+  assert.equal(summary.textContent, 'Affected pages (21)');
+  assert.equal(urls.children.length, 21);
+  assert.equal(urls.children[0].children[0].tag, 'a');
+  assert.equal(urls.children[0].children[0].textContent, escapedUrl);
+  assert.equal(urls.children[0].children[0].href, new URL(escapedUrl).href);
+  assert.equal(urls.children[1].children[0].tag, 'span');
+  assert.equal(urls.children[1].children[0].textContent, unsafeUrl);
+  assert.equal(urls.children[1].children[0].href, undefined);
+  assert.equal(urls.children.at(-1).textContent, '+1 more');
+  await dashboard.click(en.copy);
+  assert.match(dashboard.copied[0], /optbrew preview --dir dist --only technical$/);
+  dashboard.click(en.evidence);
+  assert.ok(dashboard.find('td', '2026-11-01 ~ 2026-11-28'));
+  assert.ok(dashboard.find('td', payload));
+  const dashboardMd = renderReportMarkdown(dashboardReport);
+  assert.match(dashboardMd, /GSC · 2026&#45;11&#45;01 &#126; 2026&#45;11&#45;28 · Clicks 37 · Impressions 434/);
+  assert.match(dashboardMd, /Suggested optbrew\.config\.json/);
+  assert.doesNotMatch(dashboardMd, /<script>/);
+
+  const unsafePromptReport = sampleReport();
+  unsafePromptReport.clusters[0].fix_spec.verify_cmd = 'optbrew audit --only technical; rm -rf /';
+  const unsafeView = viewerHarness(renderReportHtml(unsafePromptReport).match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(unsafeView.nodes().some(node => node.tag === 'button' && node.textContent === en.copy), false);
+
+  const remoteBuild = buildReportJson({ target: { url: targetUrl, class: 'production', lang: 'en', engines: ['google'] },
+    scores: scoreAudit({ pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
+      checks: [
+        { check_id: 'index-meta-noindex', status: 'fail', url: targetUrl, severity: 'P0', applicable: true },
+        { check_id: 'field-cwv-vitals', plane: 'plane3', status: 'unknown', reason: 'field_data_unavailable', url: targetUrl, applicable: true },
+      ] }),
+    pages: [{ url: targetUrl, status: 200, html: '<title>A</title>' }],
+    pageClusters: clusterPages([{ url: targetUrl, status: 200, html: '<title>A</title>' }]),
+    checks: [{ check_id: 'field-cwv-vitals', plane: 'plane3', status: 'unknown', reason: 'field_data_unavailable', url: targetUrl, applicable: true }],
+    judgeResults: [
+      { url: targetUrl, unit_id: 'answer_clarity', status: 'pass', quote: 'A' },
+      { url: targetUrl + 'b', unit_id: 'answer_clarity', status: 'unknown', reason: 'skipped_by_cluster' },
+    ],
+  });
+  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit --only technical');
+  assert.equal(remoteBuild.field_telemetry.cwv.reason, 'field_data_unavailable');
+  assert.deepEqual(remoteBuild.semantic_summary, {
+    judged_pages: 1, skipped_cluster_pages: 1, skipped_cluster_units: 1,
+    thin_pages: 0, quote_mismatch_units: 0, unjudged_units: 0,
+  });
+  const koMd = renderReportMarkdown(remoteBuild, { lang: 'ko' });
+  assert.match(koMd, /Google API 키 미등록/);
+  assert.match(koMd, /클러스터 대표 페이지만 판정/);
+});
+
+test('preview directory produces four reports, evidence manifest, queue-only receipt and verified judge results', async t => {
+  const cwd = await fixture(t);
+  const build = join(cwd, 'build');
+  await mkdir(build);
+  await writeFile(join(build, 'index.html'), live);
+  await writeFile(join(cwd, 'layout.html'), '<meta name="robots" content="noindex">');
+  const competitorTransport = siteTransport('rival.example', pathname => pathname === '/robots.txt' ?
+    [200, 'User-agent: *\nDisallow: /'] : [500, 'Unexpected']);
+  const common = { cwd, mode: 'preview', dir: build, repo: cwd, noRender: true, timeoutMs: 2000 };
+  const initial = await runAuditPipeline({ ...common, out: 'first', vs: 'https://rival.example/',
+    competitorResolve: resolvePublic, competitorTransport });
+  assert.equal(initial.exit_code, 0);
+  const report = await json(initial.reports.json);
+  assert.equal(report.target.lang, 'ko');
+  assert.ok(report.target.engines.includes('naver'));
+  assert.equal(report.target.class, 'preview');
+  assert.equal(report.competitor.status, 'blocked');
+  assert.equal(report.planes.plane2_semantic.score, null);
+  assert.ok(report.clusters.some(fix => fix.fix_spec.candidate_files.some(file => file.path === 'layout.html')));
+  assert.ok(Object.values(initial.reports).every(existsSync));
+  const run = await json(join(cwd, '.optbrew', 'runs', report.run_id + '.json'));
+  assert.equal(run.target_url, report.target.url);
+  assert.equal(run.fetch_keys.length, 3);
+  await assert.rejects(fetch(report.target.url, { signal: AbortSignal.timeout(1000) }));
+
+  const emitted = await cli(['preview', '--dir', 'build', '--repo', '.', '--no-render', '--emit-judge-queue',
+    '--judge', 'all', '--out', 'queue', '--json'], { cwd });
+  assert.equal(emitted.code, 0, emitted.stderr);
+  const queueReceipt = JSON.parse(emitted.stdout);
+  const queue = await json(queueReceipt.judge_queue);
+  assert.ok(!existsSync(join(cwd, 'queue', 'report.html')));
+  const pending = queue.batches[0].pages[0];
+  assert.ok(pending.text_utf8.includes(sampleQuote));
+  await writeFile(join(cwd, 'judgments.json'), JSON.stringify({ eval_version: queue.eval_version, entries: [{
+    url: pending.url, evidence_sha256: pending.evidence_sha256, unit_id: 'answer_clarity', verdict: 'pass', quote: sampleQuote,
+  }] }));
+  const judged = await cli(['preview', '--dir', 'build', '--repo', '.', '--no-render', '--judge-file', 'judgments.json',
+    '--diff', initial.reports.json, '--out', 'judged', '--json'], { cwd });
+  assert.equal(judged.code, 0, judged.stderr);
+  const judgedReceipt = JSON.parse(judged.stdout);
+  const after = await json(judgedReceipt.reports.json);
+  assert.equal(after.planes.plane2_semantic.score, 100);
+  assert.equal(after.planes.plane2_semantic.coverage, 25);
+  assert.deepEqual(after.diff.common_urls, [after.target.url]);
+  assert.equal((await json(join(cwd, '.optbrew', 'runs', after.run_id + '.json'))).judgment_keys.length, 1);
+});
+
+test('CLI defaults, CI pass/fail and ratchet, compare artifacts and usage errors', async t => {
+  const cwd = await fixture(t);
+  let content = live.replace('<meta name="robots" content="noindex">', '');
+  const transport = siteTransport('audit.example', pathname => {
+    if (pathname === '/robots.txt') return [200, 'User-agent: *\nAllow: /'];
+    if (pathname === '/sitemap.xml') return [404, ''];
+    return [200, content, 'text/html'];
+  });
+  const options = { cwd, env: {}, transport, resolve: resolvePublic };
+  await writeFile(join(cwd, 'optbrew.config.json'), JSON.stringify({ url: targetUrl, lang: 'en', engines: ['google'] }));
+  const first = await cli(['ci', '--no-render', '--only', 'technical', '--update-baseline', '--out', 'first', '--json'], options);
+  assert.equal(first.code, 0, first.stderr);
+  const baseline = join(cwd, '.optbrew', 'baseline.json');
+  const original = await readFile(baseline, 'utf8');
+  content = live;
+  const second = await cli(['ci', '--no-render', '--only', 'technical', '--fresh', '--update-baseline', '--out', 'second', '--json'], options);
+  assert.equal(second.code, 1, second.stderr);
+  assert.equal(JSON.parse(second.stdout).status, 'gate_failed');
+  assert.equal(await readFile(baseline, 'utf8'), original);
+  const after = join(cwd, 'second', 'report.json');
+  assert.equal((await json(after)).diff.new_p0_count, 1);
+  const compared = await cli(['compare', '--before', 'first/report.json', '--after', after, '--out', 'comparison',
+    '--lang', 'ko', '--json'], options);
+  assert.equal(compared.code, 0, compared.stderr);
+  assert.equal(JSON.parse(compared.stdout).regression, true);
+  assert.equal((await json(join(cwd, 'comparison', 'compare.json'))).new_p0_count, 1);
+  assert.match(await readFile(join(cwd, 'comparison', 'compare.md'), 'utf8'), /수정 전후 변화/);
+  const implicit = await cli(['audit.example', '--no-render', '--only', 'technical', '--json'], options);
+  assert.equal(implicit.code, 0, implicit.stderr);
+  assert.equal((await json(JSON.parse(implicit.stdout).reports.json)).mode, 'audit');
+  const secondDefault = await cli(['--no-render', '--only', 'technical', '--json'], options);
+  assert.equal(secondDefault.code, 0, secondDefault.stderr);
+  assert.match(JSON.parse(secondDefault.stdout).reports.html, /-2[\\/]report\.html$/);
+  for (const args of [
+    ['--no-such-option'], ['audit', '--only', 'bad'], ['audit', '--fail-on', 'score:105'],
+    ['audit', '--fail-on', 'invalid'], ['preview', '--no-render'], ['audit', '--pages', '0'],
+    ['audit', '--no-render', '--require-render'], ['compare', '--before', 'first/report.json'],
+    ['preview', 'http://127.0.0.2:2000'], ['doctor', '--agents', 'constructor'],
+  ]) assert.equal((await cli(args, options)).code, 2, args.join(' '));
+  await writeFile(join(cwd, 'optbrew.config.json'), '{"custom_key": true}');
+  assert.equal((await cli([], options)).code, 2);
+  await rm(join(cwd, 'optbrew.config.json'));
+  assert.equal((await cli(['audit'], options)).code, 2);
+  const offline = siteTransport('audit.example', () => { throw new Error('unreachable test target'); });
+  assert.equal((await cli([targetUrl, '--fresh', '--no-render'], { ...options, transport: offline })).code, 1);
+});
+
+test('proxy Hard Gate prompts once only for interactive untrusted production egress', async t => {
+  const cwd = await fixture(t);
+  let prompts = 0;
+  let requests = 0;
+  const transport = siteTransport('audit.example', path => {
+    requests++;
+    return path === '/' ? [200, live, 'text/html'] : [404, ''];
+  }, 'proxy');
+  const options = { cwd, resolve: resolvePublic, transport, env: {},
+    confirmProxy: async () => { prompts++; return true; } };
+  for (const args of [['ci'], ['audit', '--non-interactive']]) {
+    assert.equal((await cli([...args, targetUrl, '--no-render'], options)).code, 1);
+  }
+  assert.deepEqual([prompts, requests], [0, 0]);
+  assert.equal((await cli(['audit', targetUrl, '--no-render', '--only', 'technical'], options)).code, 0);
+  assert.equal(prompts, 1);
+  assert.ok(requests > 0);
+  assert.equal((await cli(['audit', targetUrl, '--no-render', '--only', 'technical'],
+    { ...options, env: { OPTBREW_TRUST_PROXY_EGRESS: '1' } })).code, 0);
+  assert.equal(prompts, 1);
+  assert.equal((await cli(['preview', 'http://localhost:3000', '--no-render'], options)).code, 1);
+  assert.equal(prompts, 1);
+});
+
+test('key set, status and remove use the 1.0 store without echoing the key', async t => {
+  const cwd = await fixture(t);
+  const secret = 'synthetic-key-for-test';
+  const options = { cwd, env: { HOME: cwd, USERPROFILE: cwd } };
+  const saved = await cli(['key', 'set', 'google'], { ...options, stdin: Readable.from([secret + '\n']) });
+  assert.equal(saved.code, 0, saved.stderr);
+  assert.ok(!saved.stdout.includes(secret));
+  assert.equal(JSON.parse(saved.stdout).sha256_8, createHash('sha256').update(secret).digest('hex').slice(0, 8));
+  assert.equal(JSON.parse((await cli(['key', 'status', 'google'], options)).stdout).present, true);
+  assert.equal(JSON.parse((await cli(['key', 'remove'], options)).stdout).present, false);
+});
+
+test('installer registers distinct paths, removes only owned targets, and preserves evidence and credentials', async t => {
+  const home = await fixture(t);
+  const bundleRoot = join(home, 'source');
+  await mkdir(bundleRoot);
+  await writeFile(join(bundleRoot, 'SKILL.md'), '# Optbrew');
+  const opts = { home, scope: 'user', bundleRoot, agents: ['codex', 'antigravity'] };
+  for (const file of ['runs', 'objects']) await mkdir(join(home, '.optbrew', file), { recursive: true });
+  await writeFile(join(home, '.optbrew', 'credentials.json'), 'keep');
+  const result = await install(opts);
+  const [codex, antigravity] = result.record.targets;
+  assert.equal(codex.path, join(home, '.agents', 'skills', 'optbrew'));
+  assert.equal(antigravity.path, join(home, '.gemini', 'config', 'skills', 'optbrew'));
+  const managed = join(home, '.optbrew', 'installs', 'user');
+  assert.deepEqual(await json(join(managed, 'install-record.json')), {
+    schema_version: '1.0.0', release_version: '1.0.0', scope: 'user', scope_root: home,
+    targets: [codex, antigravity],
+  });
+  const diagnostics = await doctor(opts);
+  assert.equal(diagnostics.ok, true);
+  assert.ok(diagnostics.targets.every(row => row.file_present && row.registered && row.skill_readable));
+  assert.equal((await doctor({ ...opts, nodeVersion: '22.3.0' })).ok, false);
+  assert.equal((await uninstall({ ...opts, agents: ['codex'], dryRun: true })).status, 'dry_run');
+  assert.ok(existsSync(codex.path));
+  await uninstall({ ...opts, agents: ['codex'] });
+  assert.deepEqual((await json(join(managed, 'install-record.json'))).targets, [antigravity]);
+  assert.equal(await readFile(join(antigravity.path, 'SKILL.md'), 'utf8'), '# Optbrew');
+  await uninstall({ home });
+  assert.equal(existsSync(managed), false);
+  assert.equal(existsSync(antigravity.path), false);
+  assert.equal(await readFile(join(home, '.optbrew', 'credentials.json'), 'utf8'), 'keep');
+  for (const file of ['runs', 'objects']) assert.ok(existsSync(join(home, '.optbrew', file)));
+  assert.equal((await cli(['doctor', '--agents', 'codex', '--home', home])).code, 1);
+
+  const copy = await install({ ...opts, agents: ['codex'], strategy: 'copy' });
+  assert.equal(copy.record.targets[0].strategy, 'copy');
+  await rm(join(codex.path, 'SKILL.md'));
+  await assert.rejects(uninstall({ home }), /ownership changed/);
+  assert.ok(existsSync(codex.path));
+  await writeFile(join(codex.path, 'SKILL.md'), '# Optbrew');
+  await uninstall({ home });
+});
+
+test('installer refuses linked ancestors and all Windows project-scope commands fast fail', async t => {
+  const home = await fixture(t);
+  const other = join(home, 'outside');
+  await mkdir(other);
+  await symlink(other, join(home, '.agents'), process.platform === 'win32' ? 'junction' : 'dir');
+  const opts = { home, agents: ['codex'] };
+  for (const command of [install, uninstall, doctor]) {
+    await assert.rejects(command({ ...opts, scope: 'project', platform: 'win32' }), { exitCode: 2 });
+  }
+  await assert.rejects(install(opts), /Linked or invalid install ancestor/);
+  await assert.rejects(doctor(opts), /Linked or invalid install ancestor/);
+  if (process.platform === 'win32') {
+    for (const name of ['install', 'uninstall', 'doctor']) {
+      assert.equal((await cli([name, '--scope', 'project', '--agents', 'codex'])).code, 2);
+    }
+  } else {
+    const ownerScope = await fixture(t);
+    const project = { scope: 'project', projectRoot: ownerScope, agents: ['antigravity'] };
+    const result = await install(project);
+    assert.ok(result.record.targets[0].path.endsWith(join('.agent', 'skills', 'optbrew')));
+    assert.equal((await doctor(project)).ok, true);
+    await uninstall(project);
+    assert.ok(!existsSync(join(ownerScope, '.optbrew', 'installs', 'project')));
+  }
+});

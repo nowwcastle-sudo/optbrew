@@ -1,9 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
-- The Claude plugin no longer declares a Google-key setting or runs a SessionStart credential hook. Local users keep the
-  explicit `optbrew key set google` workflow, and `key remove google` deletes any legacy `.optbrew/plugin-key.json` copy.
+- Unified audit CLI with pulse, audit, local preview, CI gates, and report comparison.
+- Added advisory source mapping, the zero-token Deterministic Sieve, and evidence-bound semantic judge queues.
+- Added three scoring planes, ROI-ranked fixes, an isolated competitor benchmark, and a bilingual interactive report.
+- Added an interactive onboarding tour (beacon nudge and 5-step spotlight), a 16-term 4-part glossary with metric popovers, and browser-first Plane 3 telemetry guidance.
+- Replaced the bundled legacy modules with a compact skill and release archives for the CLI and engine.
+- Updated managed install, uninstall, and doctor for six hosts. Node.js 22.4 or later is required.
+
+## 0.4.2
+
+Ships the post-0.4.1 security fixes together with Windows installer alignment, runbook cleanup, and faster secret scanning. Scores, verdicts, the evaluation version (0.6.0) and the protocol version (0.4.0) do not change, so managed installs of 0.4.0 and 0.4.1 update in place.
+
+- The Claude plugin no longer declares a Google-key setting or runs a SessionStart credential hook. Local users keep the explicit `optbrew key set google` workflow, and `key remove google` deletes any legacy `.optbrew/plugin-key.json` copy.
+- Bounded link queues, DOM/console caps, and owner-exclusive POSIX ancestor checks for managed project-scope mutations are packaged under release `0.4.2`.
+- `install.ps1` now fails fast with a clear message when `-Scope project` is passed on Windows, and `README.md`, `README.ko.md`, `docs/platforms.md`, and `CONTRIBUTING.md` reflect the POSIX-only managed project scope, the six pinned guide bundles, and Korean-only reports/runbooks.
+- Removed 14 unfinished author notes from `references/runbooks/*.md`, aligned Search Console (`.zip`) / Naver Search Advisor (`YYYY.MM.DD ~ YYYY.MM.DD` + TOP 30 UTF-8 text) / CWV (CrUX/PSI only) runbooks with the code, and added regression tests.
+- Replaced per-file `git show` spawning in `scripts/scan-secrets.mjs` with batched `git cat-file --batch`, stabilized `tests/host-runner.test.mjs` cleanup on Windows, and extended `scripts/verify-release.mjs` to validate `.agents/plugins/marketplace.json` and `skills/optbrew/agents/openai.yaml`.
 
 ## 0.4.1
 

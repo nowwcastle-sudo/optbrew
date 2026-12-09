@@ -1,0 +1,180 @@
+import { normalizeUrl } from '../crawl.mjs';
+import { alternateLinks, anchorTexts, headingOutline, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
+import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
+import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
+
+const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
+const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
+const bookingHost = /^(?:[\w-]+\.)*(?:calendly\.com|cal\.com|wa\.me|pf\.kakao\.com|open\.kakao\.com|talk\.kakao\.com|channel\.kakao\.com|booking\.naver\.com|talk\.naver\.com)$/i;
+
+function hasConversionRoute(html, url) {
+  if (visibleText(html).match(phonePattern)) return true;
+  for (const link of anchorTexts(html, url)) {
+    if (/^(?:tel|sms|mailto):\s*[^?\s]/i.test(link.href)) return true;
+    const target = safeUrl(link.url);
+    if (!target) continue;
+    let path = target.pathname;
+    try { path = decodeURIComponent(path); } catch {}
+    if (bookingHost.test(target.hostname) || inquiry.test(path) || (inquiry.test(link.text) && !link.href.startsWith('#')) ||
+      /(?:^|\.)place\.naver\.com$/i.test(target.hostname) && /\/(?:booking|reservation|talk)(?:\/|$)/i.test(path)) return true;
+  }
+  return htmlForms(html).some(({ attrs, controls }) => {
+    if (attrs.role?.toLowerCase().split(/\s+/).includes('search') ||
+      /(?:^|\/)(?:search|search-results)\/?(?:[?#]|$)/i.test(attrs.action ?? '')) return false;
+    const inputs = controls.filter(control => !Object.hasOwn(control, 'disabled') && !Object.hasOwn(control, 'readonly') &&
+      !/^(?:hidden|submit|reset|button|image)$/i.test(control.type ?? ''));
+    return inputs.some(control => !/^search$/i.test(control.type ?? '') && !queryName.test(control.name ?? ''));
+  });
+}
+
+const ogRequired = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type'];
+const bcp47 = /^(?:(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})(?:-[a-z]{4})?(?:-[a-z]{2}|-\d{3})?(?:-(?:[a-z0-9]{5,8}|\d[a-z0-9]{3}))*(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*(?:-x(?:-[a-z0-9]{1,8})+)?|x(?:-[a-z0-9]{1,8})+)$/i;
+const grandfathered = new Set('art-lojban cel-gaulish en-gb-oed i-ami i-bnn i-default i-enochian i-hak i-klingon i-lux i-mingo i-navajo i-pwn i-tao i-tay i-tsu no-bok no-nyn sgn-be-fr sgn-be-nl sgn-ch-de zh-guoyu zh-hakka zh-min zh-min-nan zh-xiang'.split(' '));
+
+function validLanguage(tag) {
+  const lower = tag.toLowerCase();
+  if (lower === 'x-default' || grandfathered.has(lower)) return true;
+  if (!bcp47.test(lower)) return false;
+  const extensions = lower.split('-x-')[0].split('-').slice(1).filter(part => part.length === 1);
+  if (extensions.length !== new Set(extensions).size) return false;
+  try { Intl.getCanonicalLocales(lower); return true; }
+  catch { return /^x-|^[a-z]{2,3}-[a-z]{3}(?:-|$)/.test(lower); }
+}
+
+function repeatedWord(title) {
+  const words = new Map();
+  for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const count = (words.get(word) ?? 0) + 1;
+    if (count >= 3) return word;
+    words.set(word, count);
+  }
+  return null;
+}
+
+function schemaIssues(html, blocks) {
+  const seen = visibleFacts(html);
+  const text = visibleText(html);
+  const visiblePrices = text.match(/(?:[$₩€£]\s*\d[\d,.]*|\d[\d,.]*\s*원)/g) ?? [];
+  const price = value => {
+    const number = String(value).match(/\d[\d,.]*/)?.[0];
+    return number ? Number(number.replaceAll(',', '')) : NaN;
+  };
+  const issues = [];
+  for (const [index, block] of blocks.entries()) {
+    let data;
+    try { data = JSON.parse(block); }
+    catch { issues.push({ reason: 'jsonld_syntax', block: index }); continue; }
+    if (!data || typeof data !== 'object') { issues.push({ reason: 'jsonld_syntax', block: index }); continue; }
+    for (const node of schemaNodes(data)) {
+      const types = [node['@type']].flat().filter(value => typeof value === 'string').map(value => value.split(/[/#]/).at(-1));
+      const organization = types.some(type => entityType.test(type));
+      const fields = [
+        ['@type', organization ? types : [], seen.type, 'name'],
+        ['name', [node.name], organization ? seen.name : types.includes('Product') ? seen.product : [], 'name'],
+        ['telephone', [node.telephone].flat(), seen.phone, 'phone'],
+        ['address', [addressText(node.address)], seen.address, 'address'],
+        ['price', [node.price], [...seen.price, ...visiblePrices], 'price'],
+      ];
+      for (const [field, claims, observations, key] of fields) {
+        const normalize = key === 'price' ? price : value => normalizeFact(key, value);
+        const actual = observations.map(normalize).filter(value => key === 'price' ? Number.isFinite(value) : Boolean(value));
+        const values = claims.filter(value => typeof value === 'string' || typeof value === 'number');
+        if (!actual.length) continue;
+        if (key === 'price' && !seen.price.length && new Set(actual).size > 1) continue;
+        const contradicts = values.length && values.every(value => {
+          const claim = normalize(value);
+          if (key === 'price' && !Number.isFinite(claim) || !claim && key !== 'price') return false;
+          return !actual.some(visible => visible === claim ||
+            (key === 'address' && (visible.includes(claim) || claim.includes(visible))) ||
+            (field === '@type' && (visible.replaceAll(' ', '') === claim.replaceAll(' ', '') ||
+              ['organization', 'localbusiness'].includes(claim.replaceAll(' ', '')) && entityType.test(visible.replaceAll(' ', '')))));
+        });
+        if (contradicts) issues.push({ reason: 'jsonld_truth_mismatch', field, claimed: values, observed: observations });
+      }
+    }
+  }
+  return issues;
+}
+
+function landingPage(page, startUrl) {
+  const url = safeUrl(pageUrl(page));
+  if (!url) return false;
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch {}
+  return path === '/' || normalizeUrl(url) === startUrl || page.normalized_url === startUrl ||
+    /(?:^|\/)(?:index|home|contact(?:-us)?|landing|pricing|book|booking|inquiry|문의|상담|예약)(?:\/|\.html?$|$)/i.test(path);
+}
+
+export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
+  const checks = [];
+  const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
+  const htmlPages = pages.filter(isHtml);
+  const titles = new Map(htmlPages.map(page => [page, titleText(page.html)]));
+  const occurrences = new Map();
+  for (const [page, title] of titles) {
+    const key = title.toLowerCase();
+    if (!occurrences.has(key)) occurrences.set(key, new Set());
+    occurrences.get(key).add(normalizeUrl(pageUrl(page)));
+  }
+  const index = pageIndex(pages);
+  const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;
+  for (const page of htmlPages) {
+    const { html } = page;
+    const url = pageUrl(page);
+    const meta = metaTags(html);
+    const title = titles.get(page);
+    const repeated = repeatedWord(title);
+    const titleIssue = !title ? 'title_missing' : occurrences.get(title.toLowerCase()).size > 1 ? 'title_duplicate' :
+      repeated ? 'title_word_repeated' : null;
+    add('title-present-unique', page, titleIssue ? 'fail' : 'pass', titleIssue, titleIssue ? { title, word: repeated } : null);
+    const description = meta.description?.[0];
+    const descIssue = !description ? 'description_missing' : description.replace(/\s+/g, ' ').toLowerCase() === title.toLowerCase() ?
+      'description_equals_title' : null;
+    add('meta-description-valid', page, descIssue ? 'fail' : 'pass', descIssue, descIssue && description ? { description } : null);
+    if (engines.includes('naver') && enabled('naver-og-complete')) {
+      const missing = ogRequired.filter(key => !meta[key]?.some(Boolean));
+      if (!meta.viewport?.some(Boolean)) missing.push('viewport');
+      add('naver-og-complete', page, missing.length ? 'fail' : 'pass', missing.length ? 'naver_meta_missing' : null,
+        missing.length ? { missing } : null);
+    }
+    if (enabled('heading-h1-structure')) {
+      const headings = headingOutline(html);
+      const count = headings.filter(heading => heading.level === 1).length;
+      const jump = headings.some(({ level }, i) => i > 0 && level > headings[i - 1].level + 1);
+      const issue = count !== 1 ? 'h1_count' : jump ? 'heading_level_skipped' : null;
+      add('heading-h1-structure', page, issue ? 'fail' : 'pass', issue, issue ? { h1_count: count } : null);
+    }
+    if (enabled('hreflang-valid')) {
+      const alternates = alternateLinks(html, url);
+      if (alternates.length) {
+        const issues = [];
+        let self = false;
+        for (const link of alternates) {
+          const href = safeUrl(link.url);
+          const valid = validLanguage(link.hreflang);
+          if (!valid) issues.push({ reason: 'hreflang_invalid_tag', ...link });
+          const key = href && normalizeUrl(href);
+          const target = key && index.get(key);
+          if (!key || (target && (target.status >= 400 || target.error || target.fetch_failed))) {
+            issues.push({ reason: 'hreflang_broken_href', ...link });
+          }
+          if (valid && link.hreflang.toLowerCase() !== 'x-default' && key === normalizeUrl(url)) self = true;
+        }
+        if (!self) issues.push({ reason: 'hreflang_self_reference_missing' });
+        add('hreflang-valid', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);
+      }
+    }
+    if (enabled('jsonld-valid-truth')) {
+      const blocks = jsonLdBlocks(html);
+      if (blocks.length || only.includes('schema')) {
+        const issues = schemaIssues(html, blocks);
+        add('jsonld-valid-truth', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);
+      }
+    }
+    if (goals.includes('conversion') && enabled('conversion-routes-present') && landingPage(page, seed)) {
+      const route = hasConversionRoute(html, url);
+      add('conversion-routes-present', page, route ? 'pass' : 'fail', route ? null : 'conversion_route_missing');
+    }
+  }
+  return checks;
+}

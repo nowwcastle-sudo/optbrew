@@ -1,0 +1,262 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { dirname, join, parse, resolve as absolute } from 'node:path';
+import { createCas } from './cas.mjs';
+import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
+import { isHtml } from './checks/crawl-index.mjs';
+import { clusterPages } from './cluster.mjs';
+import { runCompetitorBenchmark } from './competitor.mjs';
+import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
+import { crawlSite, normalizeUrl, startPreviewServer } from './crawl.mjs';
+import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
+import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
+import { renderPages } from './render.mjs';
+import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
+import { writeReportHtml } from './report/html.mjs';
+import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
+import { createScope } from './scope.mjs';
+import { scoreAudit } from './score.mjs';
+import { enrichSourceMap } from './source-map.mjs';
+import { createTransport } from './transport.mjs';
+
+const lenses = new Set(Object.values(CHECK_CATALOG).flatMap(check => check.lenses));
+const judges = ['none', 'cluster', 'all'];
+
+export async function readReportInput(path) {
+  const report = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
+  const list = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+  const isReport = typeof report?.target?.url === 'string' && report.planes?.plane1_technical &&
+    list(report.normalized_urls) && Array.isArray(report.clusters) &&
+    report.clusters.every(row => row && typeof row.check_id === 'string' && list(row.affected_urls));
+  const isBaseline = typeof report?.target_url === 'string' && list(report.finding_keys) && list(report.cluster_keys) &&
+    (report.normalized_urls === undefined || list(report.normalized_urls)) &&
+    (report.cluster_urls === undefined || (report.cluster_urls &&
+      Object.values(report.cluster_urls).every(list)));
+  if (report?.schema_version !== VERSION || !(isReport || isBaseline)) throw new Error('Invalid Optbrew report or baseline');
+  return report;
+}
+
+function validateOptions(options, mode) {
+  const only = typeof options.only === 'string' ? options.only.split(',').map(value => value.trim()) : options.only;
+  if (only !== undefined && (!Array.isArray(only) || !only.length || only.some(value => !lenses.has(value)))) {
+    throw new ConfigError('Invalid --only lens');
+  }
+  if (options.failOn !== undefined && (typeof options.failOn !== 'string' ||
+      evaluateCiGate({ report: {}, failOn: options.failOn }).exit_code === 2)) throw new ConfigError('Invalid --fail-on');
+  if (options.judge !== undefined && !judges.includes(options.judge)) throw new ConfigError('Invalid --judge');
+  if (options.lang !== undefined && !['ko', 'en'].includes(options.lang)) throw new ConfigError('Invalid --lang');
+  const pages = options.pages ?? options.maxPages;
+  if (pages !== undefined && (!Number.isInteger(pages) || pages < 1 || pages > 200)) throw new ConfigError('Invalid --pages');
+  if ((options.dir || options.spaFallback) && mode !== 'preview') throw new ConfigError('--dir and --spa-fallback require preview');
+  if (options.spaFallback && !options.dir) throw new ConfigError('--spa-fallback requires --dir');
+  if (options.noRepo && (options.repo || options.repoDir)) throw new ConfigError('--repo conflicts with --no-repo');
+  if ((options.noRender || options.render === false) && options.requireRender) {
+    throw new ConfigError('--no-render conflicts with --require-render');
+  }
+  if (options.judge === 'none' && (options.emitJudgeQueue || options.judgeFile)) {
+    throw new ConfigError('--judge none conflicts with a judge queue or file');
+  }
+  if (options.emitJudgeQueue && options.judgeFile) throw new ConfigError('--emit-judge-queue conflicts with --judge-file');
+  return only;
+}
+
+async function outputDirectory(cwd, explicit, url, createdAt) {
+  if (explicit) {
+    await mkdir(explicit, { recursive: true });
+    return explicit;
+  }
+  const base = join(cwd, 'optbrew-audit');
+  await mkdir(base, { recursive: true });
+  const host = new URL(url).hostname.replace(/[^a-z0-9.-]/gi, '_');
+  const name = host + '-' + createdAt.slice(0, 10).replaceAll('-', '');
+  for (let i = 1; ; i++) {
+    const path = join(base, name + (i === 1 ? '' : '-' + i));
+    try { await mkdir(path); return path; }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+}
+
+async function updateBaseline(path, report) {
+  await mkdir(dirname(path), { recursive: true });
+  const temp = path + '.' + randomUUID() + '.tmp';
+  try {
+    await writeJsonFile(temp, createBaseline(report));
+    await rename(temp, path);
+  } finally { await rm(temp, { force: true }); }
+}
+
+function judgeInput(data, ephemeralOrigin) {
+  const rows = Array.isArray(data) ? data : data?.entries ?? data?.judgments;
+  if (!Array.isArray(rows)) throw new Error('Judge file must contain an array of judgments');
+  if (!ephemeralOrigin) return data;
+  // A new static preview server uses a new port. The judge still verifies the exact page hash and quote.
+  const entries = rows.map(row => {
+    if (typeof row?.url !== 'string') return row;
+    const url = URL.parse(row.url);
+    if (url?.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return row;
+    const rebound = new URL(ephemeralOrigin);
+    rebound.pathname = url.pathname;
+    rebound.search = url.search;
+    return { ...row, url: normalizeUrl(rebound) };
+  });
+  return { eval_version: data?.eval_version, entries };
+}
+
+function previousPreviewOrigin(previous, currentOrigin) {
+  const from = URL.parse(previous.target?.url ?? '');
+  if (!currentOrigin || previous.target?.class !== 'preview' || from?.protocol !== 'http:' ||
+      from.hostname !== '127.0.0.1' || from.origin === currentOrigin) return previous;
+  // An explicit --diff between static previews compares the same routes across ephemeral ports.
+  const rebind = raw => {
+    const url = URL.parse(raw);
+    if (url?.origin !== from.origin) return raw;
+    url.port = new URL(currentOrigin).port;
+    return url.href;
+  };
+  return { ...previous, normalized_urls: previous.normalized_urls.map(rebind),
+    clusters: previous.clusters.map(cluster => ({ ...cluster, affected_urls: cluster.affected_urls.map(rebind) })) };
+}
+
+export async function runAuditPipeline(options = {}) {
+  const mode = options.mode ?? options.preset ?? 'audit';
+  const only = validateOptions(options, mode);
+  const cwd = absolute(options.cwd ?? process.cwd());
+  const env = options.env ?? process.env;
+  const local = value => value ? absolute(cwd, value) : undefined;
+  const repoDir = local(options.repo ?? options.repoDir) ??
+    (mode === 'preview' && !options.noRepo && (parse(cwd).root !== cwd ||
+      ['.git', 'package.json'].some(name => existsSync(join(cwd, name)))) ? cwd : null);
+  const implicitConfig = join(repoDir ?? cwd, 'optbrew.config.json');
+  const baselinePath = local(options.baseline) ?? join(cwd, '.optbrew', 'baseline.json');
+  const baseline = local(options.baseline) || (mode === 'ci' && existsSync(baselinePath)) ?
+    await readReportInput(baselinePath) : null;
+  const configArgs = {
+    preset: mode, repoDir: repoDir ?? cwd,
+    configPath: local(options.config ?? options.configPath) ?? (existsSync(implicitConfig) ? implicitConfig : undefined),
+    cliOverrides: {
+      url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: options.noRepo || !repoDir,
+      pages: options.pages ?? options.maxPages, timeoutMs: options.timeoutMs ?? options.timeout,
+      failOn: options.failOn, baseline: baseline ? baselinePath : undefined,
+    },
+  };
+  let config = await loadConfig(configArgs);
+  const previous = options.diff ? await readReportInput(local(options.diff)) : null;
+  const suppliedJudgments = options.judgeFile ?
+    JSON.parse((await readFile(local(options.judgeFile), 'utf8')).replace(/^\uFEFF/, '')) : undefined;
+  const proxy = options.proxy ?? options.proxyUrl;
+  const hasProxy = Boolean(proxy || options.transport?.kind === 'proxy');
+  if (hasProxy && config.targetClass === 'preview') throw new Error('Preview requires direct transport');
+  if (proxy) {
+    const url = typeof proxy === 'string' ? URL.parse(proxy) : null;
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash) {
+      throw new ConfigError('Invalid --proxy URL');
+    }
+  }
+  if (hasProxy && env.OPTBREW_TRUST_PROXY_EGRESS !== '1') {
+    if (mode === 'ci' || options.nonInteractive || !options.confirmProxy || await options.confirmProxy() !== true) {
+      throw new Error('Proxy egress requires explicit trust (OPTBREW_TRUST_PROXY_EGRESS=1)');
+    }
+  }
+  const transport = options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
+  const fresh = Boolean(options.fresh);
+  const cas = createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
+  const run_id = randomUUID();
+  const created_at = new Date().toISOString();
+  const fetchKeys = new Set();
+  const judgmentKeys = new Set();
+  const auditCas = {
+    ...cas,
+    async getFetch(...args) {
+      const record = await cas.getFetch(...args);
+      if (record) fetchKeys.add(record.cache_key);
+      return record;
+    },
+    async putFetch(record) {
+      const key = await cas.putFetch(record);
+      fetchKeys.add(key);
+      return key;
+    },
+    async putJudgment(record) {
+      const key = await cas.putJudgment(record);
+      judgmentKeys.add(key);
+      return key;
+    },
+  };
+  let server;
+  try {
+    if (config.dir) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
+    const url = normalizeUrl(server?.url ?? config.url);
+    const scope = createScope(config.targetClass, { startUrl: url, maxPages: config.maxPages, concurrency: config.concurrency });
+    const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
+      cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, fresh });
+    const { pages } = crawled;
+    if (!pages.length) throw new Error('Could not collect the audit target');
+    const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
+    if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {
+      config = await loadConfig({ ...configArgs, cliOverrides: { ...configArgs.cliOverrides, lang } });
+    }
+    Object.assign(config, { url, lang, fresh, offline: options.offline || hasProxy });
+    const pageClusters = clusterPages(pages);
+    // The current renderer uses direct scoped requests. Keep audits explicitly routed through a proxy on that route.
+    let rendered;
+    if (!hasProxy && config.render && !options.noRender && options.render !== false) {
+      rendered = await renderPages({ pages: pages.filter(page => isHtml(page) && page.status < 400),
+        clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh });
+    }
+    if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
+    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: options.fieldDataFetcher,
+      ownerExports: { gsc: local(options.gsc), naver: local(options.naver) } });
+    const judgeMode = options.judge ?? (options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
+    const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
+    const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
+      reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, exit_code: 0 };
+    const manifest = () => cas.putRun({ run_id, created_at, mode, target_url: url, fetch_keys: [...fetchKeys],
+      render_hashes: [...new Set((rendered?.rendered ?? []).map(row => row.decoded_sha256).filter(Boolean))],
+      judgment_keys: [...judgmentKeys] });
+    let judgeResults;
+    if (judgeMode !== 'none') {
+      const queue = await buildJudgeQueue({ pages, clusters: pageClusters, anomalies: evaluated.anomalies,
+        siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, config, judgeMode, cas: auditCas });
+      if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
+      if (options.emitJudgeQueue) {
+        receipt.status = 'judge_queue';
+        await manifest();
+        return receipt;
+      }
+      if (options.judgeFile || queue.cached.length) {
+        judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas,
+          judgeFileData: options.judgeFile ? judgeInput(suppliedJudgments, server?.url) : undefined });
+        for (const record of queue.cached) {
+          if (judgeResults.some(row => row.url === record.url && row.unit_id === record.unit_id && row.status !== 'unknown')) {
+            const page = pages.find(item => item.url === record.url);
+            judgmentKeys.add(cas.judgmentKey({ ...queue, decoded_sha256: page.decoded_sha256 }));
+          }
+        }
+      }
+    }
+    const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
+    const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
+      config: { ...config, cwd, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
+    const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
+      rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
+      dir: config.dir, cwd, repoDir: config.repoDir, ...source });
+    if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
+      primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
+      timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });
+    const gate = mode === 'ci' || options.failOn !== undefined ?
+      evaluateCiGate({ report, baseline, failOn: options.failOn ?? (baseline ? 'regression' : 'p0') }) : null;
+    report.diff = previous ? compareReports(previousPreviewOrigin(previous, server?.url), report) : gate?.diff ?? null;
+    const [json, md, fixes, html] = await Promise.all([
+      writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
+      writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
+    ]);
+    await manifest();
+    if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
+    return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
+      planes: report.planes, reports: { json, md, fixes, html }, exit_code: gate?.exit_code ?? 0 };
+  } finally {
+    await server?.close();
+  }
+}

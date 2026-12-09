@@ -6,13 +6,8 @@ import { readFileSync } from 'node:fs';
 // The spec reporter prints a skipped test as "﹣ <name> (<ms>) # <reason>" and each phase ends with "ℹ skipped <n>".
 const SKIPPED_TEST = /^\s*﹣ .* # (.*)$/;
 const SUMMARY = /^\S+ skipped (\d+)$/;
-// Skips that are by design on a CI runner. The reasons are the ones the tests give: vendor.test.mjs (no upstream mirror),
-// keys.test.mjs (Windows has no POSIX modes) and tests/support/checkout-eol.mjs (a CRLF checkout, which the Windows job makes on purpose).
-const ALLOWED_REASONS = [
-  /^maintainer-only: /,
-  /^Windows has no POSIX modes$/,
-  /^skill files are CRLF in this checkout \(core\.autocrlf=true\); /,
-];
+// Discovery can find a standard installation even when the configured executable is missing.
+const ALLOWED_REASONS = [/^standard Chrome\/Edge installation present$/];
 
 const phases = [[]];
 const counts = [];
