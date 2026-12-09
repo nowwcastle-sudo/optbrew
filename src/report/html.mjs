@@ -32,7 +32,7 @@ function viewer() {
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, tourStep = -1, showPanel = null;
+  let activeTerm = null, tourStep = -1, nudgeDismissed = false, showPanel = null;
   let m = translations[lang], ui = dashboardLabels[lang], refs = {};
 
   function el(tag, value, className) {
@@ -136,13 +136,110 @@ function viewer() {
       refs.termPop.removeAttribute?.('style');
     }
   }
+  function resolveTourTarget(step) {
+    if (!step) return refs.verdict;
+    const map = {
+      '.verdict-ledger': refs.verdict,
+      '.score-ledger': refs.scoreLedger,
+      '.fix-row': refs.firstFixRow ?? refs.panel,
+      '.panel': refs.panel,
+      '.preview-stage': refs.previewStage ?? refs.panel,
+      '.glossary-row': refs.firstGlossaryRow ?? refs.glossary,
+      '#glossary-section': refs.glossary,
+    };
+    return map[step.target] ?? refs.verdict;
+  }
+  function liveSummaryFor(stepId) {
+    const isKo = lang === 'ko';
+    if (stepId === 'verdict') {
+      const status = m[report.ship_readiness] ?? m.unknown;
+      const p0 = report.p0_fail_count ?? 0;
+      const p1 = report.p1_fail_count ?? 0;
+      const lcp = report.render?.lab_cwv?.lcp_ms;
+      const lcpPart = lcp == null ? '' : ' · Lab LCP ' + Math.round(lcp) + 'ms';
+      return isKo ? '이 사이트 현황: ' + status + ' · P0 ' + p0 + '건 · P1 ' + p1 + '건' + lcpPart :
+        'This site: ' + status + ' · P0 ' + p0 + ' · P1 ' + p1 + lcpPart;
+    }
+    if (stepId === 'planes') {
+      const p1s = report.planes?.plane1_technical?.score ?? m.unknown;
+      const p2s = report.planes?.plane2_semantic?.score ?? m.unknown;
+      const p3s = report.planes?.plane3_field?.score ?? m.unknown;
+      return isKo ? '현재 점수: 기술 ' + p1s + ' · 의미/AI ' + p2s + ' · 실사용 ' + p3s :
+        'Current scores: Tech ' + p1s + ' · Semantic/AI ' + p2s + ' · Field ' + p3s;
+    }
+    if (stepId === 'fix-row') {
+      const topFix = fixes[0];
+      if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
+      const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
+      return isKo ?
+        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ROI ' + topFix.roi_score + ')' :
+        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ROI ' + topFix.roi_score + ')';
+    }
+    if (stepId === 'preview') {
+      const activePage = report.pages?.[page] ?? report.pages?.[0];
+      const rawTitle = String(activePage?.previews?.google_serp?.title ??
+        activePage?.previews?.naver_serp?.title ?? activePage?.url ?? '—');
+      const title = rawTitle.length > 44 ? rawTitle.slice(0, 44) + '…' : rawTitle;
+      return isKo ? '보고 있는 페이지 (' + report.pages.length + '개 중 1개): ' + title :
+        'Previewing page (1 of ' + report.pages.length + '): ' + title;
+    }
+    if (stepId === 'glossary-row') {
+      const gCount = Object.keys(m.glossary ?? {}).length;
+      const eCount = report.semantic_judgments?.length ?? 0;
+      return isKo ? '수록 용어 ' + gCount + '개' + (eCount ? ' · 판정 근거 ' + eCount + '건 확인 가능' : '') :
+        gCount + ' metrics explained' + (eCount ? ' · ' + eCount + ' verified evidence quotes' : '');
+    }
+    return '';
+  }
+  function positionNudge() {
+    if (!refs.tourNudge || !refs.tourBtn || refs.tourNudge.hasAttribute('hidden')) return;
+    const rect = refs.tourBtn.getBoundingClientRect?.();
+    if (!rect || rect.width === 0) return;
+    const w = globalThis.innerWidth ?? 1360;
+    const boxW = Math.min(288, w - 24);
+    const idealLeft = rect.left + rect.width / 2 - boxW / 2;
+    const left = Math.max(12, Math.min(idealLeft, w - boxW - 12));
+    const top = Math.max(12, rect.bottom + 12);
+    const arrowX = Math.max(18, Math.min(boxW - 18, rect.left + rect.width / 2 - left));
+    refs.tourNudge.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+      Math.round(boxW) + 'px;--arrow-x:' + Math.round(arrowX) + 'px');
+  }
+  function syncNudge() {
+    if (refs.tourBtn) refs.tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
+    if (!refs.tourNudge) return;
+    if (nudgeDismissed || tourStep >= 0) {
+      refs.tourNudge.setAttribute('hidden', '');
+      refs.tourNudge.replaceChildren?.();
+      return;
+    }
+    const nudgeHead = el('div', null, 'nudge-head');
+    const nudgeClose = button(m.close, () => { nudgeDismissed = true; syncNudge(); });
+    nudgeClose.className = 'popover-close';
+    nudgeHead.append(el('span', m.tourNudgeTitle, 'nudge-title'), nudgeClose);
+    const nudgeStart = button(m.tourNudgeStart, () => startGuidedTour());
+    nudgeStart.className = 'primary-button nudge-cta';
+    const nudgeActions = el('div', null, 'nudge-actions');
+    nudgeActions.append(nudgeStart);
+    refs.tourNudge.replaceChildren(nudgeHead, el('p', m.tourNudgeBody, 'nudge-body'), nudgeActions);
+    refs.tourNudge.removeAttribute?.('hidden');
+    positionNudge();
+  }
+  function startGuidedTour() {
+    nudgeDismissed = true;
+    tourStep = 0;
+    syncNudge();
+    syncTour();
+  }
   function syncTour() {
     if (!refs.tourLayer) return;
     if (tourStep < 0 || !m.tourSteps?.length) {
       refs.tourLayer.setAttribute('hidden', '');
       refs.tourPop?.replaceChildren?.();
+      syncNudge();
       return;
     }
+    nudgeDismissed = true;
+    syncNudge();
     closeTerm();
     const step = m.tourSteps[tourStep];
     if (step.tab && tabs.includes(step.tab) && tab !== step.tab) {
@@ -152,19 +249,40 @@ function viewer() {
       showPanel?.();
     }
     if (step.openGlossary && refs.glossary) refs.glossary.open = true;
-    const targetMap = {
-      '.verdict-ledger': refs.verdict, '.score-ledger': refs.scoreLedger,
-      '.panel': refs.panel, '.preview-stage': refs.previewStage ?? refs.panel,
-      '#glossary-section': refs.glossary,
-    };
-    const targetNode = targetMap[step.target] ?? refs.verdict;
-    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    targetNode?.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
-    const count = el('span', String(tourStep + 1).padStart(2, '0') + ' / ' + String(m.tourSteps.length).padStart(2, '0'), 'section-index');
+    const targetNode = resolveTourTarget(step);
+    const w = globalThis.innerWidth ?? 1360;
+    const h = globalThis.innerHeight ?? 900;
+    if (w <= 820) {
+      targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+    } else {
+      const preRect = targetNode?.getBoundingClientRect?.();
+      if (preRect && (preRect.top < 24 || preRect.bottom > h - 380)) {
+        targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+        globalThis.window?.scrollBy?.(0, -28);
+      }
+    }
+    const count = el('span', m.tourStepLabel + ' ' + String(tourStep + 1) + ' / ' + String(m.tourSteps.length), 'section-index');
     const closeBtn = button(m.close, () => { tourStep = -1; syncTour(); });
     closeBtn.className = 'popover-close';
     const top = el('div', null, 'term-head');
     top.append(count, closeBtn);
+    const children = [top, el('h3', step.title)];
+    if (step.lead) children.push(el('p', step.lead, 'tour-lead'));
+    const live = liveSummaryFor(step.id);
+    if (live) children.push(el('p', live, 'tour-live'));
+    if (step.points?.length) {
+      const list = el('ul', null, 'tour-points');
+      for (const point of step.points) list.append(el('li', point));
+      children.push(list);
+    }
+    const dots = el('div', null, 'tour-dots');
+    m.tourSteps.forEach((item, index) => {
+      const dot = button('', () => { tourStep = index; syncTour(); });
+      dot.className = index === tourStep ? 'tour-dot active' : 'tour-dot';
+      dot.setAttribute('aria-label', m.tourStepLabel + ' ' + (index + 1) + ': ' + item.title);
+      if (index === tourStep) dot.setAttribute('aria-current', 'step');
+      dots.append(dot);
+    });
     const nav = el('div', null, 'tour-nav');
     const prevBtn = button(m.prev, () => { if (tourStep > 0) { tourStep--; syncTour(); } });
     prevBtn.disabled = tourStep === 0;
@@ -176,9 +294,15 @@ function viewer() {
     });
     nextBtn.className = 'primary-button';
     nav.append(prevBtn, nextBtn);
-    refs.tourPop.replaceChildren(top, el('h3', step.title), el('p', step.body), nav);
+    const footer = el('div', null, 'tour-footer');
+    footer.append(dots, nav);
+    children.push(footer);
+    refs.tourPop.replaceChildren(...children);
     refs.tourLayer.removeAttribute?.('hidden');
     positionTour(targetNode);
+    globalThis.requestAnimationFrame?.(() => {
+      if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
+    });
   }
   function positionTour(targetNode) {
     if (!refs.tourSpot || !refs.tourPop) return;
@@ -188,21 +312,42 @@ function viewer() {
     if (!rect || rect.width === 0) {
       refs.tourSpot.removeAttribute?.('style');
       refs.tourPop.removeAttribute?.('style');
+      refs.tourPop.removeAttribute?.('data-side');
       return;
     }
-    const left = Math.max(4, rect.left - 6);
-    const top = Math.max(4, rect.top - 6);
-    const width = Math.min(rect.width + 12, w - left - 4);
-    const height = Math.min(rect.height + 12, h - top - 4);
+    const pad = 6;
+    const left = Math.max(8, Math.min(w - 24, rect.left - pad));
+    const top = Math.max(8, Math.min(h - 24, rect.top - pad));
+    const right = Math.max(left + 16, Math.min(w - 8, rect.right + pad));
+    const bottom = Math.max(top + 16, Math.min(h - 8, rect.bottom + pad));
+    const width = right - left;
+    const height = bottom - top;
     refs.tourSpot.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
       Math.round(width) + 'px;height:' + Math.round(height) + 'px');
     if (w > 820) {
-      const pWidth = 360;
-      const pLeft = Math.max(16, Math.min(left, w - pWidth - 16));
-      const spaceBelow = h - (rect.bottom + 14);
-      const pTop = spaceBelow >= 210 ? rect.bottom + 14 : Math.max(16, rect.top - 220);
+      const popRect = refs.tourPop.getBoundingClientRect?.();
+      const pW = popRect && popRect.width > 0 ? Math.min(popRect.width, w - 32) : 384;
+      const pH = popRect && popRect.height > 0 ? popRect.height : 280;
+      const gap = 14;
+      const edge = 16;
+      const clampX = x => Math.max(edge, Math.min(x, w - pW - edge));
+      const clampY = y => Math.max(edge, Math.min(y, h - pH - edge));
+      let side = 'bottom', pLeft = clampX(left), pTop = clampY(h - pH - edge);
+      if (bottom + gap + pH <= h - edge) {
+        side = 'bottom'; pLeft = clampX(left); pTop = bottom + gap;
+      } else if (top - gap - pH >= edge) {
+        side = 'top'; pLeft = clampX(left); pTop = top - gap - pH;
+      } else if (right + gap + pW <= w - edge) {
+        side = 'right'; pLeft = right + gap; pTop = clampY(top);
+      } else if (left - gap - pW >= edge) {
+        side = 'left'; pLeft = left - gap - pW; pTop = clampY(top);
+      } else {
+        side = 'bottom'; pLeft = clampX(w - pW - edge); pTop = clampY(h - pH - edge);
+      }
+      refs.tourPop.setAttribute('data-side', side);
       refs.tourPop.setAttribute('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
     } else {
+      refs.tourPop.setAttribute('data-side', 'sheet');
       refs.tourPop.removeAttribute?.('style');
     }
   }
@@ -232,8 +377,9 @@ function viewer() {
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
-    const tourBtn = button(m.startTour, () => { tourStep = 0; syncTour(); });
-    tourBtn.className = 'tour-button';
+    const tourBtn = button(m.startTour, () => startGuidedTour());
+    tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
+    refs.tourBtn = tourBtn;
     const themeToggle = button('', () => {
       theme = theme === 'light' ? 'dark' : 'light';
       syncTheme();
@@ -266,7 +412,7 @@ function viewer() {
       stamp.setAttribute('datetime', created);
       kicker.append(el('span', ' · '), stamp);
     }
-    const cta = button(m.tourCta, () => { tourStep = 0; syncTour(); });
+    const cta = button(m.tourCta, () => startGuidedTour());
     cta.className = 'hero-tour-link';
     intro.append(kicker, el('h1', m.report), target, cta);
     const overview = el('div', null, 'verdict-ledger');
@@ -523,7 +669,9 @@ function viewer() {
           ...fix.fix_spec.candidate_files.map(file => file.path)].join(' ').toLowerCase().includes(needle));
       count.textContent = matching.length + ' / ' + fixes.length;
       count.setAttribute('aria-label', ui.showing + ' ' + count.textContent);
-      list.replaceChildren(...(matching.length ? matching.map(fixRow) : [el('p', m.noFindings, 'empty')]));
+      const nodes = matching.map(fixRow);
+      refs.firstFixRow = nodes[0] ?? null;
+      list.replaceChildren(...(nodes.length ? nodes : [el('p', m.noFindings, 'empty')]));
     }
     input.addEventListener('input', () => { query = input.value; filter(); });
     const toolbar = el('div', null, 'toolbar');
@@ -761,8 +909,10 @@ function viewer() {
     refs.glossary = details;
     details.append(el('summary', m.glossaryTitle));
     const ledger = el('div', null, 'glossary-ledger');
+    refs.firstGlossaryRow = null;
     for (const item of Object.values(m.glossary ?? {})) {
       const row = el('article', null, 'glossary-row');
+      if (!refs.firstGlossaryRow) refs.firstGlossaryRow = row;
       const rail = el('div', null, 'glossary-rail');
       rail.append(el('h3', item.term), el('p', m.glossaryGood + ' · ' + item.good, 'glossary-good'));
       const dl = el('dl', null, 'glossary-dl');
@@ -806,6 +956,10 @@ function viewer() {
     termPop.setAttribute('aria-label', m.glossaryTitle);
     termPop.setAttribute('hidden', '');
     refs.termPop = termPop;
+    const tourNudge = el('aside', null, 'tour-nudge');
+    tourNudge.setAttribute('role', 'region');
+    tourNudge.setAttribute('aria-label', m.startTour);
+    refs.tourNudge = tourNudge;
     const tourLayer = el('div', null, 'tour-layer');
     tourLayer.setAttribute('hidden', '');
     const tourSpot = el('div', null, 'tour-spotlight');
@@ -817,7 +971,9 @@ function viewer() {
     refs.tourSpot = tourSpot;
     refs.tourPop = tourPop;
     workspace.append(masthead(), scoreboard(), panel, glossarySection());
-    root.replaceChildren(utilityBar(toggle), workspace, termPop, tourLayer);
+    root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
+    syncNudge();
+    globalThis.requestAnimationFrame?.(() => positionNudge());
     if (tourStep >= 0) syncTour();
     return toggle;
   }
@@ -829,6 +985,7 @@ function viewer() {
     if (event.key === 'Escape') {
       if (activeTerm) closeTerm();
       else if (tourStep >= 0) { tourStep = -1; syncTour(); }
+      else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
     } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
       tourStep++; syncTour();
     } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
@@ -838,17 +995,17 @@ function viewer() {
   let rafPending = false;
   for (const eventName of ['resize', 'scroll']) {
     globalThis.window?.addEventListener?.(eventName, () => {
-      if (tourStep < 0 || rafPending) return;
+      if (rafPending) return;
+      if (tourStep < 0 && nudgeDismissed) return;
       rafPending = true;
       globalThis.requestAnimationFrame?.(() => {
         rafPending = false;
-        const step = m.tourSteps?.[tourStep];
-        const targetMap = {
-          '.verdict-ledger': refs.verdict, '.score-ledger': refs.scoreLedger,
-          '.panel': refs.panel, '.preview-stage': refs.previewStage ?? refs.panel,
-          '#glossary-section': refs.glossary,
-        };
-        if (step) positionTour(targetMap[step.target] ?? refs.verdict);
+        if (tourStep >= 0) {
+          const step = m.tourSteps?.[tourStep];
+          if (step) positionTour(resolveTourTarget(step));
+        } else if (!nudgeDismissed) {
+          positionNudge();
+        }
       });
     }, { passive: true });
   }
@@ -1019,6 +1176,30 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .utility-actions { flex: none; gap: .45rem; }
 .utility-actions button { min-height: 2.15rem; padding: .25rem .7rem; background: var(--bg); }
 .utility-actions button:hover { background: var(--accent-soft); }
+.utility-actions .tour-button { position: relative; border-color: var(--primary); color: var(--primary); }
+.utility-actions .tour-button.has-beacon { padding-inline-end: 1.65rem; }
+.utility-actions .tour-button.has-beacon::after,
+.utility-actions .tour-button.has-beacon::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: .62rem;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--primary);
+  pointer-events: none;
+}
+.utility-actions .tour-button.has-beacon::before {
+  opacity: .55;
+  animation: optbrew-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes optbrew-pulse {
+  0% { transform: scale(1); opacity: .65; }
+  75% { transform: scale(2.7); opacity: 0; }
+  100% { transform: scale(2.7); opacity: 0; }
+}
 
 .hero {
   display: grid;
@@ -1238,8 +1419,8 @@ summary::marker { color: var(--primary); }
 .glossary-item dd { margin: 0; }
 .term-popover, .tour-popover {
   position: fixed;
-  width: min(22.5rem, calc(100vw - 1.5rem));
-  padding: .95rem 1.05rem;
+  width: min(26rem, calc(100vw - 1.5rem));
+  padding: .85rem 1rem;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
   background: var(--surface);
@@ -1247,16 +1428,99 @@ summary::marker { color: var(--primary); }
   box-shadow: 0 12px 32px oklch(0.15 0.03 263 / 0.18);
 }
 .term-popover { z-index: 70; }
-.term-popover[hidden], .tour-layer[hidden] { display: none; }
-.term-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .65rem; padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
+.term-popover[hidden], .tour-layer[hidden], .tour-nudge[hidden] { display: none; }
+.tour-nudge {
+  position: fixed;
+  z-index: 55;
+  display: grid;
+  gap: .5rem;
+  padding: .85rem .95rem;
+  border: 1px solid var(--primary);
+  border-top: 2px solid var(--primary);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 12px 28px oklch(0.15 0.03 263 / 0.16);
+}
+.tour-nudge::before, .tour-nudge::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-style: solid;
+}
+.tour-nudge::before {
+  top: -9px;
+  border-width: 0 8px 8px 8px;
+  border-color: transparent transparent var(--primary) transparent;
+}
+.tour-nudge::after {
+  top: -7px;
+  border-width: 0 7px 7px 7px;
+  border-color: transparent transparent var(--surface) transparent;
+}
+.nudge-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.nudge-title { color: var(--primary); font-size: .88rem; font-weight: 700; }
+.nudge-body { color: var(--muted); font-size: .82rem; line-height: 1.52; }
+.nudge-actions { display: flex; justify-content: flex-end; gap: .4rem; margin-top: .1rem; }
+.nudge-cta { min-height: 2rem; padding: .2rem .75rem; font-size: .8rem; }
+.term-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .45rem; padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
 .popover-close { min-height: 1.75rem; padding: .15rem .5rem; font-size: .75rem; }
 .tour-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
-.tour-spotlight { position: fixed; border: 2px solid var(--primary); border-radius: 2px; box-shadow: 0 0 0 9999px oklch(0.18 0.03 263 / 0.52); pointer-events: none; transition: 180ms ease; transition-property: left, top, width, height; }
-[data-theme="dark"] .tour-spotlight { box-shadow: 0 0 0 9999px oklch(0.06 0.02 270 / 0.72); }
-.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .65rem; }
-.tour-popover h3 { font-size: 1rem; }
-.tour-popover p { color: var(--muted); font-size: .85rem; line-height: 1.6; }
-.tour-nav { display: flex; justify-content: flex-end; gap: .45rem; margin-top: .2rem; }
+.tour-spotlight {
+  position: fixed;
+  border: 2px solid var(--primary);
+  border-radius: 2px;
+  box-shadow: 0 0 0 4px oklch(0.55 0.16 263 / 0.24), 0 0 0 9999px oklch(0.14 0.03 263 / 0.62);
+  pointer-events: none;
+  transition: 160ms ease;
+  transition-property: left, top, width, height;
+}
+[data-theme="dark"] .tour-spotlight {
+  box-shadow: 0 0 0 4px oklch(0.72 0.14 263 / 0.28), 0 0 0 9999px oklch(0.04 0.02 270 / 0.78);
+}
+.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); }
+.tour-popover h3 { font-size: 1rem; line-height: 1.3; }
+.tour-lead { color: var(--fg); font-size: .85rem; font-weight: 500; line-height: 1.55; }
+.tour-live {
+  padding: .45rem .65rem;
+  border-inline-start: 3px solid var(--primary);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: .76rem/1.5 var(--font-mono);
+}
+.tour-points {
+  display: grid;
+  gap: .3rem;
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  color: var(--muted);
+  font-size: .81rem;
+  line-height: 1.5;
+}
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  margin-top: .2rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--rule);
+}
+.tour-dots { display: flex; align-items: center; gap: .32rem; }
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: transparent;
+}
+.tour-dot.active { width: 18px; border-color: var(--primary); background: var(--primary); }
+.tour-nav { display: flex; justify-content: flex-end; gap: .45rem; }
 .fallback section + section { margin-top: 1.6rem; }
 .fallback h2 { margin-bottom: .6rem; }
 
@@ -1289,7 +1553,7 @@ summary::marker { color: var(--primary); }
   body, .preview-stage { background: var(--surface); }
   .frame { width: 100%; }
   .workspace { padding: 0; }
-  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .hero-tour-link, .inline-link, .term-popover, .tour-layer { display: none; }
+  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .hero-tour-link, .inline-link, .term-popover, .tour-nudge, .tour-layer { display: none; }
   .hero, .score-col, .fix-rail, .fix-actions, .glossary-row, .compare-group, .ruled-table tr { break-inside: avoid; }
   h2, h3, summary { break-after: avoid; }
   .command { border: 1px solid var(--rule); background: var(--surface); color: var(--fg); }
