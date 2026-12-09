@@ -42,7 +42,7 @@ test('headless Chrome renders a loopback preview and collects lab metrics', { ti
     const url = 'http://127.0.0.1:' + server.address().port + '/';
     const scope = createScope('preview', { targetUrl: url });
     const result = await renderPages({ pages: [{ url, html }], scope, maxRenderPages: 1, timeoutMs: 15_000 });
-    assert.equal(result.available, true, result.reason);
+    assert.equal(result.available, true, result.detail ? result.reason + ': ' + result.detail : result.reason);
     assert.equal(result.rendered.length, 1, result.reason);
     const [record] = result.rendered;
     assert.equal(record.url, url);

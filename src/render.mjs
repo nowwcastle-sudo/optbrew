@@ -64,7 +64,7 @@ function cdpClient(url) {
       else command?.resolve(message.result);
     } else sessions.get(message.sessionId)?.(message.method, message.params);
   });
-  async function send(method, params = {}, sessionId, signal = AbortSignal.timeout(2000)) {
+  async function send(method, params = {}, sessionId, signal = AbortSignal.timeout(10_000)) {
     await withDeadline(ready, signal);
     const id = ++sequence;
     try {
@@ -316,6 +316,7 @@ export async function renderPages({
     let child;
     let exited;
     let cdp;
+    let stderrTail = '';
     try {
       profile = await mkdtemp(join(tmpdir(), 'optbrew-chrome-'));
       // Only the CDP handler can open a scoped connection. Unattached workers and popups get no network.
@@ -323,21 +324,22 @@ export async function renderPages({
       proxy.on('connect', (_, socket) => socket.destroy());
       await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
       child = spawn(executable, [
-        '--headless=new', '--no-first-run', '--disable-component-update', '--disable-background-networking',
+        '--headless=new', '--disable-gpu', '--no-first-run', '--disable-component-update', '--disable-background-networking',
         '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions',
         '--disable-sync', '--no-default-browser-check', '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
         '--proxy-server=http://127.0.0.1:' + proxy.address().port, '--proxy-bypass-list=<-loopback>',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
-      ], { windowsHide: true, detached: process.platform !== 'win32', stdio: 'ignore' });
+      ], { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe'] });
+      child.stderr?.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-512); });
       exited = new Promise(resolve => { child.once('error', resolve); child.once('close', resolve); });
       const stopStartup = new AbortController();
       exited.then(() => stopStartup.abort());
       const startup = AbortSignal.any([stopStartup.signal, AbortSignal.timeout(timeoutMs)]);
       cdp = cdpClient(await chromeEndpoint(profile, startup));
       await withDeadline(cdp.ready, startup);
-      await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' }, undefined, startup);
       const limit = Math.max(1, Math.min(Math.trunc(tabConcurrency) || 1, targetClass === 'competitor' ? 2 : DEFAULT_LIMITS.maxRenderTabs));
       let cursor = 0;
       await Promise.all(Array.from({ length: Math.min(limit, missing.length) }, async () => {
@@ -351,11 +353,17 @@ export async function renderPages({
           }
         }
       }));
-    } catch {
-      if (!records.some(Boolean)) return unavailable('chrome_launch_failed');
+    } catch (error) {
+      if (!records.some(Boolean)) {
+        const failure = unavailable('chrome_launch_failed');
+        const note = (error?.message ?? String(error)) + (stderrTail ? ' | ' + stderrTail.replace(/\s+/g, ' ').trim() : '');
+        Object.defineProperty(failure, 'detail', { value: redactSecrets(note), enumerable: false });
+        return failure;
+      }
     } finally {
       try { await stopChrome(child, exited, cdp); }
       finally {
+        child?.stderr?.destroy?.();
         cdp?.close();
         if (proxy?.listening) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
         if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
