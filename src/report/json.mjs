@@ -46,7 +46,7 @@ export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
   suggested_config = null, competitor = null, diff = null, judgeResults = [], checks = [],
-  dir, cwd, repoDir,
+  dir, cwd, repoDir, sitebrew_handoff,
 }) {
   const membership = new Map(pageClusters.flatMap(group =>
     (group.pages ?? []).map(page => [typeof page === 'string' ? page : page.url ?? page.final_url ?? page.normalized_url, group.cluster_id])));
@@ -84,6 +84,7 @@ export function buildReportJson({
   ];
   return {
     schema_version: VERSION, run_id, created_at, mode, target,
+    ...(sitebrew_handoff && { sitebrew_handoff }),
     render: { available: rendered?.available ?? false, pages_rendered: renderedByUrl.size, lab_cwv: rendered?.lab_cwv ?? null,
       ...(rendered?.reason ? { reason: rendered.reason } : {}) },
     planes: scores.planes, ship_readiness: scores.ship_readiness,

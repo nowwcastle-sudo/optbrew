@@ -33,7 +33,16 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const lines = ['# ' + m.report, '', literal(report.target.url), '',
-    '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', '## ' + m.planes, ''];
+    '## ' + m.readiness + ' · ' + m[report.ship_readiness], ''];
+  const handoff = report.sitebrew_handoff;
+  if (handoff) {
+    lines.push('## ' + m.sitebrew.heading, '');
+    if (handoff.brandEntity?.name) lines.push('- ' + literal(handoff.brandEntity.name));
+    lines.push('- ' + m.sitebrew.routes + ' · ' + handoff.route_count);
+    for (const warning of handoff.warnings ?? []) lines.push('- ' + m.sitebrew[warning.code]);
+    lines.push('');
+  }
+  lines.push('## ' + m.planes, '');
   if (report.render?.lab_cwv) {
     const { lcp_ms, cls } = report.render.lab_cwv;
     const lcpGrade = lcp_ms == null ? m.unknown : lcp_ms <= 2500 ? m.grades.lcpGood : lcp_ms <= 4000 ? m.grades.lcpWarn : m.grades.lcpPoor;

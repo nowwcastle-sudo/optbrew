@@ -1,5 +1,8 @@
 export const messages = {
   report: 'Optbrew 감사 보고서', fixes: '수정 계획', compare: '수정 전후 변화',
+  sitebrew: { heading: 'Sitebrew 인계', routes: '시작 경로',
+    sitebrew_not_ready_for_audit: '경고: Sitebrew에서 감사 준비가 끝나지 않았습니다.',
+    sitebrew_truth_gate_not_passed: '경고: Sitebrew 사실 검증을 통과하지 못했습니다.' },
   readiness: '출시 준비 상태', ready: '준비 완료', needs_work: '개선 필요', blocked: '차단',
   ok: '확인 완료', error: '확인 불가', unknown: '미확인', coverage: '평가 범위',
   plane1_technical: 'Plane 1 · 기술·구조', plane2_semantic: 'Plane 2 · 의미·AI 답변',

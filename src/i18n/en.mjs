@@ -1,5 +1,8 @@
 export const messages = {
   report: 'Optbrew audit report', fixes: 'Remediation plan', compare: 'Before / After Delta',
+  sitebrew: { heading: 'Sitebrew handoff', routes: 'Seed routes',
+    sitebrew_not_ready_for_audit: 'Warning: Sitebrew marked the project as unready for audit.',
+    sitebrew_truth_gate_not_passed: 'Warning: Sitebrew verification did not pass.' },
   readiness: 'Ship Readiness', ready: 'Ready', needs_work: 'Needs work', blocked: 'Blocked',
   ok: 'Available', error: 'Unavailable', unknown: 'Unknown', coverage: 'Coverage',
   plane1_technical: 'Plane 1 · Technical & structural', plane2_semantic: 'Plane 2 · Semantic & AI answerability',

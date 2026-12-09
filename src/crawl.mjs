@@ -148,7 +148,7 @@ function sitemapLinks(xml) {
 
 export async function crawlSite({
   startUrl, scope, transport = createTransport(), resolve, cas, maxPages = DEFAULT_LIMITS.maxPages,
-  excludePaths = [], fresh = false, obeyRobots = false,
+  excludePaths = [], seedPaths = [], fresh = false, obeyRobots = false,
   aimd = createAimdController({ initial: scope.concurrency, ceiling: scope.targetClass === 'competitor' ? 2 : 6, sleep: transport.sleep }),
 }) {
   const start = normalizeUrl(assertAllowedUrl(startUrl, scope));
@@ -264,6 +264,14 @@ export async function crawlSite({
   discovered.add(start);
   const first = await visit({ url: start, depth: 0 });
   accept(first);
+  const seedUrls = new Set();
+  const startOrigin = new URL(start).origin;
+  for (const path of seedPaths) {
+    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\\\x00-\x1f]/.test(path)) continue;
+    const url = new URL(path, start);
+    if (url.origin === startOrigin) seedUrls.add(normalizeUrl(url));
+  }
+  for (const url of seedUrls) enqueue(url, start, 0);
   const { allows: _allows, ...robots } = await (robotsPromise ?? getRobots(new URL(start).origin));
   if (mode === 'competitor' && (!first || first.status >= 400)) {
     return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size };
@@ -307,5 +315,5 @@ export async function crawlSite({
       }
     }
   }
-  return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size };
+  return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size };
 }

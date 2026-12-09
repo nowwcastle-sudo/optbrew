@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -6,14 +7,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { main } from '../lib/cli.mjs';
 import { doctor, install, uninstall } from '../lib/installer.mjs';
 import { CHECK_CATALOG } from '../src/checks/index.mjs';
 import { clusterPages } from '../src/cluster.mjs';
+import { VERSION } from '../src/config.mjs';
 import { messages as en } from '../src/i18n/en.mjs';
 import { messages as ko } from '../src/i18n/ko.mjs';
-import { runAuditPipeline } from '../src/pipeline.mjs';
+import { readReportInput, runAuditPipeline } from '../src/pipeline.mjs';
 import { VIEWER_SCRIPT, cspHeaderForScript, renderReportHtml } from '../src/report/html.mjs';
 import { buildReportJson } from '../src/report/json.mjs';
 import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
@@ -378,6 +382,114 @@ test('preview directory produces four reports, evidence manifest, queue-only rec
   assert.equal((await json(join(cwd, '.optbrew', 'runs', after.run_id + '.json'))).judgment_keys.length, 1);
 });
 
+test('preview CLI uses an explicit Sitebrew directory or file and discovers it from cwd', async t => {
+  const cwd = await fixture(t);
+  const repo = join(cwd, 'project');
+  const build = join(repo, 'build');
+  const info = join(repo, '.sitebrew');
+  const manifest = join(info, 'project.json');
+  await mkdir(build, { recursive: true });
+  await mkdir(info);
+  for (const name of ['index.html', 'pricing.html', 'extra.html']) await writeFile(join(build, name), live);
+  await writeFile(manifest, JSON.stringify({ schemaVersion: '1.0.0', handoff: { optbrew: {
+    siteDir: './build', locale: 'en', locales: ['en', 'ko'], routes: ['/', '/pricing#top', '/pricing?utm_source=fixture',
+      '/extra?b=2&a=1', '//localhost:9/external', '/\\localhost:9/external', 'https://outside.example/', 'relative', 3],
+    brandEntity: { name: 'Example <Clinic>', archetypePreset: 'local' }, verifiedFacts: { founded: '1994' },
+    readyForAudit: false, truthGatePassed: false,
+  } } }));
+  const args = ['preview', '--no-render', '--pages', '3', '--json'];
+  const executable = fileURLToPath(new URL('../bin/optbrew.mjs', import.meta.url));
+  const file = await promisify(execFile)(process.execPath, [executable, ...args, '--sitebrew', manifest, '--out', 'file'], { cwd });
+  const receipt = JSON.parse(file.stdout);
+  const report = await readReportInput(receipt.reports.json);
+  const { url } = report.target;
+  assert.equal(report.target.lang, 'en');
+  assert.deepEqual(report.normalized_urls, [url, url + 'extra?a=1&b=2', url + 'pricing']);
+  assert.deepEqual(report.sitebrew_handoff, { brandEntity: { name: 'Example <Clinic>', archetypePreset: 'local' },
+    verifiedFacts: { founded: '1994' }, locale: 'en', locales: ['en', 'ko'], route_count: 3,
+    readyForAudit: false, truthGatePassed: false, warnings: [
+      { severity: 'warning', code: 'sitebrew_not_ready_for_audit' },
+      { severity: 'warning', code: 'sitebrew_truth_gate_not_passed' },
+    ] });
+  const md = await readFile(receipt.reports.md, 'utf8');
+  const html = await readFile(receipt.reports.html, 'utf8');
+  for (const warning of report.sitebrew_handoff.warnings) {
+    assert.ok(md.includes(en.sitebrew[warning.code]));
+    assert.ok(html.match(/<noscript>.*?<\/noscript>/s)[0].includes(en.sitebrew[warning.code]));
+  }
+  assert.ok(md.includes('Example &#60;Clinic&#62;'));
+  assert.ok(html.includes('Example &lt;Clinic&gt;'));
+  const previous = join(cwd, 'legacy-report.json');
+  await writeFile(previous, JSON.stringify({ ...report, schema_version: '1.0.0' }));
+  assert.equal((await readReportInput(previous)).schema_version, '1.0.0');
+  for (const [runCwd, flags] of [[cwd, ['--sitebrew', 'project']], [cwd, ['--repo', 'project']], [repo, []]]) {
+    const run = await cli([...args, ...flags], { cwd: runCwd });
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal((await json(JSON.parse(run.stdout).reports.json)).sitebrew_handoff.route_count, 3);
+  }
+  const direct = await cli([...args, '--dir', 'build', '--lang', 'ko', '--no-repo'], { cwd: repo });
+  assert.equal(direct.code, 0, direct.stderr);
+  const directReport = await json(JSON.parse(direct.stdout).reports.json);
+  assert.equal(directReport.target.lang, 'ko');
+  assert.equal(directReport.sitebrew_handoff, undefined);
+  assert.equal(directReport.normalized_urls.length, 1);
+});
+
+test('public CLI modes discover Sitebrew and preserve explicit target, repo config and path exclusions', async t => {
+  const cwd = await fixture(t);
+  const repo = join(cwd, 'repo');
+  const info = join(repo, '.sitebrew');
+  await mkdir(info, { recursive: true });
+  await writeFile(join(info, 'project.json'), JSON.stringify({ handoff: { optbrew: {
+    siteUrl: targetUrl, siteDir: '..', locale: 'ko', routes: ['/discovered', '/private'],
+  } } }));
+  const content = live.replace('<meta name="robots" content="noindex">', '');
+  const options = host => ({ cwd, env: {}, resolve: resolvePublic, transport: siteTransport(host, pathname =>
+    pathname === '/robots.txt' ? [200, 'User-agent: *\nAllow: /'] :
+      pathname === '/sitemap.xml' ? [404, ''] : [200, content, 'text/html']) });
+  const args = ['--repo', 'repo', '--no-render', '--only', 'facts', '--json'];
+  for (const mode of ['audit', 'pulse', 'ci']) {
+    const run = await cli([mode, ...args], options('audit.example'));
+    assert.equal(run.code, 0, run.stderr);
+    const { target, normalized_urls } = await json(JSON.parse(run.stdout).reports.json);
+    assert.equal(target.url, targetUrl);
+    assert.equal(target.lang, 'ko');
+    assert.deepEqual(normalized_urls, [targetUrl, targetUrl + 'discovered', targetUrl + 'private']);
+  }
+  await writeFile(join(repo, 'selected.json'), JSON.stringify({ url: 'https://configured.example', lang: 'en', exclude_paths: ['/private'] }));
+  const configured = await cli(['audit', ...args, '--config', 'repo/selected.json'], options('configured.example'));
+  assert.equal(configured.code, 0, configured.stderr);
+  const report = await json(JSON.parse(configured.stdout).reports.json);
+  assert.equal(report.target.lang, 'en');
+  assert.deepEqual(report.normalized_urls, ['https://configured.example/', 'https://configured.example/discovered']);
+  const explicit = await cli(['audit', 'explicit.example', ...args, '--config', 'repo/selected.json', '--lang', 'ko'], options('explicit.example'));
+  assert.equal(explicit.code, 0, explicit.stderr);
+  assert.equal((await json(JSON.parse(explicit.stdout).reports.json)).target.lang, 'ko');
+});
+
+test('CLI reports invalid explicit Sitebrew manifests and ignores automatic manifests without a handoff', async t => {
+  const cwd = await fixture(t);
+  const info = join(cwd, '.sitebrew');
+  const manifest = join(info, 'project.json');
+  const options = { cwd };
+  assert.equal((await cli(['preview', '--sitebrew', 'missing.json'], options)).code, 2);
+  await mkdir(info);
+  for (const data of ['{', '[]', '{}', '{"handoff":{"optbrew":null}}']) {
+    await writeFile(manifest, data);
+    const run = await cli(['preview', '--sitebrew', '.'], options);
+    assert.equal(run.code, 2);
+    assert.match(run.stderr, /Sitebrew/);
+  }
+  await writeFile(manifest, '{"handoff":{"other":{}}}');
+  const noHandoff = await cli(['preview'], options);
+  assert.equal(noHandoff.code, 2);
+  assert.match(noHandoff.stderr, /Preview requires exactly one/);
+  await writeFile(manifest, '{"handoff":{"optbrew":{"siteUrl":"http://127.0.0.1/"}}}');
+  const unsafeUrl = await cli(['audit'], options);
+  assert.equal(unsafeUrl.code, 2);
+  assert.match(unsafeUrl.stderr, /Invalid audit target URL/);
+});
+
 test('CLI defaults, CI pass/fail and ratchet, compare artifacts and usage errors', async t => {
   const cwd = await fixture(t);
   let content = live.replace('<meta name="robots" content="noindex">', '');
@@ -474,10 +586,13 @@ test('installer registers distinct paths, removes only owned targets, and preser
   assert.equal(codex.path, join(home, '.agents', 'skills', 'optbrew'));
   assert.equal(antigravity.path, join(home, '.gemini', 'config', 'skills', 'optbrew'));
   const managed = join(home, '.optbrew', 'installs', 'user');
-  assert.deepEqual(await json(join(managed, 'install-record.json')), {
-    schema_version: '1.0.0', release_version: '1.0.0', scope: 'user', scope_root: home,
+  const recordPath = join(managed, 'install-record.json');
+  const record = await json(recordPath);
+  assert.deepEqual(record, {
+    schema_version: VERSION, release_version: VERSION, scope: 'user', scope_root: home,
     targets: [codex, antigravity],
   });
+  await writeFile(recordPath, JSON.stringify({ ...record, schema_version: '1.0.0', release_version: '1.0.0' }));
   const diagnostics = await doctor(opts);
   assert.equal(diagnostics.ok, true);
   assert.ok(diagnostics.targets.every(row => row.file_present && row.registered && row.skill_readable));
