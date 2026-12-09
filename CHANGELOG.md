@@ -5,6 +5,7 @@
 - Unified audit CLI with pulse, audit, local preview, CI gates, and report comparison.
 - Added advisory source mapping, the zero-token Deterministic Sieve, and evidence-bound semantic judge queues.
 - Added three scoring planes, ROI-ranked fixes, an isolated competitor benchmark, and a bilingual interactive report.
+- Added an interactive onboarding tour (beacon nudge and 5-step spotlight), a 16-term 4-part glossary with metric popovers, and browser-first Plane 3 telemetry guidance.
 - Replaced the bundled legacy modules with a compact skill and release archives for the CLI and engine.
 - Updated managed install, uninstall, and doctor for six hosts. Node.js 22.4 or later is required.
 
