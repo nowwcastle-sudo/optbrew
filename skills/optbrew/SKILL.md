@@ -3,7 +3,7 @@ name: optbrew
 description: Audit Google, Naver, and AI-answer readiness, propose evidence-backed fixes, and verify approved local changes.
 ---
 
-# optbrew 1.0
+# optbrew 1.1
 
 Use optbrew to audit a public site or a local preview and prioritize changes.
 Start with the CLI and open the references when they apply.
@@ -11,7 +11,7 @@ Start with the CLI and open the references when they apply.
 ## Choose a command
 
 ```text
-optbrew [pulse|audit|preview|ci] [<target>] [options]
+optbrew [pulse|audit|preview|ci] [<target>] [--sitebrew <dir|file>] [options]
 optbrew compare --before <report.json> --after <report.json> [--out <dir>]
 optbrew key <set|status|remove> [google]
 optbrew install|uninstall|doctor [--agents <csv>] [--scope user|project]
@@ -23,6 +23,18 @@ optbrew install|uninstall|doctor [--agents <csv>] [--scope user|project]
   Use `--pages`, `--lang ko|en`, and `--out` to control a run.
 - Run `optbrew --help` for CLI syntax and `optbrew doctor` with your installed agents
   to check the local setup.
+
+## Continue a Sitebrew delivery
+
+After Sitebrew `v2.0.0` delivers, run `optbrew preview` for the build or `optbrew audit`
+for the public URL. Optbrew discovers `.sitebrew/project.json` in `--dir`, `--repo`,
+or the current directory. Pass `--sitebrew <dir|file>` to select it explicitly or
+`--no-repo` to disable discovery. CLI flags and Optbrew config values take precedence.
+Check report warnings when Sitebrew marks audit readiness or fact verification incomplete.
+
+Sitebrew builds the site, Open Graph card, and basic sitemap and robots files.
+Optbrew owns SEO, NEO (Naver), AEO, GEO, and LLMO audits, `llms.txt`, advanced JSON-LD,
+and local fixes and rechecks guided by `fixes.md`.
 
 ## Run the Dual-Plane audit
 

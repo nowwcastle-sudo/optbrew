@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
 function viewer() {
   'use strict';
-  const { report, translations, initialLang } = JSON.parse(document.getElementById('optbrew-data').textContent);
+  const { report, translations, initialLang, version } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
   const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
@@ -373,7 +374,7 @@ function viewer() {
     const engines = (report.target.engines ?? []).map(engine =>
       Object.hasOwn(engineNames, engine) ? engineNames[engine] : engine);
     const spec = el('div', null, 'utility-spec');
-    spec.append(el('span', '1.0.0'), el('span', report.mode));
+    spec.append(el('span', version), el('span', report.mode));
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
@@ -415,6 +416,12 @@ function viewer() {
     const cta = button(m.tourCta, () => startGuidedTour());
     cta.className = 'hero-tour-link';
     intro.append(kicker, el('h1', m.report), target, cta);
+    const handoff = report.sitebrew_handoff;
+    if (handoff) {
+      const details = [handoff.brandEntity?.name, m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean);
+      intro.append(el('p', [m.sitebrew.heading, ...details].join(' · ')));
+      for (const warning of handoff.warnings ?? []) intro.append(el('p', m.sitebrew[warning.code], 'sev-P1'));
+    }
     const overview = el('div', null, 'verdict-ledger');
     refs.verdict = overview;
     const readiness = report.ship_readiness;
@@ -1026,6 +1033,10 @@ const safeJson = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, ch
   '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 
 function fallback(report, m, lang) {
+  const handoff = report.sitebrew_handoff;
+  const handoffNotes = handoff ? '<p>' + esc([m.sitebrew.heading, handoff.brandEntity?.name,
+    m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean).join(' · ')) + '</p>' +
+    (handoff.warnings ?? []).map(warning => '<p>' + esc(m.sitebrew[warning.code]) + '</p>').join('') : '';
   const planes = Object.entries(report.planes).map(([key, plane]) =>
     '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(plane.score ?? '—') +
     '</td><td>' + esc(m.coverage) + ' ' + esc(plane.coverage) + '%</td></tr>').join('');
@@ -1038,7 +1049,7 @@ function fallback(report, m, lang) {
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
-    '</h1><p class="hero-target">' + esc(report.target.url) + '</p></div><div class="verdict-ledger">' +
+    '</h1><p class="hero-target">' + esc(report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
     '<p class="readiness ' + esc(report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (clusters ||
@@ -1563,7 +1574,7 @@ summary::marker { color: var(--primary); }
 export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
-  const data = safeJson({ report, translations: { ko, en }, initialLang });
+  const data = safeJson({ report, translations: { ko, en }, initialLang, version: VERSION });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +

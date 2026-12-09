@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { createScope } from './scope.mjs';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const DEFAULT_LIMITS = Object.freeze({
   timeoutMs: 15000, maxBytes: 5 * 1024 * 1024, maxRedirects: 10,
   maxPages: 50, concurrency: 4, aimdCeiling: 6, retryAfterCapMs: 5000,
@@ -49,6 +49,97 @@ const validators = {
   max_pages: value => Number.isInteger(value) && value >= 1 && value <= 200,
 };
 
+function rejectUnsafePath(value) {
+  const local = typeof value === 'string' && value.trim() && !/^[\\/]{2}|[\x00-\x1f]/.test(value) &&
+    (process.platform === 'win32' || !/^[a-z]:/i.test(value)) &&
+    !value.replace(/^[a-z]:(?=[\\/])/i, '').split(/[\\/]/).some(part =>
+      /[:<>"|?*]/.test(part) || (part !== '.' && part !== '..' && /[. ]$/.test(part)) ||
+      /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part));
+  if (!local) throw new ConfigError('Unsafe Sitebrew path');
+}
+
+function localPathStat(path) {
+  rejectUnsafePath(path);
+  let current = parse(path).root;
+  for (const part of relative(current, path).split(sep).filter(Boolean)) {
+    current = join(current, part);
+    if (lstatSync(current).isSymbolicLink()) throw new ConfigError('Linked Sitebrew path');
+  }
+  const real = realpathSync.native(path);
+  rejectUnsafePath(real);
+  if (relative(path, real)) throw new ConfigError('Redirected Sitebrew path');
+  return lstatSync(path);
+}
+
+async function readSitebrew(cwd, explicit, directories) {
+  let paths;
+  try {
+    if (explicit !== undefined) {
+      rejectUnsafePath(explicit);
+      const path = resolve(cwd, explicit);
+      paths = [localPathStat(path).isDirectory() ? join(path, '.sitebrew', 'project.json') : path];
+    } else {
+      paths = [...new Set(directories.filter(Boolean))].map(dir => join(dir, '.sitebrew', 'project.json'));
+    }
+    for (const path of paths) {
+      rejectUnsafePath(path);
+      if (explicit === undefined && !lstatSync(dirname(path), { throwIfNoEntry: false })) continue;
+      // Check parents before probing the manifest so discovery never follows a linked .sitebrew directory.
+      localPathStat(dirname(path));
+      if (explicit === undefined && !lstatSync(path, { throwIfNoEntry: false })) continue;
+      if (!localPathStat(path).isFile()) throw new ConfigError('Sitebrew manifest must be a file');
+      const data = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
+      if (!plain(data)) throw new ConfigError('Sitebrew manifest must be an object');
+      const handoff = data.handoff?.optbrew;
+      if (handoff === undefined && explicit === undefined) continue;
+      if (!plain(handoff)) throw new ConfigError('Invalid or missing Sitebrew handoff.optbrew');
+      const parent = dirname(path);
+      const root = basename(parent).toLowerCase() === '.sitebrew' ? dirname(parent) : parent;
+      return { handoff, root };
+    }
+  } catch (error) {
+    if (error instanceof ConfigError) throw error;
+    throw new ConfigError('Could not read Sitebrew project.json');
+  }
+  return {};
+}
+
+function resolveSiteDir(root, value) {
+  rejectUnsafePath(value);
+  const path = resolve(root, value.replaceAll('\\', '/'));
+  const inside = relative(root, path);
+  if (inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) {
+    throw new ConfigError('Sitebrew siteDir escapes the project root');
+  }
+  try {
+    if (localPathStat(path).isDirectory()) return path;
+  } catch (error) {
+    if (error instanceof ConfigError) throw error;
+  }
+  throw new ConfigError('Sitebrew siteDir must be an accessible directory');
+}
+
+const nonemptyText = value => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+function summarizeHandoff(handoff) {
+  const brandEntity = Object.fromEntries(['name', 'archetypePreset'].flatMap(key => {
+    const value = nonemptyText(handoff.brandEntity?.[key]);
+    return value === undefined ? [] : [[key, value]];
+  }));
+  const verifiedFacts = Object.fromEntries(factKeys.flatMap(key => {
+    const value = nonemptyText(handoff.verifiedFacts?.[key]);
+    return value === undefined ? [] : [[key, value]];
+  }));
+  const locales = Array.isArray(handoff.locales) ? [...new Set(handoff.locales.filter(validators.lang))] : [];
+  const warnings = [];
+  if (handoff.readyForAudit === false) warnings.push({ severity: 'warning', code: 'sitebrew_not_ready_for_audit' });
+  if (handoff.truthGatePassed === false) warnings.push({ severity: 'warning', code: 'sitebrew_truth_gate_not_passed' });
+  return { brandEntity, verifiedFacts, locales, warnings,
+    locale: validators.lang(handoff.locale) ? handoff.locale : undefined,
+    readyForAudit: typeof handoff.readyForAudit === 'boolean' ? handoff.readyForAudit : undefined,
+    truthGatePassed: typeof handoff.truthGatePassed === 'boolean' ? handoff.truthGatePassed : undefined };
+}
+
 export function detectLocale({ url, html = '', flagLang } = {}) {
   if (flagLang === 'en' || flagLang === 'ko') return flagLang;
   try { if (new URL(url).hostname.replace(/\.$/, '').endsWith('.kr')) return 'ko'; } catch {}
@@ -60,10 +151,10 @@ export function detectLocale({ url, html = '', flagLang } = {}) {
   return letters && hangul / letters >= 0.2 ? 'ko' : 'en';
 }
 
-export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOverrides = {} } = {}) {
+export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOverrides = {}, cwd = process.cwd(),
+  sitebrewPath, discoverSitebrew = !cliOverrides.noRepo } = {}) {
   if (!Object.hasOwn(PRESETS, preset)) throw new ConfigError('Unknown audit preset');
   const overrides = Object.fromEntries(Object.entries(cliOverrides).filter(([, value]) => value !== undefined));
-  const cwd = process.cwd();
   const defaults = PRESETS[preset];
   const repo = repoDir ?? (preset === 'preview' && !overrides.noRepo &&
     (dirname(cwd) !== cwd || existsSync(join(cwd, '.git')) || existsSync(join(cwd, 'package.json'))) ? cwd : null);
@@ -86,10 +177,17 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
   }
 
   const preview = preset === 'preview';
+  const { handoff, root } = await readSitebrew(cwd, sitebrewPath,
+    discoverSitebrew ? [overrides.dir, repoDir, cwd].map(dir => dir && resolve(cwd, dir)) : []);
   let url = overrides.url ?? (preview ? undefined : project.url);
   if (url && !preview && typeof url === 'string' && !url.includes('://')) url = 'https://' + url;
+  if (!preview && url === undefined && handoff?.siteUrl !== undefined) url = handoff.siteUrl;
   if (url !== undefined && !validateUrl(url, defaults.targetClass)) throw new ConfigError('Invalid audit target URL');
-  if (preview ? Boolean(overrides.dir) === Boolean(url) : !url) {
+  let dir = overrides.dir;
+  if (preview && url === undefined && dir === undefined && handoff?.siteDir !== undefined) {
+    dir = resolveSiteDir(root, handoff.siteDir);
+  }
+  if (preview ? Boolean(dir) === Boolean(url) : !url) {
     throw new ConfigError(preview ? 'Preview requires exactly one loopback URL or build directory' : 'Audit target URL required');
   }
   const pages = overrides.maxPages ?? overrides.pages ?? overrides.max_pages ?? project.max_pages ?? defaults.maxPages;
@@ -99,14 +197,22 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
   if (overrides.excludePaths !== undefined && !validators.exclude_paths(overrides.excludePaths)) {
     throw new ConfigError('Invalid CLI override: excludePaths');
   }
-  const lang = overrides.lang ?? project.lang;
+  const lang = overrides.lang ?? project.lang ?? handoff?.locale;
+  if (lang !== undefined && !validators.lang(lang)) throw new ConfigError('Invalid Sitebrew locale');
   const engines = overrides.engines ?? project.engines ??
     ['google', 'ai', ...(detectLocale({ url, flagLang: lang }) === 'ko' ? ['naver'] : [])];
   const failOn = preset === 'ci' ? overrides.failOn ??
     (overrides.baseline || existsSync(join(cwd, '.optbrew', 'baseline.json')) ? 'regression' : 'p0') : overrides.failOn;
 
+  const sitebrewHandoff = handoff && summarizeHandoff(handoff);
+  const confirmed_facts = sitebrewHandoff && {
+    ...(sitebrewHandoff.brandEntity.name ? { name: sitebrewHandoff.brandEntity.name } : {}),
+    ...sitebrewHandoff.verifiedFacts, ...(overrides.confirmed_facts ?? project.confirmed_facts),
+  };
   return {
-    ...DEFAULT_LIMITS, ...defaults, ...project, ...overrides, preset, url, lang, engines,
+    ...DEFAULT_LIMITS, ...defaults, ...project, ...overrides, preset, url, dir, lang, engines,
+    ...(sitebrewHandoff && { sitebrewHandoff, confirmed_facts,
+      seedPaths: Array.isArray(handoff.routes) ? handoff.routes : [] }),
     repoDir: overrides.noRepo ? null : repo, configPath: path, failOn,
     targetClass: defaults.targetClass, trustSharedJudgments: defaults.trustSharedJudgments,
     excludePaths: overrides.excludePaths ?? overrides.exclude_paths ?? project.exclude_paths ?? [],

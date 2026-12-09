@@ -3,6 +3,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { VERSION } from '../src/config.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
 const description = 'Dual-plane search, Naver, and AI-answer readiness audit CLI and skill';
@@ -18,7 +19,7 @@ export async function releaseMetadataErrors(root, version) {
   const json = async name => JSON.parse(await read(name));
   const expect = (valid, file) => { if (!valid) errors.push({ path: file, code: 'metadata_mismatch' }); };
 
-  expect(version === '1.0.0', 'package.json');
+  expect(version === VERSION && (await json('package.json')).version === version, 'package.json');
   const lock = await json('package-lock.json');
   expect(lock.version === version && lock.packages?.['']?.version === version, 'package-lock.json');
 
@@ -145,7 +146,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
 
   await check('package.json', async () => {
     const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-    if (version !== '1.0.0') { issue('package.json', 'release_version_mismatch'); return; }
+    if (version !== VERSION) { issue('package.json', 'release_version_mismatch'); return; }
     await check('release metadata', async () => errors.push(...await releaseMetadataErrors(root, version)));
     for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
       const copy = 'skills/optbrew/' + file;

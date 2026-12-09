@@ -1,4 +1,4 @@
-# optbrew 1.0
+# optbrew 1.1
 
 [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md)
 
@@ -10,13 +10,29 @@ optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽�
 Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
 
 ```powershell
-npx --yes --package optbrew@1.0.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.0.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,
 자동 처리에는 `report.json`을 사용합니다. `report.html` 하나에서 **한국어·영어를 전환**하고
 Google 검색 결과, 네이버 검색 결과, Open Graph 카드, AI Markdown을 미리 볼 수 있습니다.
+
+## Sitebrew 프로젝트 감사
+
+Sitebrew `v2.0.0`에서 전달을 마친 뒤 `optbrew preview`로 로컬 빌드를 검사합니다.
+공개 URL은 `optbrew audit`, `optbrew pulse`, `optbrew ci`로 검사합니다.
+Optbrew는 `--dir`, `--repo`, 현재 폴더에서 `.sitebrew/project.json`의
+`handoff.optbrew`를 자동으로 읽습니다. 다른 위치에서는 `--sitebrew <폴더|파일>`을
+지정합니다. `--no-repo`를 쓰면 자동 탐색을 끕니다.
+
+직접 지정한 대상·폴더·언어와 `optbrew.config.json` 또는 `--config`의 설정이 우선합니다.
+인계받은 경로는 감사 시작 URL과 같은 출처에서 수집합니다. Sitebrew의 감사 준비나 사실 검증이
+끝나지 않았으면 보고서에 경고를 표시합니다.
+
+Sitebrew는 사이트, Open Graph 공유 카드, 기본 사이트맵과 robots 파일을 만듭니다.
+Optbrew는 SEO·NEO(네이버)·AEO·GEO·LLMO 감사, `llms.txt`, 고급 JSON-LD,
+`fixes.md`를 통한 로컬 수정과 재검증을 담당합니다.
 
 ## 수정 전후 비교
 

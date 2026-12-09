@@ -1,4 +1,4 @@
-# optbrew 1.0
+# optbrew 1.1
 
 [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md)
 
@@ -10,14 +10,30 @@ It can map findings from a public or local preview surface back to candidate fil
 Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
 ```sh
-npx --yes --package optbrew@1.0.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.0.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation
 and `report.md` for the summary. Open the single-file `report.html` for the **KO/EN toggle**,
 fix board, and Live Preview Inspector. The inspector shows Google SERP, Naver SERP,
 Open Graph card, and AI Markdown views.
+
+## Audit a Sitebrew project
+
+After Sitebrew `v2.0.0` delivers a project, run `optbrew preview` for its local build
+or `optbrew audit`, `optbrew pulse`, or `optbrew ci` for its public URL. Optbrew
+automatically reads `handoff.optbrew` from `.sitebrew/project.json` in `--dir`,
+`--repo`, or the current directory. From elsewhere, pass `--sitebrew <dir|file>`.
+Use `--no-repo` to disable automatic discovery.
+
+Explicit targets, directories, and language flags take precedence, as do values
+in `optbrew.config.json` or `--config`. Sitebrew routes seed the crawl within the
+audit origin. Reports show any incomplete readiness or fact verification from Sitebrew.
+
+Sitebrew builds the website, Open Graph card, and basic sitemap and robots files.
+Optbrew owns SEO, NEO (Naver), AEO, GEO, and LLMO audits, `llms.txt`, advanced
+JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
 
 ## From finding to recheck
 

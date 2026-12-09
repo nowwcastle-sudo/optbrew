@@ -1,4 +1,4 @@
-# Install optbrew 1.0.0 for your agent
+# Install optbrew 1.1.0 for your agent
 
 Use Node.js **22.4+**. Chrome or Edge enables rendered measurements. The six
 hosts are Codex, Claude Code, Antigravity, Cursor, OpenCode, and Pi.
@@ -8,9 +8,9 @@ hosts are Codex, Claude Code, Antigravity, Cursor, OpenCode, and Pi.
 From a trusted directory, choose a comma-separated list of hosts.
 
 ```sh
-npx --yes --package optbrew@1.0.0 optbrew install --agents codex,claude-code --scope user --dry-run --json
-npx --yes --package optbrew@1.0.0 optbrew install --agents codex,claude-code --scope user --json
-npx --yes --package optbrew@1.0.0 optbrew doctor --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.1.0 optbrew install --agents codex,claude-code --scope user --dry-run --json
+npx --yes --package optbrew@1.1.0 optbrew install --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.1.0 optbrew doctor --agents codex,claude-code --scope user --json
 ```
 
 Review `targets` from the dry run. After installation, check `node_ok` and
@@ -20,7 +20,7 @@ Start a new agent session and invoke `$optbrew`.
 The pinned PowerShell helper runs this sequence for Codex and Claude Code by default.
 
 ```powershell
-irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v1.0.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v1.1.0/install.ps1 | iex
 ```
 
 Download the helper and pass `-Agents antigravity,cursor,opencode,pi` to choose
@@ -37,6 +37,6 @@ The CLI reads hidden input and manages the local credential store.
 Use the same agents and scope. Review `--dry-run` first.
 
 ```sh
-npx --yes --package optbrew@1.0.0 optbrew uninstall --agents codex,claude-code --scope user --dry-run --json
-npx --yes --package optbrew@1.0.0 optbrew uninstall --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.1.0 optbrew uninstall --agents codex,claude-code --scope user --dry-run --json
+npx --yes --package optbrew@1.1.0 optbrew uninstall --agents codex,claude-code --scope user --json
 ```

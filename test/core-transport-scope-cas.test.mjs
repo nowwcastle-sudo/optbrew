@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -69,6 +69,79 @@ test('config is strict, CLI overrides project fields, and only explicit preview 
   assert.equal(detectLocale({ html: "<html lang='ko-KR'>English</html>" }), 'ko');
   assert.equal(detectLocale({ html: 'abcdefgh한글' }), 'ko');
   assert.equal(detectLocale({ html: '<script>한글한국</script>Hello' }), 'en');
+});
+
+test('Sitebrew config fills only unset values and filters facts and locales', async t => {
+  const cwd = await realpath(await fixture(t));
+  const info = join(cwd, '.sitebrew');
+  const build = join(cwd, 'build');
+  await mkdir(info);
+  await mkdir(build);
+  const handoff = { siteDir: './build', siteUrl: 'https://handoff.example/', locale: 'ko', locales: ['ko', 'en', 'ko', 'fr'],
+    brandEntity: { name: ' Sitebrew Brand ', archetypePreset: 'local', extra: 'discard' },
+    verifiedFacts: { phone: '02-000-0000', address: ' 1 Main Street ', founded: '1994', domain: 'handoff.example', extra: 'discard' },
+    readyForAudit: true, truthGatePassed: true };
+  await writeFile(join(info, 'project.json'), JSON.stringify({ handoff: { optbrew: handoff } }));
+  const previewConfig = await loadConfig({ cwd, preset: 'preview' });
+  assert.equal(previewConfig.dir, build);
+  assert.equal(previewConfig.url, undefined);
+  assert.equal(previewConfig.lang, 'ko');
+  assert.deepEqual(previewConfig.confirmed_facts, { name: 'Sitebrew Brand', phone: '02-000-0000', address: '1 Main Street',
+    founded: '1994', domain: 'handoff.example' });
+  assert.deepEqual(previewConfig.sitebrewHandoff.locales, ['ko', 'en']);
+  assert.deepEqual(previewConfig.sitebrewHandoff.brandEntity, { name: 'Sitebrew Brand', archetypePreset: 'local' });
+  assert.deepEqual(previewConfig.sitebrewHandoff.warnings, []);
+  for (const preset of ['audit', 'pulse', 'ci']) {
+    const config = await loadConfig({ cwd, preset });
+    assert.equal(config.url, handoff.siteUrl);
+    assert.equal(config.dir, undefined);
+  }
+  const configPath = join(cwd, 'selected.json');
+  await writeFile(configPath, JSON.stringify({ url: 'https://configured.example/', lang: 'en', confirmed_facts: { phone: 'override' } }));
+  const configured = await loadConfig({ cwd, configPath });
+  assert.equal(configured.url, 'https://configured.example/');
+  assert.equal(configured.lang, 'en');
+  assert.deepEqual(configured.confirmed_facts, { ...previewConfig.confirmed_facts, phone: 'override' });
+  const overridden = await loadConfig({ cwd, configPath, cliOverrides: { url: 'https://explicit.example/', lang: 'ko' } });
+  assert.equal(overridden.url, 'https://explicit.example/');
+  assert.equal(overridden.lang, 'ko');
+});
+
+test('Sitebrew rejects unsafe fallback targets and directories, and respects explicit overrides', async t => {
+  const cwd = await realpath(await fixture(t));
+  const project = join(cwd, 'project');
+  const info = join(project, '.sitebrew');
+  const build = join(project, 'build');
+  await mkdir(info, { recursive: true });
+  await mkdir(build);
+  const manifest = join(info, 'project.json');
+  const write = optbrew => writeFile(manifest, JSON.stringify({ handoff: { optbrew } }));
+  const previewArgs = { cwd, sitebrewPath: manifest, preset: 'preview' };
+  const invalid = { name: 'ConfigError', exitCode: 2 };
+  await symlink(cwd, join(project, 'outside'), process.platform === 'win32' ? 'junction' : 'dir');
+  await symlink(build, join(project, 'inside'), process.platform === 'win32' ? 'junction' : 'dir');
+  for (const siteDir of ['..', '..\\outside', cwd, 'outside/project/build', 'inside', 'missing',
+    '//server/share', '\\\\server\\share', '\\\\?\\C:\\site', '\\\\.\\NUL', 'NUL.html', 'C:relative', 'build:stream', 42]) {
+    await write({ siteDir });
+    await assert.rejects(loadConfig(previewArgs), invalid, String(siteDir));
+  }
+  await write({ siteDir: '..' });
+  assert.equal((await loadConfig({ ...previewArgs, cliOverrides: { dir: build } })).dir, build);
+  const url = 'http://127.0.0.1:3000/';
+  assert.equal((await loadConfig({ ...previewArgs, cliOverrides: { url } })).url, url);
+  for (const siteUrl of ['http://127.1/', 'http://localhost/', 'file:///site', 'bare.example', 'https://user@example.com/', null]) {
+    await write({ siteUrl });
+    await assert.rejects(loadConfig({ ...previewArgs, preset: 'audit' }), invalid, String(siteUrl));
+    assert.equal((await loadConfig({ ...previewArgs, preset: 'audit', cliOverrides: { url: 'explicit.example' } })).url,
+      'https://explicit.example');
+  }
+  await write({ siteDir: build, locale: 'fr' });
+  await assert.rejects(loadConfig(previewArgs), invalid);
+  assert.equal((await loadConfig({ ...previewArgs, cliOverrides: { lang: 'en' } })).dir, build);
+  const linked = join(cwd, 'linked');
+  await symlink(project, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(loadConfig({ ...previewArgs, sitebrewPath: linked }), invalid);
+  await assert.rejects(loadConfig({ ...previewArgs, sitebrewPath: join(linked, '.sitebrew', 'project.json') }), invalid);
 });
 
 test('the key store resolves precedence and never surfaces a raw key in status', async t => {

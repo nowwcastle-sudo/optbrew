@@ -33,7 +33,9 @@ export async function readReportInput(path) {
     (report.normalized_urls === undefined || list(report.normalized_urls)) &&
     (report.cluster_urls === undefined || (report.cluster_urls &&
       Object.values(report.cluster_urls).every(list)));
-  if (report?.schema_version !== VERSION || !(isReport || isBaseline)) throw new Error('Invalid Optbrew report or baseline');
+  if (![VERSION, '1.0.0'].includes(report?.schema_version) || !(isReport || isBaseline)) {
+    throw new Error('Invalid Optbrew report or baseline');
+  }
   return report;
 }
 
@@ -49,7 +51,6 @@ function validateOptions(options, mode) {
   const pages = options.pages ?? options.maxPages;
   if (pages !== undefined && (!Number.isInteger(pages) || pages < 1 || pages > 200)) throw new ConfigError('Invalid --pages');
   if ((options.dir || options.spaFallback) && mode !== 'preview') throw new ConfigError('--dir and --spa-fallback require preview');
-  if (options.spaFallback && !options.dir) throw new ConfigError('--spa-fallback requires --dir');
   if (options.noRepo && (options.repo || options.repoDir)) throw new ConfigError('--repo conflicts with --no-repo');
   if ((options.noRender || options.render === false) && options.requireRender) {
     throw new ConfigError('--no-render conflicts with --require-render');
@@ -132,7 +133,7 @@ export async function runAuditPipeline(options = {}) {
   const baseline = local(options.baseline) || (mode === 'ci' && existsSync(baselinePath)) ?
     await readReportInput(baselinePath) : null;
   const configArgs = {
-    preset: mode, repoDir: repoDir ?? cwd,
+    preset: mode, repoDir: repoDir ?? cwd, cwd, sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo,
     configPath: local(options.config ?? options.configPath) ?? (existsSync(implicitConfig) ? implicitConfig : undefined),
     cliOverrides: {
       url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: options.noRepo || !repoDir,
@@ -141,6 +142,7 @@ export async function runAuditPipeline(options = {}) {
     },
   };
   let config = await loadConfig(configArgs);
+  if (options.spaFallback && !config.dir) throw new ConfigError('--spa-fallback requires a preview directory');
   const previous = options.diff ? await readReportInput(local(options.diff)) : null;
   const suppliedJudgments = options.judgeFile ?
     JSON.parse((await readFile(local(options.judgeFile), 'utf8')).replace(/^\uFEFF/, '')) : undefined;
@@ -189,7 +191,7 @@ export async function runAuditPipeline(options = {}) {
     const url = normalizeUrl(server?.url ?? config.url);
     const scope = createScope(config.targetClass, { startUrl: url, maxPages: config.maxPages, concurrency: config.concurrency });
     const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
-      cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, fresh });
+      cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
     const { pages } = crawled;
     if (!pages.length) throw new Error('Could not collect the audit target');
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
@@ -241,6 +243,7 @@ export async function runAuditPipeline(options = {}) {
       config: { ...config, cwd, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
     const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
+      sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,

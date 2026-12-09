@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Consume Sitebrew `v2.0.0` handoffs from `.sitebrew/project.json` automatically or via `--sitebrew <dir|file>`.
+- Use handoff targets, language, routes, and verified facts with CLI and Optbrew config precedence. Include Sitebrew readiness and verification warnings in reports.
+- Sitebrew delivers the website and its basic crawl files. Optbrew owns SEO, NEO, AEO, GEO, and LLMO audits, `llms.txt`, advanced JSON-LD, and `fixes.md` for local remediation and rechecks.
+
 ## 1.0.0
 
 - Unified audit CLI with pulse, audit, local preview, CI gates, and report comparison.
