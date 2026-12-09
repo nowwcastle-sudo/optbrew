@@ -238,7 +238,11 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       await delay(50, undefined, { signal });
     }
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))', true);
-    const record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
+    let record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
+    for (let attempt = 0; attempt < 6 && record && record.lcp_ms == null; attempt++) {
+      await delay(50, undefined, { signal });
+      record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
+    }
     if (!record) throw new Error('Chrome snapshot missing');
     return { ...record, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
   } finally {

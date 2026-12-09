@@ -57,13 +57,28 @@ Open the interactive single-file `report.html` and switch between KO and EN.
 The Live Preview Inspector provides Google SERP, Naver SERP, Open Graph card,
 and AI Markdown views.
 
+## Collect Plane 3 owner telemetry (optional)
+
+Google CrUX/PSI runs via API key (`optbrew key set google`), while Google Search Console
+performance and Naver Search Advisor require owner portal access. Do not ask users to
+export portal files manually when a browser tool is available:
+
+1. Prefer tools that reuse the user's already-logged-in browser session first
+   (`ego-browser`, `aside`, `browser-skill`/`bsk`, or an active Chrome/Firefox session bridge),
+   then fall back to the harness built-in browser or manual `--gsc` / `--naver` files.
+2. Open `https://search.google.com/search-console` and `https://searchadvisor.naver.com/`
+   strictly read-only. If login, 2FA, or CAPTCHA is required, ask the user only to sign in,
+   then read or export the 28-day period, clicks, and impressions and rerun with
+   `--gsc <zip|csv|txt>` and `--naver <txt|csv>`.
+
 ## Hard gates
 
 - Never fabricate measurements, quotes, or citations.
 - Never weaken security, robots, or SSRF boundaries.
+- Never extract raw browser cookies/passwords, bypass auth/CAPTCHA, or mutate Search Console / Search Advisor settings.
 - Never publish, deploy, or submit without explicit approval.
 - Never write API keys into files or prompts. Use `optbrew key set google`
   with hidden terminal input when a Google key is needed.
 
-See [crawler tokens](references/ai-crawlers.md) for robots behavior and
-[policies](references/policies.md) for interpretation and authority.
+See [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md),
+and [policies](references/policies.md) for interpretation and authority.

@@ -8,7 +8,7 @@ import { projectRoot, sha256, zipSources } from './build-release.mjs';
 const description = 'Dual-plane search, Naver, and AI-answer readiness audit CLI and skill';
 const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.json|source-lock\.json|modules)(?:\/|$)/i;
 const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers.md',
-  'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
+  'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const requiredNpm = ['bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs', 'skills/optbrew/SKILL.md',
   'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'];
 

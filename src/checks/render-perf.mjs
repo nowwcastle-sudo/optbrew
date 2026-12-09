@@ -237,15 +237,15 @@ function count(value = '') {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-function naverMetrics(text) {
-  const window = /(\d{4}\.\d{2}\.\d{2})\.?\s*[~～]\s*(\d{4}\.\d{2}\.\d{2})/u.exec(text);
+function summaryMetrics(text) {
+  const window = /(\d{4}[.\-/]\d{2}[.\-/]\d{2})\.?\s*(?:[~～–]|to|\s-\s)\s*(\d{4}[.\-/]\d{2}[.\-/]\d{2})/u.exec(text);
   if (!window) return null;
   const from = isoDate(window[1]);
   const to = isoDate(window[2]);
   if (!from || !to || to < from) return null;
   const table = tabularMetrics(text);
-  const clicks = table?.clicks ?? count(/(?:클릭\s*수|클릭|clicks?)[\s:：]+([\d,]+)/i.exec(text)?.[1]);
-  const impressions = table?.impressions ?? count(/(?:노출\s*수|노출|impressions?)[\s:：]+([\d,]+)/i.exec(text)?.[1]);
+  const clicks = table?.clicks ?? count(/(?:총\s*클릭\s*수|클릭\s*수|클릭|total\s+clicks|clicks?)[\s:：]+([\d,]+)/i.exec(text)?.[1]);
+  const impressions = table?.impressions ?? count(/(?:총\s*노출\s*수|노출\s*수|노출|total\s+impressions|impressions?)[\s:：]+([\d,]+)/i.exec(text)?.[1]);
   return clicks !== null && impressions !== null && clicks <= impressions ? { clicks, impressions, from, to } : null;
 }
 
@@ -253,9 +253,18 @@ export async function ownerExportChecks({ page, ownerExports = {} }) {
   const entries = [['gsc', ownerExports.gsc], ['naver', ownerExports.naver]].filter(([, input]) => input != null);
   return Promise.all(entries.map(async ([source, input]) => {
     try {
-      const data = await exportBytes(input, source === 'naver' && typeof input === 'string' && /[\r\n~～]/.test(input));
-      const metrics = source === 'naver' ? naverMetrics(utf8.decode(data)) :
-        zipCsv(data).map(file => tabularMetrics(file.text)).find(row => row?.from && row.to);
+      const literal = typeof input === 'string' && (/[\r\n]/.test(input) || (/[~～]/.test(input) && !/\.(?:zip|csv|txt)$/i.test(input.trim())));
+      const data = await exportBytes(input, literal);
+      let metrics;
+      if (source === 'naver') {
+        metrics = summaryMetrics(utf8.decode(data).replace(/^\uFEFF/, ''));
+      } else if (data.length >= 4 && data.readUInt32LE(0) === 0x04034b50) {
+        metrics = zipCsv(data).map(file => tabularMetrics(file.text)).find(row => row?.from && row.to);
+      } else {
+        const text = utf8.decode(data).replace(/^\uFEFF/, '');
+        const table = tabularMetrics(text);
+        metrics = table?.from && table.to ? table : summaryMetrics(text);
+      }
       if (metrics && Number.isSafeInteger(metrics.clicks) && Number.isSafeInteger(metrics.impressions)) {
         return result('owner-export-signal', page, 'pass', null, { source, ...metrics,
           ctr: metrics.impressions ? metrics.clicks / metrics.impressions : 0 });

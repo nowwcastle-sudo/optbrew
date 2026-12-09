@@ -343,6 +343,39 @@ test('render loss boundaries, field tiers and both telemetry export formats', as
     config: { ...config, offline: true }, fieldDataFetcher: () => assert.fail('offline fetch') });
   assert.equal(find(offline, 'field-cwv-vitals').status, 'unknown');
   assert(offline.checks.filter(row => row.check_id === 'owner-export-signal').every(row => row.status === 'unknown'));
+
+  const flexible = await runAllChecks({
+    pages,
+    config: { ...config, offline: true },
+    ownerExports: {
+      gsc: 'Date,Clicks,Impressions\n2026-11-10,12,240\n2026-11-11,8,160\n',
+      naver: '2026-11-10 ~ 2026-12-08\n총 클릭수: 15\n총 노출수: 300',
+    },
+  });
+  const flexExports = flexible.checks.filter(row => row.check_id === 'owner-export-signal');
+  assert.equal(flexExports.length, 2);
+  assert.equal(flexExports[0].status, 'pass');
+  assert.equal(flexExports[0].evidence.clicks, 20);
+  assert.equal(flexExports[0].evidence.impressions, 400);
+  assert.equal(flexExports[1].status, 'pass');
+  assert.equal(flexExports[1].evidence.from, '2026-11-10');
+  assert.equal(flexExports[1].evidence.clicks, 15);
+
+  const gscSummary = await runAllChecks({
+    pages,
+    config: { ...config, offline: true },
+    ownerExports: { gsc: '2026-11-10 ~ 2026-12-08\nTotal clicks: 40\nTotal impressions: 1,000' },
+  });
+  const summarySignal = find(gscSummary, 'owner-export-signal');
+  assert.equal(summarySignal.status, 'pass');
+  assert.equal(summarySignal.evidence.ctr, 0.04);
+
+  const rejected = await runAllChecks({
+    pages,
+    config: { ...config, offline: true },
+    ownerExports: { gsc: '2026-11-10 ~ 2026-12-08\nClicks: 500\nImpressions: 100' },
+  });
+  assert.equal(find(rejected, 'owner-export-signal').status, 'unknown');
 });
 
 test('configured field collection uses pinned public Google scopes and a PSI fallback', async t => {

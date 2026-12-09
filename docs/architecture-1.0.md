@@ -55,6 +55,7 @@ optbrew/
 │   ├── agents/openai.yaml             # OpenAI/Codex trigger metadata ($optbrew)
 │   └── references/
 │       ├── ai-crawlers.md             # Canonical AI search vs training bot policy
+│       ├── owner-telemetry.md         # Browser-first GSC/Naver Plane 3 guide & templates
 │       └── policies.md                # Scoring/claim/evidence honesty boundaries
 ├── scripts/
 │   ├── build-release.mjs              # Standalone skill ZIP + metadata verification
@@ -113,7 +114,7 @@ Preset parameter matrix:
 - `--baseline <baseline.json>`: Ratchet CI baseline path (default `.optbrew/baseline.json` in `ci` mode if present).
 - `--update-baseline`: Explicitly write/refresh `.optbrew/baseline.json` after an explicit local command (forbidden when CI gate fails).
 - `--vs <competitor-url>`: Run isolated public `Competitor Benchmark` (`maxPages <= 15`, `concurrency: 2`).
-- `--gsc <zip>` / `--naver <txt>`: Optional Search Console `.zip` or Naver Search Advisor `YYYY.MM.DD ~ YYYY.MM.DD` UTF-8 export for `plane3_field`.
+- `--gsc <zip|csv|txt>` / `--naver <txt|csv>`: Optional Search Console (`.zip`, plain CSV, or period/clicks/impressions summary) or Naver Search Advisor (`YYYY.MM.DD ~ YYYY.MM.DD` / `YYYY-MM-DD ~ YYYY-MM-DD`) UTF-8 export for `plane3_field`.
 - `--lang <ko|en>`: Report default language (`ko` / `en`; if omitted, auto-detect from `.kr` TLD or `<html lang="ko">` or >= 20% Hangul ratio in visible text -> `ko`, else `en`).
 - `--fresh`: Bypass CAS reads (still writes updated objects).
 - `--out <dir>`: Output directory (default `<cwd>/optbrew-audit/<host>-<YYYYMMDD>` with `-2`, `-3` suffix only if `--out` omitted and folder exists; if explicit `--out` given, overwrite reports cleanly while keeping CAS intact).
@@ -217,8 +218,8 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 | `jsonld-valid-truth` | `plane1` | `schema,ai` | `P1` | Pages with JSON-LD or schema lens | JSON parse error, or claimed `@type`/`name`/`telephone`/`address`/`price` contradicts visible text (`truth` mismatch) |
 | `internal-links-healthy` | `plane1` | `links` | `P1` | HTML target pages | Broken internal links (`>=400`), `javascript:` hrefs, or orphan sitemap pages with `0` incoming internal links |
 | `conversion-routes-present` | `plane1` | `conversion` | `P1` | `goals` includes `conversion` | Key landing/home/contact pages have `0` routes (`tel:`, `sms:`, `mailto:`, shown phone, Kakao/Naver booking/talk, `calendly.com`/`cal.com`/`wa.me`, inquiry link, or non-search `<form>` with >=1 user input) |
-| `facts-consistency` | `plane1` | `facts` | `P1` | Pages with extracted facts or `confirmed_facts` | Page `name`/`phone`/`address`/`founded` differs from `confirmed_facts` (`confirmed_conflict`) OR deviates from majority across pages (`inferred_conflict`) |
-| `render-content-loss` | `plane1` | `technical,ai` | `P1` | Chrome `render.available === true` | Significant body content missing in raw HTML (`rawChars < 200 && renderedChars >= 600` -> CSR dependency) OR rendered text collapses (`renderedChars < rawChars * 0.5`) |
+| `facts-consistency` | `plane1` | `facts` | `P1` | Pages with extracted facts or `confirmed_facts` | Page `name`/`phone`/`address`/`founded` differs from `confirmed_facts` (`confirmed_conflict`, using Korean brand/joint-name substring compatibility); majority discrepancies (`inferred_conflict`) emit advisory `status: 'unknown'` anomalies without deducting `plane1` |
+| `render-content-loss` | `plane1` | `technical,ai` | `P1` | Chrome `render.available === true` | Significant body content missing in raw HTML (`rawChars < 200 && renderedChars >= 600` -> CSR dependency) OR both visible text (`renderedChars`) and rendered DOM text (`rendered_dom_chars`, avoiding SSR accordion false positives) collapse (`< rawChars * 0.5`) |
 | `field-cwv-vitals` | `plane3` | `cwv` | `P1` | CrUX or PSI field telemetry present | Any p75 metric in `Poor` tier: `LCP > 4000ms`, `INP > 500ms`, or `CLS > 0.25` (`Needs Improvement`: `>2500 / >200 / >0.1` -> `P2`) |
 | `owner-export-signal` | `plane3` | `cwv` | `P2` | `--gsc` or `--naver` provided | Validated telemetry metrics (`ctr`, `clicks`, `impressions`, date window) recorded; invalid export format triggers `unknown` reason |
 
