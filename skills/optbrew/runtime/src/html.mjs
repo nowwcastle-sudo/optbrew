@@ -1,0 +1,311 @@
+const named = { amp: '&', apos: "'", quot: '"', lt: '<', gt: '>', nbsp: '\u00a0',
+  copy: '©', reg: '®', trade: '™', hellip: '…', ndash: '–', mdash: '—',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', middot: '·', euro: '€', pound: '£', yen: '¥',
+  cent: '¢', times: '×', divide: '÷', rarr: '→', larr: '←', bull: '•', colon: ':', tab: '\t', newline: '\n', yuml: 'ÿ' };
+for (const [i, name] of 'Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig'.split(' ').entries()) {
+  named[name] = String.fromCharCode(192 + i);
+  if (name !== 'times' && name !== 'szlig') named[name.toLowerCase()] = String.fromCharCode(224 + i);
+}
+const voidTags = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+const inert = new Set(['script', 'style', 'textarea', 'template', 'noscript']);
+const rawTags = new Set(['script', 'style', 'textarea', 'title', 'noscript']);
+const blocks = new Set('address article aside blockquote body br dd div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table td th tr ul'.split(' '));
+const normalize = text => text.replace(/\s+/gu, ' ').trim();
+
+export function decodeEntities(value) {
+  return String(value ?? '').replace(/&(#\d+|#x[\da-f]+|[a-z][\da-z]+);/gi, (entity, key) => {
+    if (key[0] !== '#') return Object.hasOwn(named, key) ? named[key] :
+      Object.hasOwn(named, key.toLowerCase()) ? named[key.toLowerCase()] : entity;
+    const n = /^#x/i.test(key) ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '\ufffd';
+  });
+}
+
+function attributes(raw) {
+  const attrs = Object.create(null);
+  for (const [, name, double, single, bare] of raw.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    attrs[name.toLowerCase()] ??= decodeEntities(double ?? single ?? bare ?? '');
+  }
+  return attrs;
+}
+
+// One tokenizer for the extractors. Raw-text elements consume their entire body.
+function* tokens(html) {
+  const tags = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  let cursor = 0;
+  for (let m; (m = tags.exec(html));) {
+    if (m.index > cursor) yield { raw: html.slice(cursor, m.index), text: true };
+    cursor = tags.lastIndex;
+    if (!m[2]) { yield { raw: m[0], comment: m[0].startsWith('<!--') }; continue; }
+    const tag = m[2].toLowerCase();
+    const close = Boolean(m[1]);
+    const attrs = close ? undefined : attributes(m[3]);
+    if (!close && rawTags.has(tag)) {
+      const end = new RegExp('</' + tag + '\\s*>', 'gi');
+      end.lastIndex = cursor;
+      const found = end.exec(html);
+      const body = html.slice(cursor, found?.index ?? html.length);
+      cursor = tags.lastIndex = found ? end.lastIndex : html.length;
+      yield { tag, attrs, body, raw: m[0] + body + (found?.[0] ?? '') };
+    } else yield { tag, close, attrs, raw: m[0] };
+  }
+  if (cursor < html.length) yield { raw: html.slice(cursor), text: true };
+}
+
+function* without(html, drop, allowInert) {
+  const stack = [];
+  const positions = new Map();
+  let hidden = 0;
+  for (const token of tokens(String(html ?? ''))) {
+    const { tag, close, body } = token;
+    if (!tag) {
+      if (!hidden && !token.comment) yield token;
+    } else if (close) {
+      const index = positions.get(tag)?.at(-1);
+      if (index === undefined) { if (!hidden && !inert.has(tag)) yield token; continue; }
+      const emit = !hidden;
+      while (stack.length > index) {
+        const removed = stack.pop();
+        positions.get(removed.tag).pop();
+        hidden -= Number(removed.hide);
+      }
+      if (emit) yield token;
+    } else {
+      const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token));
+      if (!hidden && !hide) yield token;
+      if (body === undefined && !voidTags.has(tag)) {
+        if (!positions.has(tag)) positions.set(tag, []);
+        positions.get(tag).push(stack.length);
+        stack.push({ tag, hide });
+        hidden += Number(hide);
+      }
+    }
+  }
+}
+
+export function stripInert(html) {
+  return [...without(html, () => false)].map(token => token.raw).join('');
+}
+
+const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || Object.hasOwn(attrs, 'hidden') ||
+  attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
+const boilerplate = token => hidden(token) || ['nav', 'footer', 'aside'].includes(token.tag) ||
+  token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation');
+
+export function visibleText(html) {
+  return [...without(html, hidden)].map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
+    .join('').replace(/\s+/gu, ' ').trim();
+}
+
+export function htmlElements(html, tag, { includeInert = false } = {}) {
+  return [...without(html, () => false, includeInert ? tag : undefined)].filter(token => token.tag === tag && !token.close)
+    .map(token => token.attrs);
+}
+
+export function htmlForms(html) {
+  const forms = [];
+  let form;
+  for (const token of without(html, hidden, 'textarea')) {
+    if (token.tag === 'form') {
+      if (!token.close) { form = { attrs: token.attrs, controls: [] }; forms.push(form); }
+      else form = undefined;
+    } else if (form && !token.close && ['input', 'select', 'textarea'].includes(token.tag)) {
+      form.controls.push({ tag: token.tag, ...token.attrs });
+    }
+  }
+  return forms;
+}
+
+export function resolveLink(href, base) {
+  try { return href?.trim() ? new URL(href, base).href : null; } catch { return null; }
+}
+
+export function anchorTexts(html, base) {
+  const live = [...without(html, hidden)];
+  const declaredBase = htmlElements(html, 'base').find(attrs => attrs.href)?.href;
+  const linkBase = resolveLink(declaredBase, base) ?? base;
+  const anchors = [];
+  let anchor;
+  for (const { tag, attrs, close, raw, text } of live) {
+    if (tag === 'a') {
+      if (anchor) { anchor.text = normalize(anchor.text); anchors.push(anchor); }
+      const href = attrs?.href?.trim();
+      anchor = !close && href ? { href, url: resolveLink(href, linkBase), text: '' } : undefined;
+    } else if (anchor && text) anchor.text += decodeEntities(raw);
+    else if (anchor && blocks.has(tag)) anchor.text += ' ';
+  }
+  if (anchor) { anchor.text = normalize(anchor.text); anchors.push(anchor); }
+  return anchors;
+}
+
+export function visitAnchorLinks(html, base, visit) {
+  for (const anchor of anchorTexts(html, base)) if (anchor.url) visit(anchor.url, anchor.text, anchor.href);
+}
+
+const rel = (attrs, name) => attrs.rel?.toLowerCase().split(/\s+/).includes(name);
+export function canonicalLink(html) {
+  return htmlElements(html, 'link').find(attrs => rel(attrs, 'canonical'))?.href?.trim() ?? null;
+}
+
+export function alternateLinks(html, base) {
+  return htmlElements(html, 'link').filter(attrs => rel(attrs, 'alternate') && Object.hasOwn(attrs, 'hreflang'))
+    .map(({ hreflang, href }) => ({ hreflang: hreflang.trim(), href: href ?? '', url: resolveLink(href, base) }));
+}
+
+export function jsonLdBlocks(html) {
+  // Keep the JSON-LD script itself, but exclude scripts inside other inert containers.
+  const blocks = [];
+  let templates = 0;
+  for (const { tag, close, attrs, body } of tokens(String(html ?? ''))) {
+    if (tag === 'template') templates = Math.max(0, templates + (close ? -1 : 1));
+    if (!templates && tag === 'script' && attrs?.type?.trim().toLowerCase() === 'application/ld+json') blocks.push(body);
+  }
+  return blocks;
+}
+
+export function metaTags(html) {
+  const meta = Object.create(null);
+  for (const attrs of htmlElements(html, 'meta')) {
+    for (const name of [attrs.name, attrs.property, attrs['http-equiv']]) {
+      if (name) (meta[name.trim().toLowerCase()] ??= []).push((attrs.content ?? '').trim());
+    }
+  }
+  return meta;
+}
+
+export function titleText(html) {
+  const title = [...without(html, () => false)].find(token => token.tag === 'title');
+  return normalize(decodeEntities(title?.body));
+}
+
+export function headingOutline(html) {
+  const headings = [];
+  let heading;
+  for (const token of without(html, hidden)) {
+    if (/^h[1-6]$/.test(token.tag ?? '')) {
+      if (heading) { heading.text = normalize(heading.text); headings.push(heading); }
+      heading = token.close ? undefined : { level: Number(token.tag[1]), text: '' };
+    } else if (heading && token.text) heading.text += decodeEntities(token.raw);
+  }
+  if (heading) { heading.text = normalize(heading.text); headings.push(heading); }
+  return headings;
+}
+
+const tick = String.fromCharCode(96);
+export function extractAiMarkdown(html) {
+  const output = [];
+  const lists = [];
+  let table = [];
+  let row;
+  let cell;
+  let pre;
+  function flushCell() {
+    if (row && cell !== undefined) row.push(normalize(cell).replaceAll('|', '\\|'));
+    cell = undefined;
+  }
+  function flushTable() {
+    flushCell();
+    row = undefined;
+    if (!table.length) return;
+    const width = table.reduce((max, cells) => Math.max(max, cells.length), 0);
+    const format = cells => '| ' + Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ') + ' |';
+    const header = format(table.shift());
+    output.push('\n\n' + [header, format(Array(width).fill('---')), ...table.map(format)].join('\n') + '\n\n');
+    table = [];
+  }
+  function flushCode() {
+    let length = 3;
+    for (const match of pre.matchAll(new RegExp(tick + '+', 'g'))) length = Math.max(length, match[0].length + 1);
+    const fence = tick.repeat(length);
+    output.push('\n\n' + fence + '\n' + pre.replace(/^\n|\n$/g, '') + '\n' + fence + '\n\n');
+    pre = undefined;
+  }
+  for (const { tag, close, attrs, text, raw } of without(html, boilerplate)) {
+    if (tag === 'pre' && !close) { pre = ''; continue; }
+    if (pre !== undefined) {
+      if (tag === 'pre' && close) flushCode();
+      else if (text) pre += decodeEntities(raw);
+      else if (tag === 'br') pre += '\n';
+      continue;
+    }
+    if (tag === 'table' && close) { flushTable(); continue; }
+    if (tag === 'tr') {
+      flushCell();
+      row = close ? undefined : [];
+      if (row) table.push(row);
+      continue;
+    }
+    if (row && /^t[dh]$/.test(tag ?? '')) {
+      flushCell();
+      if (!close) cell = '';
+      continue;
+    }
+    if (cell !== undefined) { if (text) cell += decodeEntities(raw); continue; }
+    if (text) output.push(decodeEntities(raw).replace(/\s+/gu, ' '));
+    else if (/^h[1-6]$/.test(tag ?? '')) output.push(close ? '\n\n' : '\n\n' + '#'.repeat(Number(tag[1])) + ' ');
+    else if (tag === 'ol' || tag === 'ul') {
+      if (close) lists.pop();
+      else lists.push(tag === 'ul' ? null : Number.parseInt(attrs.start, 10) || 1);
+      if (!lists.length) output.push('\n\n');
+    } else if (tag === 'li' && !close) {
+      const i = lists.length - 1;
+      output.push('\n' + '  '.repeat(Math.max(0, i)) + (lists[i] == null ? '- ' : lists[i]++ + '. '));
+    } else if (tag === 'br') output.push('\n');
+    else if (blocks.has(tag) && tag !== 'li' && tag !== 'table') output.push('\n\n');
+  }
+  if (pre !== undefined) flushCode();
+  flushTable();
+  // Keep indentation and blank lines inside fenced code unchanged.
+  const fencePattern = new RegExp('^(' + tick + '{3,})\\n[\\s\\S]*?\\n\\1$', 'gm');
+  const markdown = output.join('');
+  const clean = part => part.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+\n/g, '\n\n').replace(/\n{3,}/g, '\n\n');
+  let cursor = 0;
+  const parts = [];
+  for (const match of markdown.matchAll(fencePattern)) {
+    parts.push(clean(markdown.slice(cursor, match.index)), match[0]);
+    cursor = match.index + match[0].length;
+  }
+  parts.push(clean(markdown.slice(cursor)));
+  return parts.join('').trim();
+}
+
+const truncate = (value, limit) => {
+  const chars = [...value];
+  return chars.length <= limit ? value : chars.slice(0, limit - 3).join('') + '...';
+};
+
+export function renderContentLoss(rawChars, renderedChars, renderedDomChars) {
+  if (!Number.isFinite(renderedChars)) return null;
+  if (rawChars < 200 && renderedChars >= 600) return 'csr_dependency';
+  if (Number.isFinite(renderedDomChars)) {
+    return (renderedDomChars < rawChars * 0.5 || (rawChars >= 600 && renderedChars < 200)) ?
+      'rendered_content_collapsed' : null;
+  }
+  return renderedChars < rawChars * 0.5 ? 'rendered_content_collapsed' : null;
+}
+
+export function buildPagePreviews(page, baseUrl) {
+  const { html = '' } = page;
+  const url = resolveLink(page.url ?? page.final_url ?? page.normalized_url ?? baseUrl, baseUrl) ?? '';
+  const meta = metaTags(html);
+  const title = titleText(html);
+  const description = meta.description?.[0] ?? '';
+  const ogTitle = meta['og:title']?.[0] || title;
+  const ogDescription = meta['og:description']?.[0] || description;
+  const image = resolveLink(meta['og:image']?.[0], url);
+  const markdown = [...extractAiMarkdown(html)];
+  const notes = [];
+  if (markdown.length > 4000) notes.push('[Truncated at 4000 characters]');
+  const raw = page.rawChars ?? visibleText(html).length;
+  const rendered = page.renderedChars ?? page.rendered_text?.length ?? page.render?.rendered_text?.length;
+  const renderedDom = page.rendered_dom_chars ?? page.render?.rendered_dom_chars;
+  if (renderContentLoss(raw, rendered, renderedDom)) {
+    notes.push('[Raw and rendered content differ substantially]');
+  }
+  return {
+    google_serp: { title: truncate(title, 60), display_url: url, description: truncate(description, 155) },
+    naver_serp: { title: truncate(ogTitle, 38), display_url: url, description: truncate(ogDescription, 110), og_image: image },
+    og_card: { title: truncate(ogTitle, 45), description: truncate(ogDescription, 80), image, url: resolveLink(meta['og:url']?.[0], url) ?? url },
+    ai_markdown: [markdown.slice(0, 4000).join(''), ...notes].filter(Boolean).join('\n\n'),
+  };
+}

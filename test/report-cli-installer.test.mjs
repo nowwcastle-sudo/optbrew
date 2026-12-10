@@ -331,7 +331,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     thin_pages: 0, quote_mismatch_units: 0, unjudged_units: 0,
   });
   const koMd = renderReportMarkdown(remoteBuild, { lang: 'ko' });
-  assert.match(koMd, /Google API 키 미등록/);
+  assert.match(koMd, /실사용 Core Web Vitals 데이터 없음/);
   assert.match(koMd, /클러스터 대표 페이지만 판정/);
 });
 

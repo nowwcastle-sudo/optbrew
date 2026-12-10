@@ -1,17 +1,23 @@
-# optbrew 1.1
+# optbrew 1.2
 
-[한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md)
+[한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md)
 
 optbrew audits how a site is crawled, read, and rendered for Google, Naver, and AI answer engines.
 It can map findings from a public or local preview surface back to candidate files in a local checkout.
+
+## Install as a Claude plugin
+
+```sh
+/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+```
 
 ## Run an audit
 
 Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
 ```sh
-npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.2.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation

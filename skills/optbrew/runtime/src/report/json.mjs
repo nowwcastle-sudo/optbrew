@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { CHECK_CATALOG } from '../checks/index.mjs';
+import { normalizeUrl } from '../crawl.mjs';
+import { VERSION } from '../config.mjs';
+import { buildPagePreviews } from '../html.mjs';
+import { messages as en } from '../i18n/en.mjs';
+import { messages as ko } from '../i18n/ko.mjs';
+
+import { buildVerifyCmd } from '../source-map.mjs';
+
+const verdictRank = { fail: 0, partial: 1, pass: 2 };
+
+function buildFieldTelemetry(checks = []) {
+  const plane3 = checks.filter(row => row?.plane === 'plane3');
+  if (!plane3.length) return null;
+  const cwvRow = plane3.find(row => row.check_id === 'field-cwv-vitals');
+  const cwv = cwvRow ? {
+    status: cwvRow.status, reason: cwvRow.reason ?? null,
+    source: cwvRow.evidence?.source ?? (cwvRow.status === 'unknown' ? 'crux/psi' : 'field'),
+    lcp_ms: cwvRow.evidence?.lcp_ms ?? null, inp_ms: cwvRow.evidence?.inp_ms ?? null, cls: cwvRow.evidence?.cls ?? null,
+  } : null;
+  const owner_exports = plane3.filter(row => row.check_id === 'owner-export-signal').map(row => ({
+    source: row.evidence?.source ?? 'unknown', status: row.status, reason: row.reason ?? null,
+    from: row.evidence?.from ?? null, to: row.evidence?.to ?? null,
+    clicks: row.evidence?.clicks ?? null, impressions: row.evidence?.impressions ?? null, ctr: row.evidence?.ctr ?? null,
+  }));
+  return cwv || owner_exports.length ? { cwv, owner_exports } : null;
+}
+
+function buildSemanticSummary(judgeResults = []) {
+  if (!judgeResults.length) return null;
+  const skipReasons = new Set(['skipped_by_cluster', 'thin_page', 'quote_mismatch']);
+  return {
+    judged_pages: new Set(judgeResults.filter(row => row?.status && row.status !== 'unknown').map(row => row.url)).size,
+    skipped_cluster_pages: new Set(judgeResults.filter(row => row?.reason === 'skipped_by_cluster').map(row => row.url)).size,
+    skipped_cluster_units: judgeResults.filter(row => row?.reason === 'skipped_by_cluster').length,
+    thin_pages: new Set(judgeResults.filter(row => row?.reason === 'thin_page').map(row => row.url)).size,
+    quote_mismatch_units: judgeResults.filter(row => row?.reason === 'quote_mismatch').length,
+    unjudged_units: judgeResults.filter(row => row?.status === 'unknown' && !skipReasons.has(row.reason)).length,
+  };
+}
+
+export function buildReportJson({
+  run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
+  rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
+  suggested_config = null, competitor = null, diff = null, judgeResults = [], checks = [],
+  dir, cwd, repoDir, sitebrew_handoff,
+}) {
+  const membership = new Map(pageClusters.flatMap(group =>
+    (group.pages ?? []).map(page => [typeof page === 'string' ? page : page.url ?? page.final_url ?? page.normalized_url, group.cluster_id])));
+  const renderedByUrl = new Map((rendered?.rendered ?? []).map(page => [page.url, page]));
+  const reportPages = pages.map(page => {
+    const url = page.url ?? page.final_url ?? page.normalized_url;
+    return {
+      url, status: page.status, cluster_id: membership.get(url) ?? null,
+      previews: buildPagePreviews({ ...page, render: renderedByUrl.get(url) }, target.url),
+    };
+  });
+  const reportClusters = clusters.map(({ id, check_id, cluster_id, severity, roi_score, affected_urls, fix_spec }) => {
+    const lens = CHECK_CATALOG[check_id]?.lenses[0] ?? 'ai';
+    return {
+      id, check_id, cluster_id, severity, roi_score, affected_urls,
+      summary_ko: ko.checks[check_id]?.[1] ?? check_id,
+      summary_en: en.checks[check_id]?.[1] ?? check_id,
+      fix_spec: fix_spec ?? {
+        layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
+        candidate_files: [], confidence: 'runtime_or_cms',
+        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens }),
+      },
+    };
+  });
+  const semantic_judgments = judgeResults.filter(row => row && row.status && row.status !== 'unknown')
+    .map(({ url, cluster_id, unit_id, status, quote, reason }) => ({
+      url, cluster_id: cluster_id ?? null, unit_id, status, quote: quote ?? '', reason: reason ?? null,
+    }))
+    .sort((a, b) => (verdictRank[a.status] ?? 9) - (verdictRank[b.status] ?? 9) ||
+      a.url.localeCompare(b.url) || a.unit_id.localeCompare(b.unit_id));
+  const field_telemetry = buildFieldTelemetry(checks);
+  const semantic_summary = buildSemanticSummary(judgeResults);
+  const normalizedUrls = [
+    ...reportPages.map(page => page.url), ...reportClusters.flatMap(cluster => cluster.affected_urls),
+  ];
+  return {
+    schema_version: VERSION, run_id, created_at, mode, target,
+    ...(sitebrew_handoff && { sitebrew_handoff }),
+    render: { available: rendered?.available ?? false, pages_rendered: renderedByUrl.size, lab_cwv: rendered?.lab_cwv ?? null,
+      ...(rendered?.reason ? { reason: rendered.reason } : {}) },
+    planes: scores.planes, ship_readiness: scores.ship_readiness,
+    page_clusters: pageClusters.map(({ cluster_id, pattern, exemplar_url, count }) => ({ cluster_id, pattern, exemplar_url, count })),
+    clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, semantic_summary, field_telemetry,
+    suggested_config, competitor, diff,
+    p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
+    normalized_urls: [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort(),
+  };
+}
+
+export async function writeJsonFile(file, value) {
+  await writeFile(file, JSON.stringify(value, null, 2) + '\n', 'utf8');
+  return file;
+}
+
+export async function writeReportJson(outDir, report) {
+  await mkdir(outDir, { recursive: true });
+  return writeJsonFile(join(outDir, 'report.json'), report);
+}

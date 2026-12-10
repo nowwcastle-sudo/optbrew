@@ -1,17 +1,23 @@
-# optbrew 1.1
+# optbrew 1.2
 
-[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md)
+[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](PRIVACY.md) · [이용약관](TERMS.md)
 
 optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽는 데 필요한 조건을 점검합니다.
 공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
+
+## Claude 플러그인 설치
+
+```text
+/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+```
 
 ## 시작
 
 Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
 
 ```powershell
-npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.2.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,

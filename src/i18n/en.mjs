@@ -40,7 +40,7 @@ export const messages = {
   reasons: { robots_disallowed: 'Blocked by robots.txt', scope_rejected: 'Outside the public audit scope',
     competitor_fetch_failed: 'Competitor could not be fetched', timeout: 'Request timed out',
     http_401: 'HTTP 401', http_403: 'HTTP 403', http_429: 'HTTP 429',
-    field_data_unavailable: 'No Google API key configured or insufficient CrUX field traffic (optbrew key set google)',
+    field_data_unavailable: 'Field Core Web Vitals data unavailable (optional; Lab CWV is measured locally)',
     field_offline: 'Field lookup skipped for local preview or offline run',
     skipped_by_cluster: 'Sibling page skipped in cluster mode after judging cluster exemplar',
     thin_page: 'Skipped due to thin visible body text',

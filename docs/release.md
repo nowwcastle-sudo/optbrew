@@ -1,4 +1,4 @@
-# optbrew 1.1.0 release checklist
+# optbrew 1.2.0 release checklist
 
 1. Review the intended source revision, version metadata, and changelog.
    Use Node.js 22.4+ and Python 3.11 with `requirements-dev.txt` installed.
