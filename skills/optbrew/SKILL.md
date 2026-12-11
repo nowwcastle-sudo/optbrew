@@ -67,15 +67,25 @@ Open the interactive single-file `report.html` and switch between KO and EN.
 The Live Preview Inspector provides Google SERP, Naver SERP, Open Graph card,
 and AI Markdown views.
 
-## Optional local search exports (Plane 3)
+## Optional Plane 3 metrics
 
 Plane 1 (technical checks plus local headless Chrome Lab CWV) and Plane 2 (Semantic Sieve
 and judge queue) run with zero accounts, logins, or API keys.
 
-If the site owner already has local Search Console or Naver Search Advisor export files on disk,
-pass `--gsc <zip|csv|txt>` and/or `--naver <txt|csv>` so `optbrew` parses those local UTF-8/ZIP
-files offline and folds clicks, impressions, and CTR into `plane3_field`. Never ask the user
-to sign in, and never request cookies, passwords, or API keys.
+When the user wants `plane3_field` search metrics or field CWV, present these three options:
+
+1. **Screenshot or pasted summary (no download needed):** The user shares a screenshot or
+   pastes the visible period, clicks, and impressions from their search analytics view.
+   Transcribe only clearly legible figures verbatim into local `gsc-summary.txt` or
+   `naver-summary.txt` in the audit output folder and pass `--gsc` / `--naver`.
+   Never guess obscured numbers.
+2. **Local export file:** The user provides an already-downloaded Search Console
+   (`.zip`, `.csv`, `.txt`) or Naver Search Advisor (`.txt`, `.csv`) file path and passes
+   `--gsc <path>` / `--naver <path>` for offline parsing.
+3. **Real-user field CWV (standalone CLI only, optional):** The bundled Claude plugin stays
+   strictly keyless; local headless Chrome already measures Lab LCP/CLS. Users who also want
+   real-user CrUX/PSI field CWV can configure a Google API key locally in the standalone npm
+   CLI (see the repository README). Never ask for logins, cookies, passwords, or API keys.
 
 ## Hard gates
 

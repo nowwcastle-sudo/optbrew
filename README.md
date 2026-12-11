@@ -63,3 +63,18 @@ optbrew compare --before before/report.json --after after/report.json --out comp
 A running development server works with a loopback target such as
 `optbrew preview http://127.0.0.1:3000`. See [the skill](skills/optbrew/SKILL.md)
 for the full workflow.
+
+## Optional Plane 3 metrics
+
+Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic Sieve
++ judge queue) run with no accounts or keys. To include `plane3_field`, choose any of:
+
+1. **Screenshot or pasted summary (no file download):** Share a screenshot or paste your
+   search analytics period, clicks, and impressions in chat so the skill writes local
+   `gsc-summary.txt` / `naver-summary.txt` and passes `--gsc` / `--naver`.
+2. **Local export files:** Pass downloaded Search Console (`.zip`, `.csv`, `.txt`) or
+   Naver Search Advisor (`.txt`, `.csv`) files directly via `--gsc <path>` and `--naver <path>`.
+3. **Real-user field CWV (standalone CLI only):** In the standalone npm CLI, run
+   `optbrew key set google` to store a Google API key locally in `~/.optbrew/credentials.json`
+   and query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from the zero-key
+   Claude Directory plugin).
