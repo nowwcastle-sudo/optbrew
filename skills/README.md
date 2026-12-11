@@ -2,7 +2,7 @@
 
 **optbrew** audits how a website is crawled, read, and rendered for **Google (SEO)**, **Naver (NEO)**, and **AI answer engines (AEO, GEO, LLMO)**, maps findings back to candidate local source files, and compares before/after snapshots after you approve edits.
 
-It ships as a self-contained, zero-dependency Node.js 22.4+ skill and bundled CLI runtime with zero accounts, zero API keys, and zero external package installs required.
+It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node.js 22.4+, available from [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew)) with zero accounts, zero API keys, and zero bundled scripts or executables inside the plugin.
 
 ## Install
 
@@ -21,7 +21,7 @@ It ships as a self-contained, zero-dependency Node.js 22.4+ skill and bundled CL
 
 ## What it runs, reads, writes, and sends
 
-- **Bundled runtime:** Runs only the readable, dependency-free Node.js 22.4+ scripts bundled inside `optbrew/runtime/`. The plugin defines no hooks, no MCP servers, no background tasks, no external package launchers, and no remote instruction fetching.
+- **CLI execution:** Ships only Markdown and reference files inside this plugin and directs Claude to run the user's installed `optbrew` CLI (Node.js 22.4+). The plugin defines no hooks, no MCP servers, no background tasks, no bundled scripts or executables, and no remote instruction fetching.
 - **Scoped network requests:** In `audit`, `pulse`, or `ci` mode, fetches only the public target origin (and an optional `--vs` competitor origin, kept isolated from primary scores) specified by the user. Requests are bounded by default to 50 pages and 5 MiB per response, with SSRF guards blocking private/loopback/link-local IP ranges on public targets. `preview` mode accepts only local build directories (`--dir`) or loopback (`127.0.0.1`) URLs.
 - **Optional local headless Chrome:** When Chrome or Edge is already installed on your machine, optbrew launches a temporary isolated browser profile (up to 10 representative pages, component updates and WebRTC/WebSocket/WebTransport disabled) to measure JavaScript-rendered content and Lab Core Web Vitals, then closes it on exit. Your personal browser profile is never opened. Without Chrome, audits still complete with render checks marked `unknown`.
 - **Local files read & written:** When `--repo` is specified (or in `preview` inside a checkout), reads local source files to build Advisory Source Map leads while skipping sensitive paths (`.env`, `.pem`, `.key`, `*secret*`, `*credential*`) and redacting token patterns. Reads optional `.sitebrew/project.json` handoffs and Plane 3 search metrics—either from user-supplied local `--gsc`/`--naver` export files or from summary numbers the user pastes or shares via screenshot (written locally as plain text, never uploaded). Writes audit reports (`report.html`, `report.md`, `fixes.md`, `report.json`) to `--out` (default `./optbrew-audit/`) and content-addressed cache under `.optbrew/`. Never modifies site files without your explicit approval and never deploys or submits to search portals.

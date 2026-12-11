@@ -7,10 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
-import { syncPluginRuntime } from '../scripts/sync-plugin-runtime.mjs';
 import { npmPack, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
 
-const version = '1.2.0';
+const version = '1.2.1';
 const read = file => readFile(path.join(projectRoot, file), 'utf8');
 const run = (command, args) => spawnSync(command, args, { cwd: projectRoot, encoding: 'utf8' });
 
@@ -26,11 +25,11 @@ function schemaPython() {
   assert.fail('Python with jsonschema is required (requirements-dev.txt). ' + failures.join(' | '));
 }
 
-test('1.2.0 package, plugin, marketplace and skill metadata agree', async () => {
+test('1.2.1 package, plugin, marketplace and skill metadata agree', async () => {
   assert.equal(JSON.parse(await read('package.json')).version, version);
   assert.deepEqual(await releaseMetadataErrors(projectRoot, version), []);
   const marketplace = JSON.parse(await read('.agents/plugins/marketplace.json'));
-  assert.match(marketplace.interface?.description ?? '', /1\.2\.0.*readiness/);
+  assert.match(marketplace.interface?.description ?? '', /1\.2\.1.*readiness/);
 });
 
 test('portable manifests validate against the checked-in schema', () => {
@@ -43,13 +42,13 @@ test('portable manifests validate against the checked-in schema', () => {
   }
 });
 
-test('PowerShell installer uses the 1.2.0 JSON contract and rejects Windows project scope', async () => {
+test('PowerShell installer uses the 1.2.1 JSON contract and rejects Windows project scope', async () => {
   const installer = path.join(projectRoot, 'install.ps1');
   const bytes = await readFile(installer);
   assert.ok(bytes.every(byte => byte <= 0x7f), 'installer must be ASCII');
   assert.notDeepEqual(bytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
   const script = bytes.toString('ascii');
-  for (const token of ['optbrew@1.2.0', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
+  for (const token of ['optbrew@1.2.1', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
   assert.match(script, /if \(\$Scope -eq 'project' -and .*::Win32NT\) \{\s*throw /);
   if (process.platform === 'win32') {
     const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -84,7 +83,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(first.version, version);
     assert.deepEqual(second, first);
     const archive = npmPack(projectRoot, ['--pack-destination', outputDir]);
-    assert.equal(archive.filename, 'optbrew-1.2.0.tgz');
+    assert.equal(archive.filename, 'optbrew-1.2.1.tgz');
     const result = await verifyRelease({ dist: outputDir, python });
     assert.equal(result.status, 'valid', JSON.stringify(result.errors));
     assert.equal(result.checked_files, first.file_count + archive.files.length);
@@ -105,7 +104,7 @@ async function walkFiles(dir) {
   return results;
 }
 
-test('Claude plugin directory bundle meets compliance, sync, and icon rules', async () => {
+test('Claude plugin directory bundle meets allowlist, compliance, and icon rules', async () => {
   const skillsDir = path.join(projectRoot, 'skills');
   const top = await readdir(skillsDir);
   for (const forbidden of ['bin', 'package.json', 'package-lock.json', 'hooks', '.mcp.json']) {
@@ -114,6 +113,7 @@ test('Claude plugin directory bundle meets compliance, sync, and icon rules', as
 
   const allFiles = await walkFiles(skillsDir);
   assert.ok(allFiles.length <= 512, `Expected <= 512 files in skills/, found ${allFiles.length}`);
+  const allowed = /^(?:LICENSE|.*\.(?:md|txt|json|ya?ml|png|jpe?g|gif|webp|ico))$/i;
   const globalForbidden = [
     /OPTBREW_GOOGLE_API_KEY/,
     /GOOGLE_API_KEY/,
@@ -124,16 +124,20 @@ test('Claude plugin directory bundle meets compliance, sync, and icon rules', as
     /\bnpx\b/,
     /\birm\b[\s\S]{0,120}\|\s*iex/,
   ];
+  let nonImageBytes = 0;
   for (const file of allFiles) {
     assert.doesNotMatch(file, /(?:^|[\\/])(?:\.DS_Store|Thumbs\.db|desktop\.ini|__MACOSX)(?:$|[\\/])/i, file);
-    if (/\.(png|jpe?g|gif|webp|svg|woff2?|ttf|otf)$/i.test(file)) continue;
+    assert.match(path.basename(file), allowed, `Disallowed file type in skills/: ${path.relative(projectRoot, file)}`);
+    if (/\.(png|jpe?g|gif|webp|ico)$/i.test(file)) continue;
     const info = await stat(file);
     assert.ok(info.size < 256 * 1024, `${file} exceeds 256 KiB (${info.size})`);
+    nonImageBytes += info.size;
     const text = await readFile(file, 'utf8');
     for (const pattern of globalForbidden) {
       assert.doesNotMatch(text, pattern, `${path.relative(projectRoot, file)} matched ${pattern}`);
     }
   }
+  assert.ok(nonImageBytes < 500 * 1024, `Non-image files in skills/ exceed 500 KiB (${nonImageBytes})`);
 
   const docForbidden = [
     /ego-browser/,
@@ -174,15 +178,4 @@ test('Claude plugin directory bundle meets compliance, sync, and icon rules', as
   assert.equal(width, height, 'icon must be square');
   assert.ok(width >= 512 && width <= 2048, `icon dimensions out of range: ${width}x${height}`);
   assert.ok(skillsIcon.length < 2 * 1024 * 1024, 'icon must be under 2 MB');
-
-  assert.equal((await syncPluginRuntime({ root: projectRoot, check: true })).status, 'valid');
-
-  const runtimeCli = path.join(projectRoot, 'skills/optbrew/runtime/cli.mjs');
-  const ver = run(process.execPath, [runtimeCli, '--version']);
-  assert.equal(ver.status, 0, ver.stderr);
-  assert.equal(ver.stdout.trim(), version);
-  for (const blocked of [['key', 'status', 'google'], ['install', '--agents', 'codex']]) {
-    const res = run(process.execPath, [runtimeCli, ...blocked]);
-    assert.equal(res.status, 2, `${blocked.join(' ')} should exit 2`);
-  }
 });
