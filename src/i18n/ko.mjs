@@ -40,7 +40,7 @@ export const messages = {
   reasons: { robots_disallowed: 'robots.txt에서 차단', scope_rejected: '공개 감사 범위를 벗어남',
     competitor_fetch_failed: '경쟁 사이트를 가져오지 못함', timeout: '요청 시간 초과',
     http_401: 'HTTP 401', http_403: 'HTTP 403', http_429: 'HTTP 429',
-    field_data_unavailable: 'Google API 키 미등록 또는 CrUX 실사용 트래픽 부족 (optbrew key set google)',
+    field_data_unavailable: '실사용 Core Web Vitals 데이터 없음 (선택 항목 · Lab CWV는 로컬에서 측정)',
     field_offline: '로컬 미리보기·오프라인 실행으로 실사용 지표 조회 생략',
     skipped_by_cluster: '비용 절약을 위해 클러스터 대표 페이지만 판정하고 형제 페이지 생략',
     thin_page: '본문 분량이 적어 의미 평가 생략',

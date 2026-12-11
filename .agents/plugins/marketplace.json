@@ -2,7 +2,7 @@
   "name": "optbrew",
   "interface": {
     "displayName": "optbrew",
-    "description": "optbrew 1.1.0 — Dual-plane search, Naver, and AI-answer readiness audit CLI and skill"
+    "description": "optbrew 1.2.0 — Dual-plane search, Naver, and AI-answer readiness audit CLI and skill"
   },
   "plugins": [
     {

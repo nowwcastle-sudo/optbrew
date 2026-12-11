@@ -1,17 +1,23 @@
-# optbrew 1.1
+# optbrew 1.2
 
-[한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md)
+[한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md)
 
 optbrew audits how a site is crawled, read, and rendered for Google, Naver, and AI answer engines.
 It can map findings from a public or local preview surface back to candidate files in a local checkout.
+
+## Install as a Claude plugin
+
+```sh
+/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+```
 
 ## Run an audit
 
 Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
 ```sh
-npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.2.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation
@@ -57,3 +63,18 @@ optbrew compare --before before/report.json --after after/report.json --out comp
 A running development server works with a loopback target such as
 `optbrew preview http://127.0.0.1:3000`. See [the skill](skills/optbrew/SKILL.md)
 for the full workflow.
+
+## Optional Plane 3 metrics
+
+Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic Sieve
++ judge queue) run with no accounts or keys. To include `plane3_field`, choose any of:
+
+1. **Screenshot or pasted summary (no file download):** Share a screenshot or paste your
+   search analytics period, clicks, and impressions in chat so the skill writes local
+   `gsc-summary.txt` / `naver-summary.txt` and passes `--gsc` / `--naver`.
+2. **Local export files:** Pass downloaded Search Console (`.zip`, `.csv`, `.txt`) or
+   Naver Search Advisor (`.txt`, `.csv`) files directly via `--gsc <path>` and `--naver <path>`.
+3. **Real-user field CWV (standalone CLI only):** In the standalone npm CLI, run
+   `optbrew key set google` to store a Google API key locally in `~/.optbrew/credentials.json`
+   and query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from the zero-key
+   Claude Directory plugin).

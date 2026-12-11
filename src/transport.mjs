@@ -90,7 +90,7 @@ function tunnel(proxy, url, pinned, authorization, signal) {
 export function createTransport({
   timeoutMs = DEFAULT_LIMITS.timeoutMs, maxBytes = DEFAULT_LIMITS.maxBytes,
   maxRedirects = DEFAULT_LIMITS.maxRedirects, proxyUrl, trustProxyEgress = false,
-  userAgent = USER_AGENT, sleep = delay,
+  userAgent = USER_AGENT, sleep = delay, headers: extraHeaders = {},
 } = {}) {
   if (!(Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 30000) ||
     !(Number.isInteger(maxBytes) && maxBytes > 0) || !(Number.isInteger(maxRedirects) && maxRedirects >= 0)) {
@@ -116,6 +116,7 @@ export function createTransport({
     'User-Agent': userAgent,
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Encoding': 'gzip, deflate, br',
+    ...extraHeaders,
   };
 
   async function request(url, pinned, signal = AbortSignal.timeout(timeoutMs)) {

@@ -1,0 +1,169 @@
+import { normalizeUrl } from '../crawl.mjs';
+import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
+import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
+
+export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
+export const safeUrl = (value, base) => {
+  if (!value) return null;
+  try {
+    const url = new URL(value, base);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url : null;
+  } catch { return null; }
+};
+export const isHtml = page => page.decoded_encoding !== false &&
+  (Boolean(page.html) || (typeof page.html === 'string' && /html/i.test(page.headers?.['content-type'] ?? '')));
+export const result = (check_id, page, status, reason, evidence, extra) => ({
+  check_id, ...(page ? { url: pageUrl(page), normalized_url: page.normalized_url ?? normalizeUrl(pageUrl(page)) } : {}),
+  status, ...(reason ? { reason } : {}), ...(evidence ? { evidence } : {}), ...extra,
+});
+
+export function pageIndex(pages) {
+  const index = new Map();
+  for (const page of pages) for (const value of [page.normalized_url, page.final_url, page.url]) {
+    const url = safeUrl(value);
+    if (url) index.set(normalizeUrl(url), page);
+  }
+  return index;
+}
+
+const indexingAgents = ['robots', 'googlebot', 'yeti', 'oai-searchbot', 'perplexitybot', 'claude-searchbot'];
+export function indexingDirectives(page) {
+  const meta = metaTags(page.html);
+  const header = Object.entries(page.headers ?? {}).find(([name]) => name.toLowerCase() === 'x-robots-tag')?.[1];
+  const headerDirectives = [header ?? ''].flat().flatMap(value => {
+    let active = true;
+    return String(value).split(',').flatMap(part => {
+      const prefixed = /^\s*([\w-]+)\s*:\s*(.*)$/.exec(part);
+      if (prefixed && !/^(?:max-|unavailable_after)/i.test(prefixed[1])) {
+        active = indexingAgents.includes(prefixed[1].toLowerCase());
+        return active ? [prefixed[2]] : [];
+      }
+      return active ? [part] : [];
+    });
+  }).join(' ');
+  const metaDirectives = indexingAgents.flatMap(name => meta[name] ?? []).join(' ');
+  const has = (text, directive) => new RegExp('(?:^|[\\s,;])(?:' + directive + ')(?=$|[\\s,;])', 'i').test(text);
+  return {
+    noindex: has(metaDirectives, 'noindex|none') || has(headerDirectives, 'noindex|none'),
+    header: has(headerDirectives, 'noindex|none'),
+    nosourceinfo: has(metaDirectives, 'nosourceinfo') || has(headerDirectives, 'nosourceinfo'),
+  };
+}
+
+function resources(html) {
+  // Script bodies are inert, but their src attributes are resource requests.
+  const scriptSources = htmlElements(html, 'script', { includeInert: true })
+    .filter(item => item.src).map(item => ({ url: item.src, type: 'script' }));
+  const links = htmlElements(html, 'link').filter(item => /(?:^|\s)(?:stylesheet|preload|modulepreload)(?:\s|$)/i.test(item.rel ?? ''))
+    .filter(item => item.href).map(item => ({ url: item.href, type: /\bstylesheet\b/i.test(item.rel) || item.as === 'style' ?
+      'stylesheet' : /\bmodulepreload\b/i.test(item.rel) || item.as === 'script' ? 'script' : null }));
+  return [...scriptSources, ...links];
+}
+
+const broken = page => page && (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
+const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
+
+export function crawlIndexChecks({ pages, robots, sitemaps = [], engines, startUrl, enabled }) {
+  const checks = [];
+  const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
+  const htmlPages = pages.filter(isHtml);
+  const index = pageIndex(pages);
+  const start = startUrl ?? (pages[0] && pageUrl(pages[0]));
+  const robotsOrigin = safeUrl(robots?.url)?.origin;
+  const doc = parseRobotsDoc(robots?.text ?? robots?.robotsText ?? (typeof robots === 'string' ? robots : ''));
+  const incoming = new Set();
+  const pageLinks = new Map();
+  const needLinks = enabled('internal-links-healthy');
+  if (needLinks) for (const page of htmlPages) {
+    const url = safeUrl(pageUrl(page));
+    if (!url) continue;
+    const issues = [];
+    for (const link of anchorTexts(page.html, url)) {
+      if (/^javascript:/i.test((link.url ?? link.href).replace(/[\t\r\n]/g, ''))) {
+        issues.push({ reason: 'javascript_link', href: link.href });
+        continue;
+      }
+      const target = safeUrl(link.url);
+      if (!target || target.origin !== url.origin) continue;
+      const key = normalizeUrl(target);
+      const record = index.get(key);
+      const final = record ? normalizeUrl(pageUrl(record)) : key;
+      if (final !== normalizeUrl(url)) incoming.add(final);
+      if (broken(record)) issues.push({ reason: 'broken_link', href: key, status: record.status });
+    }
+    pageLinks.set(page, issues);
+  }
+  const sitemapUrls = new Set();
+  for (const sitemap of sitemaps) for (const value of sitemap.urls ?? sitemap.links ?? []) {
+    const url = safeUrl(value, sitemap.url);
+    if (url) sitemapUrls.add(normalizeUrl(url));
+  }
+  for (const page of pages) {
+    const error = String(page.error ?? page.reason ?? '');
+    const failed = broken(page);
+    add('http-status-ok', page, failed ? 'fail' : 'pass',
+      failed ? page.status >= 400 ? 'http_error' : 'fetch_failed' : null, failed ? { status: page.status ?? null } : null);
+    const hops = page.redirect_chain ?? [];
+    const loop = /redirect limit exceeded|redirect_loop/i.test(error) ||
+      new Set(hops.map(hop => hop.from_url).concat(hops.at(-1)?.to_url)).size < hops.length + 1;
+    if (hops.length || loop) add('redirect-chain-clean', page, loop || hops.length > 1 ? 'fail' : 'pass',
+      loop ? 'redirect_loop' : hops.length > 1 ? 'multiple_redirects' : null, { hop_count: hops.length });
+    if (!isHtml(page)) continue;
+    const url = safeUrl(pageUrl(page));
+    if (!url) continue;
+    const directives = indexingDirectives(page);
+    add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
+      directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null);
+    if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,
+      { severity: 'info', applicable: false });
+
+    if (['robots-allow-google', 'robots-allow-naver', 'robots-allow-ai-search'].some(enabled)) {
+      const observed = robots && (!robotsOrigin || robotsOrigin === url.origin) && !robots.error;
+      const matrix = evaluateRobotsMatrix({ robotsText: doc, url, resourceUrls: resources(page.html), engines });
+      const robotsStatus = robots?.status;
+      for (const [id, bots] of [['robots-allow-google', ['googlebot']], ['robots-allow-naver', ['yeti']],
+        ['robots-allow-ai-search', aiAgents]]) {
+        if (!bots.some(bot => matrix[bot].applicable)) continue;
+        const serverError = observed && robotsStatus >= 500;
+        const denied = observed ? bots.filter(bot => !matrix[bot].allowed || matrix[bot].blocked_resources.length) : [];
+        const unknown = !observed || [401, 403, 429].includes(robotsStatus);
+        add(id, page, serverError || denied.length ? 'fail' : unknown ? 'unknown' : 'pass',
+          serverError ? 'robots_unreachable' : denied.length ? 'robots_disallowed' : unknown ? 'robots_unavailable' : null,
+          denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null);
+      }
+      for (const [bot, verdict] of Object.entries(matrix)) {
+        if (bot !== '*' && engines.includes('ai') && verdict.severity === 'info' && observed && !verdict.allowed) {
+          add('robots-allow-ai-search', page, 'pass', 'training_bot_disallowed', { agent: bot }, { severity: 'info', applicable: false });
+        }
+      }
+    }
+
+    const canonical = canonicalLink(page.html);
+    const target = safeUrl(canonical);
+    const canonicalPage = target && index.get(normalizeUrl(target));
+    const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
+      target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
+        canonicalPage && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
+    add('canonical-consistent', page, canonicalIssue ? 'fail' : 'pass', canonicalIssue, canonical ? { canonical } : null);
+
+    if (needLinks) {
+      const key = normalizeUrl(url);
+      const isSeed = start && [page.normalized_url, key].includes(normalizeUrl(start));
+      // Step 2-1 puts sitemap-discovered pages at depth zero.
+      const orphan = !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
+      const issues = pageLinks.get(page) ?? [];
+      if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
+      add('internal-links-healthy', page, issues.length ? 'fail' : 'pass', issues[0]?.reason,
+        issues.length ? { issues } : null);
+    }
+  }
+  if (robots?.status === 200) {
+    const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
+    const observed = sitemaps.filter(sitemap => directives.includes(safeUrl(sitemap.url)?.href));
+    const failed = !directives.length || observed.some(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
+      !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
+      { directives });
+  }
+  return checks;
+}

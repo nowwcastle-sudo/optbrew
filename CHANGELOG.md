@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- Make the Claude Directory plugin bundle (`skills/`) completely self-contained by adding `skills/optbrew/runtime/cli.mjs` and syncing the pure Node.js 22.4+ audit engine (`skills/optbrew/runtime/src/`) with `scripts/sync-plugin-runtime.mjs`.
+- Remove browser-session automation, portal login/2FA handoff, external package launchers (`npx`), and API key management instructions from `skills/optbrew/SKILL.md`, `skills/optbrew/references/owner-telemetry.md`, and `skills/README.md` so the bundled plugin runs strictly with zero accounts, zero keys, and local-only optional `--gsc`/`--naver` export files.
+- Present optional Plane 3 collection as a clear three-tier list (screenshot/pasted summary metrics, local `--gsc`/`--naver` export files, and standalone-CLI-only Google API key guidance).
+- Decouple optional Google CrUX/PSI field lookup into `src/field-google.mjs` (used only by the standalone npm CLI) and send the Google API key via the `X-Goog-Api-Key` HTTP header instead of a URL query parameter.
+- Add `PRIVACY.md`, `TERMS.md`, full directory metadata URLs (`documentationUrl`, `supportUrl`, `privacyPolicyUrl`, `termsOfServiceUrl`), and refreshed `1024x1024` icons under `.claude-plugin/icon.png` and `skills/.claude-plugin/icon.png`.
+- Expand `scripts/verify-release.mjs` and `test/packaging-release.test.mjs` with Anthropic Plugin Directory policy, runtime sync, and manifest checks.
+
 ## 1.1.0
 
 - Consume Sitebrew `v2.0.0` handoffs from `.sitebrew/project.json` automatically or via `--sitebrew <dir|file>`.

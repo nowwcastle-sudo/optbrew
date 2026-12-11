@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
+import { syncPluginRuntime } from '../scripts/sync-plugin-runtime.mjs';
 import { npmPack, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
 
-const version = '1.1.0';
+const version = '1.2.0';
 const read = file => readFile(path.join(projectRoot, file), 'utf8');
 const run = (command, args) => spawnSync(command, args, { cwd: projectRoot, encoding: 'utf8' });
 
@@ -25,11 +26,11 @@ function schemaPython() {
   assert.fail('Python with jsonschema is required (requirements-dev.txt). ' + failures.join(' | '));
 }
 
-test('1.1.0 package, plugin, marketplace and skill metadata agree', async () => {
+test('1.2.0 package, plugin, marketplace and skill metadata agree', async () => {
   assert.equal(JSON.parse(await read('package.json')).version, version);
   assert.deepEqual(await releaseMetadataErrors(projectRoot, version), []);
   const marketplace = JSON.parse(await read('.agents/plugins/marketplace.json'));
-  assert.match(marketplace.interface?.description ?? '', /1\.1\.0.*readiness/);
+  assert.match(marketplace.interface?.description ?? '', /1\.2\.0.*readiness/);
 });
 
 test('portable manifests validate against the checked-in schema', () => {
@@ -42,13 +43,13 @@ test('portable manifests validate against the checked-in schema', () => {
   }
 });
 
-test('PowerShell installer uses the 1.1.0 JSON contract and rejects Windows project scope', async () => {
+test('PowerShell installer uses the 1.2.0 JSON contract and rejects Windows project scope', async () => {
   const installer = path.join(projectRoot, 'install.ps1');
   const bytes = await readFile(installer);
   assert.ok(bytes.every(byte => byte <= 0x7f), 'installer must be ASCII');
   assert.notDeepEqual(bytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
   const script = bytes.toString('ascii');
-  for (const token of ['optbrew@1.1.0', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
+  for (const token of ['optbrew@1.2.0', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
   assert.match(script, /if \(\$Scope -eq 'project' -and .*::Win32NT\) \{\s*throw /);
   if (process.platform === 'win32') {
     const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -83,7 +84,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(first.version, version);
     assert.deepEqual(second, first);
     const archive = npmPack(projectRoot, ['--pack-destination', outputDir]);
-    assert.equal(archive.filename, 'optbrew-1.1.0.tgz');
+    assert.equal(archive.filename, 'optbrew-1.2.0.tgz');
     const result = await verifyRelease({ dist: outputDir, python });
     assert.equal(result.status, 'valid', JSON.stringify(result.errors));
     assert.equal(result.checked_files, first.file_count + archive.files.length);
@@ -91,5 +92,97 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.match(result.artifact_hashes.npm_tarball, /^[0-9a-f]{64}$/);
   } finally {
     await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+async function walkFiles(dir) {
+  const results = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...await walkFiles(full));
+    else results.push(full);
+  }
+  return results;
+}
+
+test('Claude plugin directory bundle meets compliance, sync, and icon rules', async () => {
+  const skillsDir = path.join(projectRoot, 'skills');
+  const top = await readdir(skillsDir);
+  for (const forbidden of ['bin', 'package.json', 'package-lock.json', 'hooks', '.mcp.json']) {
+    assert.ok(!top.includes(forbidden), `skills/ must not contain ${forbidden}`);
+  }
+
+  const allFiles = await walkFiles(skillsDir);
+  assert.ok(allFiles.length <= 512, `Expected <= 512 files in skills/, found ${allFiles.length}`);
+  const globalForbidden = [
+    /OPTBREW_GOOGLE_API_KEY/,
+    /GOOGLE_API_KEY/,
+    /credentials\.json/,
+    /key set google/i,
+    /chromeuxreport\.googleapis\.com/,
+    /pagespeedonline\.googleapis\.com/,
+    /\bnpx\b/,
+    /\birm\b[\s\S]{0,120}\|\s*iex/,
+  ];
+  for (const file of allFiles) {
+    assert.doesNotMatch(file, /(?:^|[\\/])(?:\.DS_Store|Thumbs\.db|desktop\.ini|__MACOSX)(?:$|[\\/])/i, file);
+    if (/\.(png|jpe?g|gif|webp|svg|woff2?|ttf|otf)$/i.test(file)) continue;
+    const info = await stat(file);
+    assert.ok(info.size < 256 * 1024, `${file} exceeds 256 KiB (${info.size})`);
+    const text = await readFile(file, 'utf8');
+    for (const pattern of globalForbidden) {
+      assert.doesNotMatch(text, pattern, `${path.relative(projectRoot, file)} matched ${pattern}`);
+    }
+  }
+
+  const docForbidden = [
+    /ego-browser/,
+    /browser-skill/,
+    /\bbsk\b/,
+    /\baside\b/,
+    /search\.google\.com\/search-console/,
+    /searchadvisor\.naver\.com/,
+  ];
+  for (const doc of ['skills/optbrew/SKILL.md', 'skills/optbrew/references/owner-telemetry.md', 'skills/README.md']) {
+    const text = await read(doc);
+    for (const pattern of docForbidden) {
+      assert.doesNotMatch(text, pattern, `${doc} matched ${pattern}`);
+    }
+  }
+
+  const skillsReadme = await read('skills/README.md');
+  const readmeWords = skillsReadme.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter(Boolean);
+  assert.ok(readmeWords.length >= 40, `skills/README.md has ${readmeWords.length} words`);
+  assert.doesNotMatch(skillsReadme, /\]\(\.\.\//, 'skills/README.md must not link outside skills/');
+  assert.ok(skillsReadme.includes('/plugin install optbrew --marketplace nowwcastle-sudo/optbrew'));
+
+  const servedManifest = JSON.parse(await read('skills/.claude-plugin/plugin.json'));
+  assert.equal(servedManifest.version, version);
+  assert.equal(servedManifest.license, 'MIT');
+  for (const key of ['description', 'author', 'homepage', 'repository', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
+    assert.ok(servedManifest[key], `skills/.claude-plugin/plugin.json missing ${key}`);
+  }
+  for (const omitted of ['icon', 'userConfig', 'hooks']) {
+    assert.ok(!(omitted in servedManifest), `skills/.claude-plugin/plugin.json must not declare ${omitted}`);
+  }
+
+  const skillsIcon = await readFile(path.join(projectRoot, 'skills/.claude-plugin/icon.png'));
+  const rootIcon = await readFile(path.join(projectRoot, '.claude-plugin/icon.png'));
+  assert.deepEqual(skillsIcon, rootIcon, 'root and skills icons must match');
+  assert.deepEqual([...skillsIcon.subarray(1, 4)], [0x50, 0x4e, 0x47], 'icon must be PNG');
+  const [width, height] = [skillsIcon.readUInt32BE(16), skillsIcon.readUInt32BE(20)];
+  assert.equal(width, height, 'icon must be square');
+  assert.ok(width >= 512 && width <= 2048, `icon dimensions out of range: ${width}x${height}`);
+  assert.ok(skillsIcon.length < 2 * 1024 * 1024, 'icon must be under 2 MB');
+
+  assert.equal((await syncPluginRuntime({ root: projectRoot, check: true })).status, 'valid');
+
+  const runtimeCli = path.join(projectRoot, 'skills/optbrew/runtime/cli.mjs');
+  const ver = run(process.execPath, [runtimeCli, '--version']);
+  assert.equal(ver.status, 0, ver.stderr);
+  assert.equal(ver.stdout.trim(), version);
+  for (const blocked of [['key', 'status', 'google'], ['install', '--agents', 'codex']]) {
+    const res = run(process.execPath, [runtimeCli, ...blocked]);
+    assert.equal(res.status, 2, `${blocked.join(' ')} should exit 2`);
   }
 });

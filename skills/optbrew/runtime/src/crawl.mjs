@@ -1,0 +1,319 @@
+import http from 'node:http';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
+import { DEFAULT_LIMITS } from './config.mjs';
+import { assertAllowedUrl, assertRedirect } from './scope.mjs';
+import { createAimdController, createTransport, fetchScoped } from './transport.mjs';
+
+export function normalizeUrl(raw, base) {
+  const url = new URL(raw, base);
+  url.hash = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  if (url.search) url.searchParams.sort();
+  return url.href;
+}
+
+const mime = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.css': 'text/css',
+  '.js': 'application/javascript', '.mjs': 'application/javascript', '.json': 'application/json',
+  '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+  '.avif': 'image/avif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon',
+  '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+
+function forbidden() {
+  return Object.assign(new Error('path outside preview root'), { statusCode: 403 });
+}
+
+export async function startPreviewServer({ dir, spaFallback = false }) {
+  const root = realpathSync(dir);
+  if (!statSync(root).isDirectory()) throw new Error('preview root must be a directory');
+
+  function contained(real) {
+    const inside = relative(root, real);
+    if (inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) throw forbidden();
+  }
+
+  function findFile(candidate) {
+    let real;
+    for (let ancestor = candidate; ; ancestor = dirname(ancestor)) {
+      try {
+        real = realpathSync(ancestor);
+        contained(real);
+        if (ancestor !== candidate) return null;
+        break;
+      } catch (error) {
+        if (ancestor === root || (error.code !== 'ENOENT' && error.code !== 'ENOTDIR')) throw error;
+      }
+    }
+    const stat = statSync(real);
+    return stat.isFile() ? { real, size: stat.size } : null;
+  }
+
+  const server = http.createServer(async (request, response) => {
+    const end = status => response.writeHead(status).end();
+    if (request.method !== 'GET' && request.method !== 'HEAD') return end(405);
+    try {
+      const pathname = decodeURIComponent(request.url.split('?')[0]);
+      if (!pathname.startsWith('/') || pathname.startsWith('//') || /[\\:\x00-\x1f]/.test(pathname) ||
+        pathname.split('/').some(segment => segment === '..' ||
+          (process.platform === 'win32' && (/[. ]$/.test(segment) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment))))) {
+        throw forbidden();
+      }
+      const base = resolvePath(root, '.' + pathname);
+      const candidates = pathname.endsWith('/') ? [resolvePath(base, 'index.html')] :
+        [base, base + '.html', resolvePath(base, 'index.html')];
+      if (spaFallback && /\btext\/html\b/i.test(request.headers.accept ?? '')) {
+        candidates.push(resolvePath(root, '200.html'), resolvePath(root, 'index.html'));
+      }
+      let file;
+      for (const candidate of candidates) {
+        file = findFile(candidate);
+        if (file) break;
+      }
+      if (!file) return end(404);
+      response.writeHead(200, {
+        'Content-Type': mime[extname(file.real).toLowerCase()] ?? 'application/octet-stream',
+        'Content-Length': file.size, 'X-Content-Type-Options': 'nosniff',
+      });
+      if (request.method === 'HEAD') response.end();
+      else await pipeline(createReadStream(file.real), response);
+    } catch (error) {
+      if (response.headersSent) response.destroy();
+      else end(error.statusCode ?? (error instanceof URIError ? 400 : 500));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  let closed;
+  return {
+    url: 'http://127.0.0.1:' + port, port,
+    close() {
+      closed ??= new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      });
+      return closed;
+    },
+  };
+}
+
+const entities = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+function decodeEntities(text) {
+  return text.replace(/&(amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, (match, name) => {
+    const lower = name.toLowerCase();
+    if (lower[0] !== '#') return entities[lower];
+    const value = lower[1] === 'x' ? parseInt(lower.slice(2), 16) : Number(lower.slice(1));
+    return value <= 0x10ffff ? String.fromCodePoint(value) : match;
+  });
+}
+
+function htmlLinks(html) {
+  const live = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  const hrefs = [];
+  let base;
+  for (const tag of live.matchAll(/<(a|base)\b(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    for (const attr of tag[2].matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      if (attr[1].toLowerCase() !== 'href') continue;
+      const href = decodeEntities(attr[2] ?? attr[3] ?? attr[4] ?? '');
+      if (tag[1].toLowerCase() === 'base') base ??= href;
+      else hrefs.push(href);
+      break;
+    }
+  }
+  return { base, hrefs };
+}
+
+export function parseRobots(text, agent) {
+  const parsed = parseRobotsDoc(text);
+  return { sitemaps: parsed.sitemaps, allows: url => evalRobots(parsed, agent, url.pathname + url.search).allowed };
+}
+
+function sitemapLinks(xml) {
+  const document = xml.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, '').trim();
+  const root = /^<(urlset|sitemapindex)\b[^>]*>[\s\S]*<\/\1\s*>$/i.exec(document)?.[1].toLowerCase();
+  if (!root) return null;
+  const links = [...document.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/loc\s*>/gi)]
+    .map(match => match[1] ?? decodeEntities(match[2]));
+  return { index: root === 'sitemapindex', links };
+}
+
+export async function crawlSite({
+  startUrl, scope, transport = createTransport(), resolve, cas, maxPages = DEFAULT_LIMITS.maxPages,
+  excludePaths = [], seedPaths = [], fresh = false, obeyRobots = false,
+  aimd = createAimdController({ initial: scope.concurrency, ceiling: scope.targetClass === 'competitor' ? 2 : 6, sleep: transport.sleep }),
+}) {
+  const start = normalizeUrl(assertAllowedUrl(startUrl, scope));
+  const mode = scope.targetClass;
+  const pageLimit = Math.min(scope.maxPages, Math.max(1, Math.trunc(maxPages) || 1));
+  const obey = obeyRobots || mode === 'competitor';
+  const pages = [];
+  const sitemaps = [];
+  const skipped = [];
+  const discovered = new Set();
+  const finals = new Set();
+  const robotOrigins = new Map();
+  const queue = [];
+
+  function inScope(raw, base) {
+    const url = new URL(raw, base);
+    // Preserve raw loopback host spelling through the initial scope check.
+    const input = /^https?:\/\//i.test(raw) ? raw : String(raw).startsWith('//') ? url.protocol + raw : url;
+    assertAllowedUrl(input, scope);
+    return normalizeUrl(url);
+  }
+
+  async function fetchRecord(url, beforeRequest) {
+    const cached = fresh ? null : await cas?.getFetch(url, mode);
+    if (cached) {
+      let current = assertAllowedUrl(url, scope);
+      await beforeRequest?.(current);
+      for (const hop of cached.redirect_chain ?? []) {
+        current = assertRedirect(current, hop.to_url, scope);
+        await beforeRequest?.(current);
+      }
+      if (cached.final_url === current.href) return { ...cached, cache_hit: true };
+    }
+    const response = await fetchScoped({ url, scope, transport, resolve, aimd, beforeRequest });
+    const record = { ...response, normalized_url: url, mode_class: mode, fetched_at: new Date().toISOString(), cache_hit: false };
+    if (cas) record.cache_key = await cas.putFetch(record);
+    return record;
+  }
+
+  function getRobots(origin) {
+    if (!robotOrigins.has(origin)) {
+      const url = new URL('/robots.txt', origin).href;
+      robotOrigins.set(origin, (async () => {
+        try {
+          const response = await fetchRecord(url);
+          const text = response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
+            response.body.toString('utf8') : '';
+          const agent = mode === 'competitor' ? '*' : (transport.userAgent ?? 'optbrew').toLowerCase().split('/')[0];
+          const parsed = parseRobots(text, agent);
+          const unavailable = response.status >= 500 || [401, 403, 429].includes(response.status) || response.decoded_encoding === false;
+          return { url, status: response.status, text, sitemaps: parsed.sitemaps,
+            allows: target => !unavailable && parsed.allows(target) };
+        } catch (error) {
+          return { url, status: null, text: '', sitemaps: [], error: error.code ?? error.message, allows: () => false };
+        }
+      })());
+    }
+    return robotOrigins.get(origin);
+  }
+
+  async function checkPath(url) {
+    if (excludePaths.some(prefix => url.pathname.startsWith(prefix))) {
+      throw Object.assign(new Error('excluded path'), { code: 'excluded_path' });
+    }
+    if (obey) {
+      const robots = await getRobots(url.origin);
+      if (!robots.allows(url) || (mode === 'competitor' && !robots.allows(new URL('/', url)))) {
+        throw Object.assign(new Error('disallowed by robots.txt'), { code: 'robots_disallowed' });
+      }
+    }
+  }
+
+  function enqueue(raw, base, depth) {
+    let url;
+    try { url = inScope(raw, base); } catch { return; }
+    if (discovered.has(url)) return;
+    discovered.add(url);
+    queue.push({ url, depth });
+  }
+
+  async function visit({ url, depth }) {
+    if (finals.has(url)) return null;
+    try {
+      const record = await fetchRecord(url, checkPath);
+      const html = record.decoded_encoding !== false &&
+        /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? record.body.toString('utf8') : '';
+      return { ...record, url: normalizeUrl(record.final_url), depth, html };
+    } catch (error) {
+      skipped.push({ url, reason: error.code ?? error.message, error: error.message });
+      return null;
+    }
+  }
+
+  function accept(page) {
+    if (!page || finals.has(page.url)) return;
+    finals.add(page.url);
+    pages.push(page);
+    discovered.add(page.url);
+  }
+
+  function follow(page) {
+    if (!page || page.depth >= 3 || page.status < 200 || page.status >= 300) return;
+    const { base, hrefs } = htmlLinks(page.html);
+    let linkBase = page.url;
+    try { if (base) linkBase = new URL(base, page.url).href; } catch {}
+    for (const href of hrefs) enqueue(href, linkBase, page.depth + 1);
+  }
+
+  if (mode === 'preview' && transport.kind === 'proxy') {
+    throw Object.assign(new Error('preview requires direct transport'), { code: 'scope_rejected' });
+  }
+  const robotsPromise = obey ? getRobots(new URL(start).origin) : null;
+  discovered.add(start);
+  const first = await visit({ url: start, depth: 0 });
+  accept(first);
+  const seedUrls = new Set();
+  const startOrigin = new URL(start).origin;
+  for (const path of seedPaths) {
+    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\\\x00-\x1f]/.test(path)) continue;
+    const url = new URL(path, start);
+    if (url.origin === startOrigin) seedUrls.add(normalizeUrl(url));
+  }
+  for (const url of seedUrls) enqueue(url, start, 0);
+  const { allows: _allows, ...robots } = await (robotsPromise ?? getRobots(new URL(start).origin));
+  if (mode === 'competitor' && (!first || first.status >= 400)) {
+    return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size };
+  }
+  const seenSitemaps = new Set();
+  let children = 0;
+
+  async function discoverSitemap(raw, base, child = false) {
+    let url;
+    try { url = inScope(raw, base); } catch { return; }
+    if (seenSitemaps.has(url) || (child && children >= 5)) return;
+    seenSitemaps.add(url);
+    if (child) children++;
+    try {
+      const record = await fetchRecord(url, checkPath);
+      const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
+      sitemaps.push({ url, status: record.status, valid: Boolean(parsed) });
+      if (!parsed) return;
+      for (const link of parsed.links) {
+        if (parsed.index) await discoverSitemap(link, record.final_url, true);
+        else enqueue(link, record.final_url, 0);
+      }
+    } catch (error) {
+      sitemaps.push({ url, status: null, valid: false, error: error.code ?? error.message });
+    }
+  }
+
+  for (const url of robots.sitemaps.slice(0, 5)) await discoverSitemap(url, robots.url);
+  await discoverSitemap('/sitemap.xml', start);
+  follow(first);
+  let cursor = 0;
+  const attemptLimit = mode === 'competitor' ? pageLimit - 1 : Infinity;
+  while (cursor < queue.length && cursor < attemptLimit && pages.length < pageLimit) {
+    const window = Math.min(mode === 'competitor' ? 2 : 6, aimd.concurrency, pageLimit - pages.length, attemptLimit - cursor);
+    const group = queue.slice(cursor, cursor + window);
+    cursor += group.length;
+    for (const page of await Promise.all(group.map(visit))) {
+      if (page && !finals.has(page.url)) {
+        accept(page);
+        follow(page);
+      }
+    }
+  }
+  return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size };
+}

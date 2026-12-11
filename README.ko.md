@@ -1,17 +1,23 @@
-# optbrew 1.1
+# optbrew 1.2
 
-[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md)
+[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](PRIVACY.md) · [이용약관](TERMS.md)
 
 optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽는 데 필요한 조건을 점검합니다.
 공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
+
+## Claude 플러그인 설치
+
+```text
+/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+```
 
 ## 시작
 
 Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
 
 ```powershell
-npx --yes --package optbrew@1.1.0 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.1.0 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.0 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.2.0 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,
@@ -54,3 +60,17 @@ optbrew compare --before before/report.json --after after/report.json --out comp
 
 개발 서버를 띄웠다면 `optbrew preview http://127.0.0.1:3000`처럼 루프백 URL을 사용합니다.
 전체 흐름은 [스킬 안내](skills/optbrew/SKILL.md)에 있습니다.
+
+## 선택 항목: Plane 3 검색 실적·실사용 지표
+
+Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Deterministic Sieve + 의미 판정)는
+계정·키 없이 실행됩니다. `plane3_field`까지 채우려면 아래 세 가지 방법 중 편한 방식을 고르세요.
+
+1. **화면 캡처 또는 숫자 복붙 (파일 다운로드 없음):** 서치 콘솔·서치어드바이저 화면을 캡처해
+   올리거나 기간·클릭수·노출수를 채팅에 붙여넣으면 로컬 요약 파일(`gsc-summary.txt`·`naver-summary.txt`)을
+   만들어 `--gsc`·`--naver`로 바로 반영합니다.
+2. **내보내기 파일 직접 지정:** 내려받은 Search Console(`.zip`·`.csv`·`.txt`) 또는 네이버
+   서치어드바이저(`.txt`·`.csv`) 파일을 `--gsc <경로>`·`--naver <경로>`로 오프라인 파싱합니다.
+3. **실사용 필드 CWV 조회 (단독 CLI 전용):** 단독 npm CLI에서는 `optbrew key set google`로
+   Google API 키를 로컬 `~/.optbrew/credentials.json`에 저장해 `X-Goog-Api-Key` 헤더로 CrUX/PSI를
+   조회할 수 있습니다 (Claude 디렉토리 플러그인은 무계정·무키 정책을 위해 제외됨).

@@ -11,6 +11,7 @@ import { evalRobots, evaluateRobotsMatrix, parseRobotsDoc } from '../src/checks/
 import { clusterPages } from '../src/cluster.mjs';
 import { runCompetitorBenchmark } from '../src/competitor.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from '../src/diff.mjs';
+import { fetchGoogleFieldData } from '../src/field-google.mjs';
 import {
   alternateLinks, anchorTexts, buildPagePreviews, canonicalLink, decodeEntities, extractAiMarkdown,
   headingOutline, jsonLdBlocks, metaTags, stripInert, visibleText, visitAnchorLinks,
@@ -400,12 +401,13 @@ test('configured field collection uses pinned public Google scopes and a PSI fal
     else process.env.OPTBREW_GOOGLE_API_KEY = previous;
   });
   const attempts = [];
-  const fieldTransport = {
+  const fieldTransport = ({ headers }) => ({
     kind: 'direct', timeoutMs: 100,
     async request(url, pinned) {
       attempts.push(url);
       assert.equal(pinned.address, '1.1.1.1');
-      assert.equal(url.searchParams.get('key'), key);
+      assert.equal(headers['X-Goog-Api-Key'], key);
+      assert.equal(url.searchParams.get('key'), null);
       if (url.hostname === 'chromeuxreport.googleapis.com') {
         return { status: 302, headers: { location: 'https://other.example/' } };
       }
@@ -416,13 +418,19 @@ test('configured field collection uses pinned public Google scopes and a PSI fal
       } }));
       return { status: 200, headers: {}, body };
     },
-  };
+  });
   const config = { url: origin, only: 'cwv', fieldTransport, fieldResolve: async () => [{ address: '1.1.1.1', family: 4 }] };
-  const signal = await runAllChecks({ config });
+  const withoutFetcher = await runAllChecks({ config });
+  assert.equal(find(withoutFetcher, 'field-cwv-vitals').reason, 'field_data_unavailable');
+  assert.equal(attempts.length, 0);
+  const signal = await runAllChecks({ config, fieldDataFetcher: fetchGoogleFieldData });
   assert.equal(find(signal, 'field-cwv-vitals').evidence.inp_ms, 501);
   assert.equal(find(signal, 'field-cwv-vitals').evidence.source, 'psi');
   assert.equal(attempts.length, 2);
-  const privateHost = await runAllChecks({ config: { ...config, fieldResolve: async () => ['192.168.0.1', '1.1.1.1'] } });
+  const privateHost = await runAllChecks({
+    config: { ...config, fieldResolve: async () => ['192.168.0.1', '1.1.1.1'] },
+    fieldDataFetcher: fetchGoogleFieldData,
+  });
   assert.equal(find(privateHost, 'field-cwv-vitals').reason, 'field_data_unavailable');
   assert.equal(attempts.length, 2);
 });

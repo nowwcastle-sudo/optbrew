@@ -1,13 +1,7 @@
-import { lookup } from 'node:dns/promises';
 import { open } from 'node:fs/promises';
-import { request } from 'node:https';
-import { isIP } from 'node:net';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { DEFAULT_LIMITS } from '../config.mjs';
 import { renderContentLoss, visibleText } from '../html.mjs';
-import { resolveGoogleKey } from '../keys.mjs';
-import { assertResolvedAddresses, createScope, unbracket } from '../scope.mjs';
-import { createTransport, fetchScoped } from '../transport.mjs';
+import { createScope } from '../scope.mjs';
 import { isHtml, pageUrl, result, safeUrl } from './crawl-index.mjs';
 
 export function renderChecks({ pages, rendered }) {
@@ -40,7 +34,7 @@ const keys = Object.keys(thresholds);
 const numeric = value => (typeof value === 'number' || typeof value === 'string' && value.trim()) &&
   Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
 
-function metricValues(value) {
+export function metricValues(value) {
   const crux = value?.record?.metrics;
   const psi = value?.originLoadingExperience?.metrics ?? value?.loadingExperience?.metrics;
   const raw = value?.metrics ?? value;
@@ -53,77 +47,15 @@ function metricValues(value) {
   }));
 }
 
-// Step 2-1's default transport is GET-only. Use its scoped, pinned request
-// contract for the one fixed Google endpoint that requires POST.
-function cruxTransport(origin, timeoutMs) {
-  const payload = JSON.stringify({ origin, metrics: cruxMetrics });
-  return {
-    kind: 'direct', timeoutMs,
-    request(url, pinned, signal) {
-      return new Promise((resolve, reject) => {
-        const req = request(url, {
-          method: 'POST', agent: false, signal, autoSelectFamily: false, rejectUnauthorized: true,
-          lookup: (_, __, done) => done(null, pinned.address, pinned.family),
-          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
-        }, async response => {
-          try {
-            const chunks = [];
-            let size = 0;
-            for await (const chunk of response) {
-              size += chunk.length;
-              if (size > DEFAULT_LIMITS.maxBytes) throw new Error('field response too large');
-              chunks.push(chunk);
-            }
-            resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) });
-          } catch (error) { reject(error); }
-        });
-        req.on('error', reject);
-        req.end(payload);
-      });
-    },
-  };
-}
-
-async function fetchFieldData(origin, { config }) {
-  const { apiKey } = await resolveGoogleKey();
-  if (!apiKey) return null;
-  const targetScope = createScope('production', { targetUrl: origin });
-  const host = unbracket(new URL(origin).hostname);
-  const timeoutMs = config.timeoutMs ?? DEFAULT_LIMITS.timeoutMs;
-  const resolve = config.fieldResolve ?? lookup;
-  let timer;
-  try {
-    const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await Promise.race([
-      resolve(host, { all: true }),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('field DNS timeout')), timeoutMs); }),
-    ]);
-    assertResolvedAddresses(origin, addresses, targetScope);
-  } finally { clearTimeout(timer); }
-  const crux = new URL('https://chromeuxreport.googleapis.com/v1/records:queryRecord');
-  const psi = new URL('https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed');
-  psi.searchParams.set('url', origin);
-  for (const [url, transport, source] of [[crux, config.fieldTransport ?? cruxTransport(origin, timeoutMs), 'crux'],
-    [psi, config.fieldTransport ?? createTransport({ timeoutMs }), 'psi']]) {
-    try {
-      url.searchParams.set('key', apiKey);
-      const scope = createScope('production', { targetUrl: url.origin });
-      const response = await fetchScoped({ url, scope, transport, resolve, followRedirects: false });
-      if (response.status !== 200) continue;
-      const metrics = metricValues(JSON.parse(response.body.toString('utf8')));
-      if (Object.keys(metrics).length) return { metrics, source };
-    } catch {}
-  }
-  return null;
-}
-
 export async function fieldCwvCheck({ page, config = {}, fieldDataFetcher }) {
   const unknown = reason => result('field-cwv-vitals', page, 'unknown', reason);
   if (config.offline || config.targetClass === 'preview' || config.targetClass === 'competitor') return unknown('field_offline');
   const target = safeUrl(config.url ?? (page && pageUrl(page)));
   if (!target) return unknown('field_origin_unavailable');
+  if (typeof fieldDataFetcher !== 'function') return unknown('field_data_unavailable');
   try {
     createScope('production', { targetUrl: target.origin });
-    const data = await (fieldDataFetcher ?? fetchFieldData)(target.origin, { config });
+    const data = await fieldDataFetcher(target.origin, { config });
     const metrics = metricValues(data);
     const entries = Object.entries(metrics);
     if (!entries.length) return unknown('field_data_unavailable');

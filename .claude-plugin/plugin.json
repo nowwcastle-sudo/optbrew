@@ -1,7 +1,21 @@
 {
   "name": "optbrew",
-  "version": "1.1.0",
+  "displayName": "optbrew",
+  "version": "1.2.0",
   "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "author": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
+  "homepage": "https://github.com/nowwcastle-sudo/optbrew",
+  "repository": "https://github.com/nowwcastle-sudo/optbrew",
+  "documentationUrl": "https://github.com/nowwcastle-sudo/optbrew#readme",
+  "supportUrl": "https://github.com/nowwcastle-sudo/optbrew/issues",
+  "privacyPolicyUrl": "https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md",
+  "termsOfServiceUrl": "https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md",
+  "license": "MIT",
+  "network": {
+    "hosts": [
+      "chromeuxreport.googleapis.com",
+      "pagespeedonline.googleapis.com"
+    ]
+  },
   "skills": ["./skills/optbrew"]
 }
