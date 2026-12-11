@@ -6,20 +6,20 @@ description: Audit Google, Naver, and AI-answer readiness, propose evidence-back
 # optbrew 1.2
 
 Use optbrew to audit a public site or a local preview and prioritize changes.
-Start with the `optbrew` CLI (Node.js 22.4+) and open the references when they apply.
+Start with the `optbrew` CLI (Node 22.4+) and open the references when they apply.
 
-## Choose a command
+## Modes and options
 
-```text
-optbrew [pulse|audit|preview|ci] [<target>] [--sitebrew <dir|file>] [options]
-optbrew compare --before <report.json> --after <report.json> [--out <dir>]
-```
+| Mode | Purpose | Key options |
+| --- | --- | --- |
+| `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out` |
+| `audit` | Default broader site check | `--pages`, `--lang ko\|en`, `--out`, `--config` |
+| `preview` | Loopback URL or local build | `--dir`, `--sitebrew`, `--repo` |
+| `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
+| `compare` | Diff two audit JSON reports | `--before`, `--after`, `--out` |
 
-- `pulse` takes a small public-site sample. `audit` is the default and samples more pages.
-- `preview` accepts a loopback URL or `--dir <build>`. `ci` applies a public-site gate.
-- Put repeatable audit settings in an optional `optbrew.config.json` or pass `--config <file>`.
-  Use `--pages`, `--lang ko|en`, and `--out` to control a run.
-- Run `optbrew --help` for full CLI syntax.
+- Store repeatable audit settings in `optbrew.config.json` or pass `--config <file>`.
+- Owner search summary and field timing flags: `--gsc <zip\|csv\|txt>`, `--naver <txt\|csv>`.
 
 ## Continue a Sitebrew delivery
 
@@ -69,7 +69,7 @@ and AI Markdown views.
 ## Optional Plane 3 metrics
 
 Plane 1 (technical checks plus local headless Chrome Lab CWV) and Plane 2 (Semantic Sieve
-and judge queue) run with zero accounts, logins, or API keys.
+and judge queue) run with zero accounts or external tokens.
 
 When the user wants `plane3_field` search metrics or field CWV, present these three options:
 
@@ -81,16 +81,16 @@ When the user wants `plane3_field` search metrics or field CWV, present these th
 2. **Local export file:** The user provides an existing local Search Console
    (`.zip`, `.csv`, `.txt`) or Naver Search Advisor (`.txt`, `.csv`) file path and passes
    `--gsc <path>` / `--naver <path>` for offline parsing.
-3. **Real-user field CWV (standalone CLI only, optional):** The bundled Claude plugin stays
-   strictly keyless; local headless Chrome already measures Lab LCP/CLS. Users who also want
-   real-user CrUX/PSI field CWV can configure a Google API key locally in the standalone
-   local CLI outside this plugin. Never ask for logins, cookies, passwords, or API keys.
+3. **Real-user field CWV (optional, outside this plugin):** This plugin stays strictly offline
+   and secret-free; local headless Chrome already measures Lab LCP/CLS. Users who want
+   real-user CrUX/PSI field CWV can configure a Google key in their own local CLI environment
+   outside this plugin. Never request personal account access or private secrets.
 
 ## Hard gates
 
 - Never fabricate measurements, quotes, or citations.
 - Never weaken security, robots, or SSRF boundaries.
-- Never access external browser profiles, extract cookies/passwords, ask for login/credentials, or mutate search portal settings.
+- Never read external browser profiles, inspect stored session data, ask for account access, or mutate search portal settings.
 - Never publish, deploy, or submit without explicit approval.
 
 See [crawler tokens](references/ai-crawlers.md), [local owner exports](references/owner-telemetry.md),

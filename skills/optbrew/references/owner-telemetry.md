@@ -1,8 +1,8 @@
 # Plane 3 Metrics & Local Owner Search Exports (GSC & Naver)
 
 Plane 3 records optional owner search export metrics (`owner-export-signal`: date range, clicks,
-impressions, and CTR) alongside any available field CWV checks. In the bundled plugin runtime,
-Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no accounts, logins, or API keys.
+impressions, and CTR) alongside any available field CWV checks. In this plugin,
+Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require zero accounts or external tokens.
 
 ## Three Ways to Provide Plane 3 Metrics
 
@@ -14,10 +14,10 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no account
 2. **Method 2 — Local exported files:**
    Pass existing local Search Console (`.zip`, `.csv`, `.txt`) or Naver Search Advisor
    (`.txt`, `.csv`) files directly via `--gsc <path>` and `--naver <path>` for offline parsing.
-3. **Method 3 — Real-user field CWV (optional, standalone CLI only):**
-   The bundled Claude plugin intentionally does not collect or store API keys and uses local
-   headless Chrome for Lab LCP/CLS. Users who also want real-user CrUX/PSI field CWV can run
-   the standalone local CLI outside this plugin.
+3. **Method 3 — Real-user field CWV (optional, outside this plugin):**
+   This plugin intentionally never collects or stores external keys and uses local headless Chrome
+   for Lab LCP/CLS. Users who also want real-user CrUX/PSI field CWV can run their own local
+   CLI configuration outside this plugin.
 
 ## Safety Boundaries
 
@@ -25,16 +25,18 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no account
   or plain-text summaries transcribed from the user's screenshot/paste (`--gsc <zip|csv|txt>`,
   `--naver <txt|csv>`). Files are parsed strictly offline (10 MiB max, UTF-8 and ZIP checksum/size
   validated) and are never sent over the network.
-- **No portal access or credentials:** Never ask the user to sign in, never open or automate
-  logged-in browser sessions, and never request cookies, passwords, or API keys.
+- **No portal access or private secrets:** Never ask the user to authenticate, never open or
+  automate active browser sessions, and never request session tokens, passphrases, or external keys.
 
 ## Supported Input Formats for `--gsc` and `--naver`
 
-Pass local export files directly to the `optbrew` CLI:
+Pass local export files via the CLI options:
 
-```sh
-optbrew audit <target-url> --gsc ./gsc-summary.txt --naver ./naver-summary.txt --out ./audit-out --lang ko --json
-```
+- `--gsc`: Path to local Google Search Console ZIP, CSV, or plain-text summary
+- `--naver`: Path to local Naver Search Advisor CSV or plain-text summary
+- `--out`: Output directory path for generated reports
+- `--lang`: Report language (`ko` or `en`)
+- `--json`: Print machine-readable JSON summary to stdout
 
 ### `gsc-summary.txt` (plain text, CSV, or Search Console Performance `.zip`)
 

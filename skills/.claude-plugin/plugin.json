@@ -1,7 +1,7 @@
 {
   "name": "optbrew",
   "displayName": "optbrew",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "author": {
     "name": "nowwcastle-sudo",
