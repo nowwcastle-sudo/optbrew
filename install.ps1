@@ -1,5 +1,5 @@
 # optbrew installer for Windows PowerShell 5.1 and PowerShell 7.
-#   irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v1.2.1/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/nowwcastle-sudo/optbrew/v1.2.2/install.ps1 | iex
 # To choose agents, download this file and run it with parameters.
 # Supported agents: codex,claude-code,antigravity,cursor,opencode,pi
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Agents codex,claude-code,cursor
@@ -10,7 +10,7 @@ param(
   [string[]]$Agents = @('codex', 'claude-code'),
   [ValidateSet('user', 'project')][string]$Scope = 'user',
   [string]$Project = '',
-  [string]$Package = 'optbrew@1.2.1',
+  [string]$Package = 'optbrew@1.2.2',
   [string]$Registry = 'https://registry.npmjs.org/'
 )
 

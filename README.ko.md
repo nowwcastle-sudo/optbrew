@@ -16,8 +16,8 @@ optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽�
 Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
 
 ```powershell
-npx --yes --package optbrew@1.2.1 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.2.1 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.2 optbrew pulse https://example.com --out audit-pulse
+npx --yes --package optbrew@1.2.2 optbrew audit https://example.com --repo . --out audit-full
 ```
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,

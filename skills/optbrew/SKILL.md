@@ -73,18 +73,18 @@ and judge queue) run with zero accounts, logins, or API keys.
 
 When the user wants `plane3_field` search metrics or field CWV, present these three options:
 
-1. **Screenshot or pasted summary (no download needed):** The user shares a screenshot or
+1. **Screenshot or pasted summary (no file export needed):** The user shares a screenshot or
    pastes the visible period, clicks, and impressions from their search analytics view.
    Transcribe only clearly legible figures verbatim into local `gsc-summary.txt` or
    `naver-summary.txt` in the audit output folder and pass `--gsc` / `--naver`.
    Never guess obscured numbers.
-2. **Local export file:** The user provides an already-downloaded Search Console
+2. **Local export file:** The user provides an existing local Search Console
    (`.zip`, `.csv`, `.txt`) or Naver Search Advisor (`.txt`, `.csv`) file path and passes
    `--gsc <path>` / `--naver <path>` for offline parsing.
 3. **Real-user field CWV (standalone CLI only, optional):** The bundled Claude plugin stays
    strictly keyless; local headless Chrome already measures Lab LCP/CLS. Users who also want
-   real-user CrUX/PSI field CWV can configure a Google API key locally in the standalone npm
-   CLI (see the repository README). Never ask for logins, cookies, passwords, or API keys.
+   real-user CrUX/PSI field CWV can configure a Google API key locally in the standalone
+   local CLI outside this plugin. Never ask for logins, cookies, passwords, or API keys.
 
 ## Hard gates
 

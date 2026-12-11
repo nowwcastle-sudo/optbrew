@@ -26,7 +26,7 @@ export async function zipSources(root) {
     listFiles(root, skillRoot, true), listFiles(root, 'lib', false), listFiles(root, 'src', true),
   ]);
   const sources = new Map(skill.map(file => ['optbrew/' + file.slice(skillRoot.length + 1), file]));
-  for (const file of ['package.json', 'bin/optbrew.mjs', ...[...lib, ...src].filter(name => name.endsWith('.mjs'))]) {
+  for (const file of ['THIRD_PARTY_NOTICES.md', 'package.json', 'bin/optbrew.mjs', ...[...lib, ...src].filter(name => name.endsWith('.mjs'))]) {
     if (sources.has('optbrew/' + file)) throw new Error('Duplicate release path: ' + file);
     sources.set('optbrew/' + file, file);
   }
