@@ -33,7 +33,7 @@ export async function readReportInput(path) {
     (report.normalized_urls === undefined || list(report.normalized_urls)) &&
     (report.cluster_urls === undefined || (report.cluster_urls &&
       Object.values(report.cluster_urls).every(list)));
-  if (![VERSION, '1.2.1', '1.2.0', '1.1.0', '1.0.0'].includes(report?.schema_version) || !(isReport || isBaseline)) {
+  if (![VERSION, '1.2.2', '1.2.1', '1.2.0', '1.1.0', '1.0.0'].includes(report?.schema_version) || !(isReport || isBaseline)) {
     throw new Error('Invalid Optbrew report or baseline');
   }
   return report;
