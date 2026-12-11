@@ -159,7 +159,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
         if (!info?.isFile()) issue(file, 'missing_required_file');
       });
     }
-    for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+    for (const file of ['LICENSE']) {
       const copy = 'skills/optbrew/' + file;
       await check(copy, async () => {
         if (!(await readFile(path.join(root, file))).equals(await readFile(path.join(root, copy)))) {

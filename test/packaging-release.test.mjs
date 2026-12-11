@@ -9,7 +9,7 @@ import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
 import { npmPack, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
 
-const version = '1.2.1';
+const version = '1.2.2';
 const read = file => readFile(path.join(projectRoot, file), 'utf8');
 const run = (command, args) => spawnSync(command, args, { cwd: projectRoot, encoding: 'utf8' });
 
@@ -25,11 +25,11 @@ function schemaPython() {
   assert.fail('Python with jsonschema is required (requirements-dev.txt). ' + failures.join(' | '));
 }
 
-test('1.2.1 package, plugin, marketplace and skill metadata agree', async () => {
+test('1.2.2 package, plugin, marketplace and skill metadata agree', async () => {
   assert.equal(JSON.parse(await read('package.json')).version, version);
   assert.deepEqual(await releaseMetadataErrors(projectRoot, version), []);
   const marketplace = JSON.parse(await read('.agents/plugins/marketplace.json'));
-  assert.match(marketplace.interface?.description ?? '', /1\.2\.1.*readiness/);
+  assert.match(marketplace.interface?.description ?? '', /1\.2\.2.*readiness/);
 });
 
 test('portable manifests validate against the checked-in schema', () => {
@@ -42,13 +42,13 @@ test('portable manifests validate against the checked-in schema', () => {
   }
 });
 
-test('PowerShell installer uses the 1.2.1 JSON contract and rejects Windows project scope', async () => {
+test('PowerShell installer uses the 1.2.2 JSON contract and rejects Windows project scope', async () => {
   const installer = path.join(projectRoot, 'install.ps1');
   const bytes = await readFile(installer);
   assert.ok(bytes.every(byte => byte <= 0x7f), 'installer must be ASCII');
   assert.notDeepEqual(bytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
   const script = bytes.toString('ascii');
-  for (const token of ['optbrew@1.2.1', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
+  for (const token of ['optbrew@1.2.2', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
   assert.match(script, /if \(\$Scope -eq 'project' -and .*::Win32NT\) \{\s*throw /);
   if (process.platform === 'win32') {
     const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -66,7 +66,7 @@ test('skill guide and notices ship without the legacy bundle', async () => {
   assert.ok((await read('skills/optbrew/SKILL.md')).trimEnd().split(/\r?\n/).length <= 120);
   const notice = await readFile(path.join(projectRoot, 'THIRD_PARTY_NOTICES.md'));
   assert.ok(!notice.includes(0x0d), 'notice must use LF');
-  assert.deepEqual(await readFile(path.join(skill, 'THIRD_PARTY_NOTICES.md')), notice);
+  assert.equal(existsSync(path.join(skill, 'THIRD_PARTY_NOTICES.md')), false);
 });
 
 test('secret scan finds no secrets in index or working tree', async () => {
@@ -83,7 +83,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(first.version, version);
     assert.deepEqual(second, first);
     const archive = npmPack(projectRoot, ['--pack-destination', outputDir]);
-    assert.equal(archive.filename, 'optbrew-1.2.1.tgz');
+    assert.equal(archive.filename, 'optbrew-1.2.2.tgz');
     const result = await verifyRelease({ dist: outputDir, python });
     assert.equal(result.status, 'valid', JSON.stringify(result.errors));
     assert.equal(result.checked_files, first.file_count + archive.files.length);
@@ -124,6 +124,13 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
     /\bnpx\b/,
     /\birm\b[\s\S]{0,120}\|\s*iex/,
   ];
+  const autoRefusedForbidden = [
+    /\binstall(?:ed|ing|er|s)?\b/i,
+    /\bdownload(?:ed|ing|s)?\b/i,
+    /\bnpm\b/i,
+    /\.env\b/i,
+    /\.mcp\.json\b/i,
+  ];
   let nonImageBytes = 0;
   for (const file of allFiles) {
     assert.doesNotMatch(file, /(?:^|[\\/])(?:\.DS_Store|Thumbs\.db|desktop\.ini|__MACOSX)(?:$|[\\/])/i, file);
@@ -133,8 +140,18 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
     assert.ok(info.size < 256 * 1024, `${file} exceeds 256 KiB (${info.size})`);
     nonImageBytes += info.size;
     const text = await readFile(file, 'utf8');
+    const rel = path.relative(projectRoot, file).replaceAll('\\', '/');
     for (const pattern of globalForbidden) {
-      assert.doesNotMatch(text, pattern, `${path.relative(projectRoot, file)} matched ${pattern}`);
+      assert.doesNotMatch(text, pattern, `${rel} matched ${pattern}`);
+    }
+    if (rel !== 'skills/optbrew/LICENSE' && rel !== 'skills/.claude-plugin/plugin.json') {
+      for (const pattern of autoRefusedForbidden) {
+        assert.doesNotMatch(text, pattern, `${rel} matched AUTO_REFUSED pattern ${pattern}`);
+      }
+    }
+    if (rel.startsWith('skills/optbrew/') && rel !== 'skills/optbrew/LICENSE') {
+      assert.doesNotMatch(text, /https?:\/\//i, `${rel} must not contain external URLs`);
+      assert.doesNotMatch(text, /\bREADME\b/i, `${rel} must not reference README`);
     }
   }
   assert.ok(nonImageBytes < 500 * 1024, `Non-image files in skills/ exceed 500 KiB (${nonImageBytes})`);
@@ -158,7 +175,6 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
   const readmeWords = skillsReadme.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter(Boolean);
   assert.ok(readmeWords.length >= 40, `skills/README.md has ${readmeWords.length} words`);
   assert.doesNotMatch(skillsReadme, /\]\(\.\.\//, 'skills/README.md must not link outside skills/');
-  assert.ok(skillsReadme.includes('/plugin install optbrew --marketplace nowwcastle-sudo/optbrew'));
 
   const servedManifest = JSON.parse(await read('skills/.claude-plugin/plugin.json'));
   assert.equal(servedManifest.version, version);

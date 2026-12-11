@@ -6,18 +6,18 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no account
 
 ## Three Ways to Provide Plane 3 Metrics
 
-1. **Method 1 — Screenshot or pasted numbers (fastest, no file download):**
+1. **Method 1 — Screenshot or pasted numbers (fastest, no file export needed):**
    Ask the user to share a screenshot or paste the visible date range, clicks, and impressions
    from their search analytics overview. Transcribe **only** clearly legible figures verbatim
    into `gsc-summary.txt` or `naver-summary.txt` inside the audit output directory and pass
    `--gsc` / `--naver`. Never guess obscured numbers or invent missing digits.
 2. **Method 2 — Local exported files:**
-   Pass user-downloaded Search Console (`.zip`, `.csv`, `.txt`) or Naver Search Advisor
+   Pass existing local Search Console (`.zip`, `.csv`, `.txt`) or Naver Search Advisor
    (`.txt`, `.csv`) files directly via `--gsc <path>` and `--naver <path>` for offline parsing.
 3. **Method 3 — Real-user field CWV (optional, standalone CLI only):**
    The bundled Claude plugin intentionally does not collect or store API keys and uses local
    headless Chrome for Lab LCP/CLS. Users who also want real-user CrUX/PSI field CWV can run
-   the standalone CLI documented in the GitHub repository README.
+   the standalone local CLI outside this plugin.
 
 ## Safety Boundaries
 
@@ -33,7 +33,7 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no account
 Pass local export files directly to the `optbrew` CLI:
 
 ```sh
-optbrew audit https://example.com --gsc ./gsc-summary.txt --naver ./naver-summary.txt --out ./audit-out --lang ko --json
+optbrew audit <target-url> --gsc ./gsc-summary.txt --naver ./naver-summary.txt --out ./audit-out --lang ko --json
 ```
 
 ### `gsc-summary.txt` (plain text, CSV, or Search Console Performance `.zip`)

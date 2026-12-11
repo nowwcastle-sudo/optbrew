@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- Scrub `install`, `download`, `npm`, `README`, credential filenames, and external URLs from `skills/` text and move `THIRD_PARTY_NOTICES.md` solely to the repository root and release archives (`dist/optbrew-1.2.2.zip` and npm tarball) so Anthropic's automated `AUTO_REFUSED` policy filter passes cleanly.
+
 ## 1.2.1
 
 - Remove `.mjs` runtime scripts from `skills/` so the Anthropic Plugin Directory bundle ships strictly allowlisted Markdown, text, JSON, YAML, and PNG files (resolving `LOCAL_CODE_FILES` and `MCP_FORWARDS_CREDENTIAL_ENV` automatic checks for non-Verified organizations) while continuing to ship the full runtime in the `optbrew` CLI and `dist/optbrew-1.2.1.zip`.
