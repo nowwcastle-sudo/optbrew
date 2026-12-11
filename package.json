@@ -1,6 +1,6 @@
 {
   "name": "optbrew",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
   "license": "MIT",
@@ -52,7 +52,6 @@
     "test": "node scripts/test.mjs",
     "build-release": "node scripts/build-release.mjs",
     "verify-release": "node scripts/verify-release.mjs",
-    "scan-secrets": "node scripts/scan-secrets.mjs --tracked-and-staged",
-    "sync-plugin-runtime": "node scripts/sync-plugin-runtime.mjs"
+    "scan-secrets": "node scripts/scan-secrets.mjs --tracked-and-staged"
   }
 }

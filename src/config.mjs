@@ -3,7 +3,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { createScope } from './scope.mjs';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 export const DEFAULT_LIMITS = Object.freeze({
   timeoutMs: 15000, maxBytes: 5 * 1024 * 1024, maxRedirects: 10,
   maxPages: 50, concurrency: 4, aimdCeiling: 6, retryAfterCapMs: 5000,

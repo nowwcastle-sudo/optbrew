@@ -6,21 +6,20 @@ description: Audit Google, Naver, and AI-answer readiness, propose evidence-back
 # optbrew 1.2
 
 Use optbrew to audit a public site or a local preview and prioritize changes.
-Run the self-contained bundled CLI in `<skill-dir>/runtime/cli.mjs` (where `<skill-dir>` is
-the folder containing this `SKILL.md`, using Node.js 22.4+), and open the references when they apply.
+Start with the `optbrew` CLI (Node.js 22.4+) and open the references when they apply.
 
 ## Choose a command
 
 ```text
-node <skill-dir>/runtime/cli.mjs [pulse|audit|preview|ci] [<target>] [--sitebrew <dir|file>] [options]
-node <skill-dir>/runtime/cli.mjs compare --before <report.json> --after <report.json> [--out <dir>]
+optbrew [pulse|audit|preview|ci] [<target>] [--sitebrew <dir|file>] [options]
+optbrew compare --before <report.json> --after <report.json> [--out <dir>]
 ```
 
 - `pulse` takes a small public-site sample. `audit` is the default and samples more pages.
 - `preview` accepts a loopback URL or `--dir <build>`. `ci` applies a public-site gate.
 - Put repeatable audit settings in an optional `optbrew.config.json` or pass `--config <file>`.
   Use `--pages`, `--lang ko|en`, and `--out` to control a run.
-- Run `node <skill-dir>/runtime/cli.mjs --help` for full CLI syntax.
+- Run `optbrew --help` for full CLI syntax.
 
 ## Continue a Sitebrew delivery
 

@@ -30,10 +30,10 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require no account
 
 ## Supported Input Formats for `--gsc` and `--naver`
 
-Pass local export files directly to the bundled `optbrew` CLI:
+Pass local export files directly to the `optbrew` CLI:
 
 ```sh
-node <skill-dir>/runtime/cli.mjs audit https://example.com --gsc ./gsc-summary.txt --naver ./naver-summary.txt --out ./audit-out --lang ko --json
+optbrew audit https://example.com --gsc ./gsc-summary.txt --naver ./naver-summary.txt --out ./audit-out --lang ko --json
 ```
 
 ### `gsc-summary.txt` (plain text, CSV, or Search Console Performance `.zip`)

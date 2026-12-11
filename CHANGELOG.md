@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Remove `.mjs` runtime scripts from `skills/` so the Anthropic Plugin Directory bundle ships strictly allowlisted Markdown, text, JSON, YAML, and PNG files (resolving `LOCAL_CODE_FILES` and `MCP_FORWARDS_CREDENTIAL_ENV` automatic checks for non-Verified organizations) while continuing to ship the full runtime in the `optbrew` CLI and `dist/optbrew-1.2.1.zip`.
+
 ## 1.2.0
 
 - Make the Claude Directory plugin bundle (`skills/`) completely self-contained by adding `skills/optbrew/runtime/cli.mjs` and syncing the pure Node.js 22.4+ audit engine (`skills/optbrew/runtime/src/`) with `scripts/sync-plugin-runtime.mjs`.
