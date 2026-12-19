@@ -5,7 +5,7 @@ const GRAINS = new Set(['day', 'window']);
 const FILTERS = new Set(['channel', 'surface', 'device', 'segment_code', 'cohort_code', 'attribution_window']);
 const IDENTITY = ['provider', 'account', 'asset', 'metric', 'definition', 'grain', 'filters', 'start', 'end',
   'timezone', 'unit', 'currency', 'attribution'];
-const FIELDS = new Set([...IDENTITY, 'source', 'collected_at', 'state', 'value']);
+const FIELDS = new Set([...IDENTITY, 'source', 'collected_at', 'state', 'value', 'coverage']);
 const metricMap = new Map([
   ['google-search-console', new Set(['search_clicks', 'search_impressions'])],
   ['naver-search-advisor', new Set(['search_clicks', 'search_impressions'])],
@@ -62,8 +62,20 @@ export function normalizeMetricRow(input) {
       (input.value != null && (!Number.isSafeInteger(input.value) || input.value < 0))) {
     throw new TypeError('Invalid aggregate state or value');
   }
+  const coverage = input.coverage;
+  const requiresCoverage = input.provider === 'google-search-console' && input.definition === 'web-property-final-days-v2';
+  if (coverage !== undefined || requiresCoverage && input.state === 'complete') {
+    const requested = (end - start) / DAY + 1;
+    if (!coverage || typeof coverage !== 'object' || Array.isArray(coverage) ||
+        Object.keys(coverage).some(key => !['observed_days', 'requested_days'].includes(key)) ||
+        !Number.isInteger(coverage.observed_days) || coverage.requested_days !== requested || requested > 93 ||
+        coverage.observed_days < 0 || coverage.observed_days > requested ||
+        (input.state === 'complete' && coverage.observed_days !== requested)) {
+      throw new TypeError('Invalid aggregate coverage');
+    }
+  }
   return {
-    ...input, timezone, currency, collected_at, value: input.value ?? null,
+    ...input, ...(coverage && { coverage: { observed_days: coverage.observed_days, requested_days: coverage.requested_days } }), timezone, currency, collected_at, value: input.value ?? null,
     filters: Object.fromEntries(Object.entries(filters).sort(([a], [b]) => a.localeCompare(b))),
   };
 }
@@ -78,7 +90,8 @@ export function buildMetricLedger(rows) {
     const row = normalizeMetricRow(raw);
     const key = identity(row, true);
     const record = records.get(key) ?? { dimensions: Object.fromEntries(IDENTITY.map(name => [name, row[name]])), proofs: new Map() };
-    const proof = { source: row.source, collected_at: row.collected_at, state: row.state, value: row.value };
+    const proof = { source: row.source, collected_at: row.collected_at, state: row.state, value: row.value,
+      ...(row.coverage && { coverage: row.coverage }) };
     record.proofs.set(JSON.stringify(proof), proof);
     records.set(key, record);
   }

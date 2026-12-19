@@ -18,7 +18,7 @@ test('GSC reads only the bound property and does not convert absent rows into ze
   assert.equal(calls.length, 1);
   assert.match(calls[0].endpoint, /^https:\/\/www\.googleapis\.com\/webmasters\/v3\/sites\/sc-domain%3Aexample.test\/searchAnalytics\/query$/);
   assert.equal(calls[0].body.dataState, 'final');
-  assert.deepEqual(calls[0].body.dimensions, []);
+  assert.deepEqual(calls[0].body.dimensions, ['date']);
   assert.equal(rows[0].state, 'unknown');
   assert.equal(rows[0].value, null);
   await assert.rejects(readGooglePerformance({ binding: { ...gsc, scope: 'write' }, ...window, collected_at: date },

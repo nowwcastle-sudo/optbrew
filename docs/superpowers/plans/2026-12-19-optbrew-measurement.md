@@ -23,3 +23,8 @@
 - Native GSC CSV/ZIP and Search Advisor exports reuse the existing bounded official-export parser. Missing or mismatched export windows are unknown. A file whose format cannot prove exhaustive collection is partial, never proof of zero.
 - The GSC/GA4 code only builds the two approved report-reading API requests under read-only scopes. Adapter tests use synthetic response fixtures, not live accounts. OAuth and real property verification remain a release gate. The approved fallback is another verified analytics integration, not file-only general release.
 - Independent sources are retained as evidence without adding their metrics together. Date windows can be compared only if keys match and the ranges are equal length and adjacent. These reports do not infer consultation or conversion from search, web or ad clicks.
+
+## Provider coverage and proof follow-up
+Search Console now requests bounded finalized daily property totals. A returned period total is not evidence that every requested day is available. An omitted, malformed or duplicated date does not establish coverage or zero. Missing recent dates are treated as delayed using Pacific calendar days; older gaps stay unverified. Proof details show observed versus requested days, source type and collection time; no raw property/account identifier is displayed.
+
+Official reference: https://developers.google.com/webmaster-tools/v1/searchanalytics/query and https://support.google.com/webmasters/answer/17010575. The four-day classification is a conservative local UI rule, not a provider SLA. Synthetic fixtures only; a live authorization check remains separate.
