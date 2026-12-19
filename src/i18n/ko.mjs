@@ -19,6 +19,7 @@ export const messages = {
   truncated: '처음 4,000자만 표시합니다.', noPages: '수집한 페이지가 없습니다.',
   google_serp: '구글 검색 결과', naver_serp: '네이버 검색 결과', og_card: '카카오 · OG 카드',
   ai_markdown: 'AI 봇 추출 마크다운', competitor: '경쟁 사이트 비교', primary: '감사 대상',
+  score_comparison: '점수 비교 조건', comparable: '비교 가능', different_scope: '검사 조건 다름', different_sample: '페이지 표본 다름', different_coverage: '측정 범위 다름', scope_unknown: '비교 범위 미확인', score_unavailable: '점수 확인 불가', escalation_count: '심각도가 높아진 문제',
   page_count: '감사 페이지 수', plane1_delta: '기술 점수 변화', competitorDelta: '경쟁 사이트 점수 − 감사 대상 점수',
   reason: '사유', common_urls: '공통 URL', resolved_clusters: '해결된 항목',
   new_clusters: '새 항목', persisting_clusters: '남은 항목',

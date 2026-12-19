@@ -23,6 +23,9 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     '- ' + m.regression + ' · ' + (comparison.regression ? m.yes : m.no),
     '- ' + m.new_p0_count + ' · ' + comparison.new_p0_count,
     '- ' + m.new_p1_count + ' · ' + comparison.new_p1_count];
+  if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
+    (m[comparison.score_comparison] ?? m.unknown));
+  if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
   for (const key of ['common_urls', 'resolved_clusters', 'new_clusters', 'persisting_clusters']) {
     const rows = comparison[key];
     lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + literal(row)));
