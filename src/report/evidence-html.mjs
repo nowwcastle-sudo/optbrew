@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { approvedVisualCrop } from './visual-crops.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
@@ -23,7 +24,7 @@ const labels = {
     observed_in_sitemap: 'Found in a checked sitemap',
     expected_url_absent_from_observed_sitemaps: 'Expected URL was not found in the fully checked sitemap set',
     engine_url_observation_unavailable: 'No independent per-URL engine observation',
-    noChecks: 'There are no observations for this check.',
+    noChecks: 'There are no observations for this check.', beforeCrop: 'Before', afterCrop: 'After',
   },
   ko: {
     title: '홈페이지 감사 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
@@ -44,7 +45,7 @@ const labels = {
     observed_in_sitemap: '확인한 사이트맵에 포함',
     expected_url_absent_from_observed_sitemaps: '읽은 전체 사이트맵에서 포함 대상 URL이 빠짐',
     engine_url_observation_unavailable: '검색엔진의 URL별 직접 확인 자료 없음',
-    noChecks: '이 항목의 측정 자료는 없습니다.',
+    noChecks: '이 항목의 측정 자료는 없습니다.', beforeCrop: '수정 전', afterCrop: '수정 후',
   },
 };
 
@@ -65,13 +66,16 @@ const guides = {
 };
 const esc = raw => String(raw ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function renderEvidenceHtml({ diagnostic_evidence = {} }, { lang = 'en' } = {}) {
+export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target }, { lang = 'en', visuals = [] } = {}) {
   lang = lang === 'ko' ? 'ko' : 'en';
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
   const pair = lang === 'ko' ? 2 : 0;
   const catalog = diagnostic_evidence.catalog ?? [];
   const observations = diagnostic_evidence.observations ?? [];
+  const crops = Array.isArray(visuals) ? visuals.slice(0, 4).map(item => approvedVisualCrop(item, {
+    run_id, environment: target?.class, observations,
+  })).filter(Boolean) : [];
   const code = value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value) ? value : '';
   const title = id => m[code(id)] ?? original.checks[code(id)]?.[0] ?? code(id);
   const labelsFor = value => m[code(value)] ?? original.reasons[code(value)] ?? '';
@@ -100,8 +104,14 @@ export function renderEvidenceHtml({ diagnostic_evidence = {} }, { lang = 'en' }
       const engine = row.engine === 'naver' ? 'Naver' : row.engine === 'google' ? 'Google' : null;
       const stamp = row.observed_at ?? row.collected_at;
       const collected = typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(stamp) ? stamp : null;
+      const figures = crops.filter(crop => crop.check_id === id && crop.page_index === row.page_index &&
+        (crop.phase === 'before' ? row.status === 'confirmed_issue' : row.status === 'pass')).map(crop => {
+        const label = crop.phase === 'before' ? m.beforeCrop : m.afterCrop;
+        return '<figure><img alt="' + esc(label + ' · ' + at) + '" width="' + crop.width + '" height="' +
+          crop.height + '" src="data:image/png;base64,' + crop.png + '"><figcaption>' + esc(label) + '</figcaption></figure>';
+      }).join('');
       return '<li><strong>' + esc(at + (engine ? ' · ' + engine : '') + ' · ' + (labelsFor(row.status) || m.unknown)) +
-        '</strong><dl>' + text('why', reason) + text('measurement', measured) + text('collected', collected) + '</dl></li>';
+        '</strong><dl>' + text('why', reason) + text('measurement', measured) + text('collected', collected) + '</dl>' + figures + '</li>';
     }).join('');
     return '<details' + (urgent ? ' open' : '') + '><summary>' + esc(title(id)) + ' <span>' +
       esc(rows.length ? rows.length : labelsFor(catalogStatus) || m.not_run) + '</span></summary>' +
@@ -109,12 +119,12 @@ export function renderEvidenceHtml({ diagnostic_evidence = {} }, { lang = 'en' }
       (list ? '<ol>' + list + '</ol>' : '<p>' + esc(m.noChecks) + '</p>') + '</details>';
   }).join('');
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
     '<title>' + esc(m.title) + '</title><style>' +
     'body{margin:0;background:#f5f3eb;color:#152b28;font:1rem/1.6 system-ui,sans-serif}main,header{max-inline-size:55rem;margin:auto;padding:1rem;box-sizing:border-box}' +
     'header{padding-block-start:2rem}h1,h2{line-height:1.25}a{color:#164846}a:focus-visible,summary:focus-visible{outline:3px solid #af4025;outline-offset:4px}' +
     'ol{padding-inline-start:1.5rem}dl{margin:.6rem 0}dd{margin:0 0 .35rem}dt{font-weight:700}details{border:1px solid #9ba8a2;background:#fcfaf5;padding:.7rem;margin-block:.7rem;border-radius:.5rem;overflow-wrap:anywhere}' +
-    'summary{cursor:pointer;font-weight:750}summary span{font-weight:450;margin-inline-start:.4rem}ul{padding-inline-start:1.4rem}.metrics{display:flex;gap:.5rem 1.5rem;flex-wrap:wrap}' +
+    'figure{margin:.5rem 0}img{max-inline-size:100%;height:auto}summary{cursor:pointer;font-weight:750}summary span{font-weight:450;margin-inline-start:.4rem}ul{padding-inline-start:1.4rem}.metrics{display:flex;gap:.5rem 1.5rem;flex-wrap:wrap}' +
     '@media print{body,details{background:white;color:black}header,main{max-inline-size:none;padding:.3rem}summary{break-after:avoid}li{break-inside:avoid}}' +
     '</style></head><body><header><a href="#evidence">' + esc(m.jump) + '</a><h1>' + esc(m.title) + '</h1><p>' +
     esc(m.intro) + '</p><p>' + esc(m.privacy) + '</p><ul class="metrics">' +
