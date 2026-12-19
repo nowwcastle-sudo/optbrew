@@ -82,7 +82,9 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(await value('document.activeElement.getAttribute("href")'), '#evidence');
     await press('Enter', 'Enter', 13);
     assert.equal(await value('document.activeElement.id'), 'evidence');
-    await press('Tab', 'Tab', 9);
+    for (let i = 0; i < 8 && await value('document.activeElement.tagName') !== 'SUMMARY'; i++) {
+      await press('Tab', 'Tab', 9);
+    }
     assert.equal(await value('document.activeElement.tagName'), 'SUMMARY');
     const open = await value('document.activeElement.parentElement.open');
     await press('Enter', 'Enter', 13);

@@ -424,6 +424,40 @@ function viewer() {
     }
     const overview = el('div', null, 'verdict-ledger');
     refs.verdict = overview;
+    if (report.diagnostic_evidence?.version === 1) {
+      const ko = lang === 'ko';
+      const section = el('section', null, 'action-brief');
+      const findings = report.diagnostic_evidence.observations ?? [];
+      const blocked = new Set(findings.filter(row => row.status === 'unknown' || row.status === 'partial')
+        .map(row => row.check_id)).size;
+      const priority = { P0: 0, P1: 1, P2: 2, info: 3 };
+      const known = [...(report.clusters ?? [])].sort((a,b) =>
+        (priority[a.severity] ?? 3) - (priority[b.severity] ?? 3) ||
+        (b.affected_urls?.length ?? 0) - (a.affected_urls?.length ?? 0) ||
+        String(a.check_id).localeCompare(String(b.check_id)));
+      const highest = known[0];
+      section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
+        el('h2', highest ? (ko ? '먼저 고칠 문제' : 'What to fix first') :
+          (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
+      if (highest) {
+        const action = button(m.checks[highest.check_id]?.[0] ?? highest.check_id, () => {
+          query = highest.id;
+          severity = '';
+          if (tab === 'clusters') showPanel();
+          else jumpToTab('clusters');
+          refs.firstFixRow?.setAttribute('tabindex', '-1');
+          refs.firstFixRow?.focus();
+        });
+        action.className = 'action-brief-link';
+        section.append(action);
+      }
+      section.append(el('p', ko ? '판정 보류 유형 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
+        blocked + ' unverified check types · Unknown is not a pass.'));
+      const evidence = el('a', ko ? '공유용 감사 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
+      evidence.href = './evidence.html';
+      section.append(evidence);
+      intro.append(section);
+    }
     const readiness = report.ship_readiness;
     const readyBar = el('p', null, 'readiness ' + readiness);
     readyBar.append(el('span', m.readiness + ' · ' + (m[readiness] ?? m.unknown)));
@@ -599,8 +633,8 @@ function viewer() {
     const row = el('article', null, 'fix-row sev-' + fix.severity);
     const rail = el('div', null, 'fix-rail');
     const roiLine = el('span', null, 'roi');
-    roiLine.append(el('span', 'ROI ' + fix.roi_score));
-    const roiDot = helpDot('roi', 'ROI');
+    roiLine.append(el('span', m.roi + ' ' + fix.roi_score));
+    const roiDot = helpDot('roi', m.roi);
     if (roiDot) roiLine.append(roiDot);
     rail.append(el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
       el('code', fix.id), el('code', fix.check_id), roiLine);
@@ -672,8 +706,9 @@ function viewer() {
     function filter() {
       const needle = query.trim().toLowerCase();
       const matching = fixes.filter(fix => (!severity || fix.severity === severity) &&
-        [fix.id, fix.check_id, m.checks[fix.check_id]?.[0], fix['summary_' + lang],
-          ...fix.fix_spec.candidate_files.map(file => file.path)].join(' ').toLowerCase().includes(needle));
+        (/^fix-\d+$/.test(needle) ? fix.id === needle :
+          [fix.id, fix.check_id, m.checks[fix.check_id]?.[0], fix['summary_' + lang],
+            ...fix.fix_spec.candidate_files.map(file => file.path)].join(' ').toLowerCase().includes(needle)));
       count.textContent = matching.length + ' / ' + fixes.length;
       count.setAttribute('aria-label', ui.showing + ' ' + count.textContent);
       const nodes = matching.map(fixRow);
@@ -1050,7 +1085,7 @@ function fallback(report, m, lang) {
   const clusters = [...report.clusters].sort((a, b) => b.roi_score - a.roi_score).map(fix =>
     '<article class="fix-row sev-' + esc(fix.severity) + '"><div class="fix-rail"><strong class="severity">' +
     esc(m.severities[fix.severity] ?? fix.severity) + '</strong><code>' + esc(fix.id) + '</code><code>' + esc(fix.check_id) +
-    '</code><span class="roi">ROI ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
+    '</code><span class="roi">' + esc(m.roi) + ' ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
     esc(m.checks[fix.check_id]?.[0] ?? fix.check_id) + '</h3><p class="fix-summary">' + esc(fix['summary_' + lang]) +
     '</p><p class="fix-meta">' + esc(m.affected) + ' · ' + fix.affected_urls.length +
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
@@ -1226,6 +1261,12 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
   gap: clamp(2rem, 5vw, 4rem);
   padding-block: clamp(2.25rem, 4.5vw, 3.75rem) clamp(1.75rem, 3.5vw, 2.75rem);
 }
+.action-brief { border-left: .22rem solid var(--field-1); border-radius: .35rem; margin-top: 1rem; padding: .8rem .95rem; background: var(--surface); max-width: 36rem; }
+.action-brief h2 { margin: .12rem 0 .28rem; font-size: 1.24rem; }
+.action-brief p { margin: .32rem 0; }
+.action-brief-kicker { font-size: .77rem; font-weight: 830; letter-spacing: .07em; }
+.action-brief-link, .action-brief-report { color: inherit; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .25em; font-weight: 750; display: inline-flex; align-items: center; }
+.action-brief-link { background: transparent; border: 0; text-align: left; padding: .1rem 0; }
 .hero-intro::before { content: ''; display: block; width: 48px; height: 3px; margin-bottom: .9rem; background: var(--field-1); }
 .eyebrow { margin-bottom: .75rem; color: var(--muted); font: .72rem/1.5 var(--font-mono); letter-spacing: .065em; text-transform: uppercase; }
 .eyebrow time { display: inline-block; }
