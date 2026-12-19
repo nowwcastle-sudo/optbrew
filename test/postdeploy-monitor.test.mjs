@@ -93,3 +93,64 @@ test('runner commits state and its one authorized event together, without sendin
   });
   assert.deepEqual(conflict, { state: 'write_conflict' });
 });
+
+test('scope change and pause preserve reported incidents until comparable recovery', () => {
+  let state = null;
+  const events = [];
+  const observe = (sample, options) => {
+    const result = check(state, sample, options);
+    state = result.state;
+    events.push(result.notification?.type ?? null);
+  };
+  observe(run(1));
+  observe(run(2));
+  observe(run(3, 'healthy', { scope: 'scope2', measurement: 'different_scope' }));
+  observe(run(4));
+  observe(run(5));
+  observe(undefined, { ...settings, paused: true });
+  observe(run(6));
+  observe(run(7));
+  observe(run(8, 'healthy', { scope: 'scope2' }));
+  observe(run(9, 'healthy'));
+  observe(run(10));
+  observe(run(11));
+  assert.deepEqual(events, [null, 'regression', null, null, null, null, null, null, null, 'recovery', null, 'regression']);
+});
+
+test('pause breaks an unreported streak but preserves restart watermarks', () => {
+  const a = check(null, run(2));
+  const paused = check(a.state, undefined, { ...settings, paused: true });
+  const restored = JSON.parse(JSON.stringify(paused.state));
+  assert.equal(check(restored, run(2)).health, 'duplicate');
+  assert.equal(check(restored, run(1)).health, 'duplicate');
+  const b = check(restored, run(3));
+  assert.equal(b.notification, null);
+  assert.equal(check(b.state, run(4)).notification.type, 'regression');
+});
+
+test('a committed alert cannot be re-queued after a storage round trip, scope change, or pause', async () => {
+  const { persistMonitorTransition } = await import('../src/verification/postdeploy.mjs');
+  let row = { version: null, state: null };
+  let version = 0;
+  const outbox = [];
+  const storage = {
+    read: async () => JSON.parse(JSON.stringify(row)),
+    compareAndSwap: async update => {
+      if (update.expected_version !== row.version) return false;
+      row = { version: 'v' + ++version, state: update.state };
+      if (update.event) outbox.push(update.event);
+      return true;
+    },
+  };
+  const handle = (sample, options = settings) => persistMonitorTransition({ settings: options, sample }, storage);
+  await handle(run(1));
+  await handle(run(2));
+  assert.equal((await handle(run(2))).health, 'duplicate');
+  await handle(run(3, 'regression', { scope: 'scope2', measurement: 'incomplete' }));
+  await handle(undefined, { ...settings, paused: true });
+  assert.equal((await handle(run(1))).health, 'duplicate');
+  await handle(run(4));
+  await handle(run(5));
+  await handle(run(6, 'healthy'));
+  assert.deepEqual(outbox.map(event => event.type), ['regression', 'recovery']);
+});
