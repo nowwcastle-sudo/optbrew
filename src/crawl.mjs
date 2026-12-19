@@ -143,7 +143,40 @@ function sitemapLinks(xml) {
   if (!root) return null;
   const links = [...document.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/loc\s*>/gi)]
     .map(match => match[1] ?? decodeEntities(match[2]));
-  return { index: root === 'sitemapindex', links };
+  // The legacy collector still discovers links using its permissive parser.
+  // An absence verdict additionally requires a fully understood core XML document.
+  const index = root === 'sitemapindex';
+  const body = document.slice(document.indexOf('>') + 1, document.lastIndexOf('</'));
+  const entry = index ? 'sitemap' : 'url';
+  const loc = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/loc>/iy;
+  const field = index ? /<(lastmod)>[^<]*<\/\1>/iy : /<(lastmod|changefreq|priority)>[^<]*<\/\1>/iy;
+  const opening = new RegExp('<' + entry + '>', 'iy');
+  const closing = new RegExp('</' + entry + '\\s*>', 'iy');
+  const spacing = /\s*/y;
+  const exact = [];
+  let cursor = 0;
+  function read(expression) {
+    spacing.lastIndex = cursor;
+    spacing.exec(body);
+    expression.lastIndex = spacing.lastIndex;
+    const match = expression.exec(body);
+    if (match) cursor = expression.lastIndex;
+    return match;
+  }
+  let verifiedStructure = true;
+  while (body.slice(cursor).trim()) {
+    if (!read(opening)) { verifiedStructure = false; break; }
+    const match = read(loc);
+    if (!match || (!match[1] && /&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[0-9a-f]+;)/i.test(match[2] ?? ''))) {
+      verifiedStructure = false;
+      break;
+    }
+    const location = (match[1] ?? decodeEntities(match[2])).trim();
+    while (read(field)) { /* core optional metadata does not affect membership */ }
+    if (!location || !read(closing)) { verifiedStructure = false; break; }
+    exact.push(location);
+  }
+  return { index, links, verifiedStructure, verifiedLinks: verifiedStructure ? exact : [] };
 }
 
 export async function crawlSite({
@@ -277,30 +310,68 @@ export async function crawlSite({
     return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size };
   }
   const seenSitemaps = new Set();
+  const observedSitemaps = new Set();
+  const listedUrls = new Set();
+  const sitemapGaps = new Set();
+  let oldestObservation = null;
   let children = 0;
+  if (robots.status !== 200 && robots.status !== 404) sitemapGaps.add('robots_unavailable');
+  if (robots.sitemaps.length > 5) sitemapGaps.add('root_limit');
 
-  async function discoverSitemap(raw, base, child = false) {
+  async function discoverSitemap(raw, base, kind = 'declared') {
     let url;
-    try { url = inScope(raw, base); } catch { return; }
-    if (seenSitemaps.has(url) || (child && children >= 5)) return;
+    try { url = inScope(raw, base); }
+    catch { sitemapGaps.add('sitemap_out_of_scope'); return; }
+    if (seenSitemaps.has(url)) return;
+    const child = kind === 'child';
+    if (child && children >= 5) {
+      sitemapGaps.add('child_limit');
+      return;
+    }
     seenSitemaps.add(url);
     if (child) children++;
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
       sitemaps.push({ url, status: record.status, valid: Boolean(parsed) });
-      if (!parsed) return;
+      if (!parsed) {
+        if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');
+        return;
+      }
+      if (!parsed.verifiedStructure) sitemapGaps.add('unverified_xml_structure');
+      else observedSitemaps.add(url);
+      const verifiedLinks = new Set(parsed.verifiedLinks);
+      if (!Number.isFinite(Date.parse(record.fetched_at))) sitemapGaps.add('observation_time_unavailable');
+      else if (!oldestObservation || Date.parse(record.fetched_at) < Date.parse(oldestObservation)) {
+        oldestObservation = record.fetched_at;
+      }
       for (const link of parsed.links) {
-        if (parsed.index) await discoverSitemap(link, record.final_url, true);
-        else enqueue(link, record.final_url, 0);
+        if (parsed.index) await discoverSitemap(link, record.final_url, 'child');
+        else {
+          try {
+            if (!verifiedLinks.has(link.trim())) { enqueue(link, record.final_url, 0); continue; }
+            const absolute = new URL(link, record.final_url);
+            // Keep exact listed identity, rather than the crawler's deduplicated query order and tracking policy.
+            assertAllowedUrl(absolute, scope);
+            absolute.hash = '';
+            listedUrls.add(absolute.href);
+          } catch { sitemapGaps.add('url_out_of_scope'); }
+          enqueue(link, record.final_url, 0);
+        }
       }
     } catch (error) {
+      sitemapGaps.add('invalid_or_unavailable');
       sitemaps.push({ url, status: null, valid: false, error: error.code ?? error.message });
     }
   }
 
   for (const url of robots.sitemaps.slice(0, 5)) await discoverSitemap(url, robots.url);
-  await discoverSitemap('/sitemap.xml', start);
+  await discoverSitemap('/sitemap.xml', start, 'fallback');
+  // Internal evidence only; reports consume allowed verdict fields, not these URL lists.
+  const sitemapCoverage = {
+    sources: [...observedSitemaps], urls: [...listedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
+    gaps: [...sitemapGaps], observed_at: oldestObservation,
+  };
   follow(first);
   let cursor = 0;
   const attemptLimit = mode === 'competitor' ? pageLimit - 1 : Infinity;
@@ -315,5 +386,5 @@ export async function crawlSite({
       }
     }
   }
-  return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size };
+  return { pages, robots, sitemaps, sitemapCoverage, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size };
 }

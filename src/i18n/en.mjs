@@ -25,6 +25,7 @@ export const messages = {
   new_clusters: 'New clusters', persisting_clusters: 'Persisting clusters',
   new_p0_count: 'New P0 findings', new_p1_count: 'New P1 findings', regression: 'Regression',
   yes: 'Yes', no: 'No', sieve: 'Deterministic Sieve anomalies',
+  portableEvidence: 'Open the shareable evidence report',
   evidence: 'Evidence', semanticJudgments: 'Plane 2 · Semantic judgments',
   fieldTelemetry: 'Plane 3 · Field & search telemetry', suggestedConfig: 'Suggested optbrew.config.json',
   quote: 'Quote', unit: 'Unit', verdict: 'Verdict', source: 'Source',

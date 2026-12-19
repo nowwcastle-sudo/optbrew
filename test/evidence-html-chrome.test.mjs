@@ -1,0 +1,104 @@
+// @optbrew-chrome
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+import { findChromePath } from '../src/render.mjs';
+import { renderEvidenceHtml } from '../src/report/evidence-html.mjs';
+
+test('shareable evidence works offline at narrow widths, by keyboard and in print', { timeout: 40_000 }, async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'optbrew-offline-evidence-'));
+  const executable = findChromePath();
+  assert.ok(executable);
+  const child = spawn(executable, ['--headless=new', '--disable-background-networking', '--disable-component-update',
+    '--disable-extensions', '--disable-sync', '--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+  const exited = once(child, 'close');
+  let ws;
+  let send;
+  try {
+    let port;
+    for (let n = 0; n < 100 && !port; n++) {
+      const marker = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      port = marker.split(/\r?\n/)[0];
+      if (!port) await delay(50);
+    }
+    assert.match(port, /^\d+$/);
+    const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+    ws = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
+    await once(ws, 'open');
+    let current = 0;
+    const pending = new Map();
+    const requests = [];
+    ws.addEventListener('message', ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.id && pending.has(event.id)) {
+        const [resolve, reject] = pending.get(event.id);
+        pending.delete(event.id);
+        if (event.error) reject(new Error(event.error.message));
+        else resolve(event.result);
+      }
+      if (event.method === 'Network.requestWillBeSent') requests.push(event.params.request.url);
+    });
+    send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++current;
+      pending.set(id, [resolve, reject]);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    const value = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    await send('Page.enable');
+    await send('Network.enable');
+    await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
+    const file = join(profile, 'evidence.html');
+    await writeFile(file, renderEvidenceHtml({ diagnostic_evidence: {
+      catalog: [{ check_id: 'title-present-unique', coverage: 'observed', source: 'page_markup' }],
+      observations: [
+        { check_id: 'title-present-unique', status: 'confirmed_issue', page_index: 0 },
+        { check_id: 'sitemap-url-coverage', status: 'unknown', page_index: 0, gaps: ['child_limit'] },
+      ],
+    } }, { lang: 'ko' }));
+    await send('Page.navigate', { url: pathToFileURL(file).href });
+    for (let n = 0; n < 100 && await value('!document.querySelector("main#evidence")'); n++) await delay(40);
+    assert.equal(await value('document.documentElement.lang'), 'ko');
+    // 320 CSS pixels also covers the content width of a 640px viewport at 200% browser zoom.
+    for (const width of [320, 390, 1280]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
+      assert.equal(await value('document.documentElement.scrollWidth <= innerWidth'), true, 'width ' + width);
+    }
+    const press = async (key, code, windowsVirtualKeyCode) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode,
+        ...(key === 'Enter' && { text: '\r', unmodifiedText: '\r' }) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+    };
+    await press('Tab', 'Tab', 9);
+    assert.equal(await value('document.activeElement.getAttribute("href")'), '#evidence');
+    await press('Enter', 'Enter', 13);
+    assert.equal(await value('document.activeElement.id'), 'evidence');
+    await press('Tab', 'Tab', 9);
+    assert.equal(await value('document.activeElement.tagName'), 'SUMMARY');
+    const open = await value('document.activeElement.parentElement.open');
+    await press('Enter', 'Enter', 13);
+    for (let n = 0; n < 20 && await value('document.activeElement.parentElement.open') === open; n++) await delay(30);
+    assert.equal(await value('document.activeElement.parentElement.open'), !open);
+    const printed = await send('Page.printToPDF', { printBackground: true });
+    assert.equal(Buffer.from(printed.data, 'base64').subarray(0, 5).toString(), '%PDF-');
+    assert.deepEqual(requests.filter(url => /^https?:/i.test(url)), []);
+  } finally {
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ id: 9999, method: 'Browser.close' }));
+      ws.close();
+    } else child.kill();
+    await Promise.race([exited.catch(() => {}), delay(1500)]);
+    if (child.exitCode === null) child.kill();
+    await exited.catch(() => {});
+    await rm(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+  }
+});
