@@ -14,9 +14,9 @@ const proposal = {
 const phrase = () => 'DRAFT ' + draftProposalSeal(proposal).slice(0,12).toUpperCase();
 
 function fixture({ mutateBefore = false, mutateAfter = false, wrongCheck = false, successTwice = false,
-  path = 'src/page.mjs', unverifiedLookup = false, dropResponse = false, wrongRepo = false, mismatchedReceipt = false } = {}) {
+  path = 'src/page.mjs', unverifiedLookup = false, dropResponse = false, wrongRepo = false, mismatchedReceipt = false, visibilityDrift = false } = {}) {
   const calls = [], writes = [], output = [];
-  let pull, refs = 0, lastHead = head;
+  let pull, refs = 0, lastHead = head, repoReads = 0;
   async function transport(request) {
     const url = request.endpoint.replace(/^repos\/synthetic\/site/,'');
     assert.notEqual(request.endpoint, url, 'adapter must use selected repository');
@@ -36,7 +36,8 @@ function fixture({ mutateBefore = false, mutateAfter = false, wrongCheck = false
       return mismatchedReceipt ? {...pull, head:{...pull.head,sha:'e'.repeat(40)}} : pull;
     }
     assert.equal(request.method,'GET');
-    if (!url) return { id: wrongRepo ? 43 : 42, full_name: proposal.repository, archived: false, disabled: false, permissions: { push: true } };
+    if (!url) return { id: wrongRepo ? 43 : 42, full_name: proposal.repository, archived: false, disabled: false, permissions: { push: true },
+      visibility: visibilityDrift && ++repoReads > 1 ? 'public' : 'private' };
     if (url === '/git/ref/heads/main') return { object: { sha: base } };
     if (url === '/git/ref/heads/' + proposal.work_ref) return { object: { sha: mutateBefore && ++refs >= 5 ? '9'.repeat(40) : lastHead } };
     if (url.startsWith('/compare/')) return { status:'ahead', base_commit:{sha:base}, merge_base_commit:{sha:base},
@@ -62,6 +63,7 @@ test('review mode gives exact evidence and cannot post; a non-terminal refuses b
   assert.equal((await f.invoke([],false)).state,'ready_for_draft');
   assert.match(f.output.join(''), /synthetic\/site/);
   assert.match(f.output.join(''), /src\/page\.mjs/);
+  assert.match(f.output.join(''), /비공개/);
   assert.equal(f.writes.length,0);
   const before = f.calls.length;
   assert.equal((await f.invoke([],true,false)).state,'terminal_required');
@@ -84,7 +86,7 @@ test('exact operator approval requests only one draft and then reuses matching P
 });
 
 test('wrong repository, path, CI app, duplicate check or unverified lookup never posts',async()=>{
-  for (const option of [{wrongRepo:true},{path:'src/extra.mjs'},{wrongCheck:true},{successTwice:true},{unverifiedLookup:true},{mutateBefore:true}]) {
+  for (const option of [{wrongRepo:true},{path:'src/extra.mjs'},{wrongCheck:true},{successTwice:true},{unverifiedLookup:true},{mutateBefore:true},{visibilityDrift:true}]) {
     const f = fixture(option);
     assert.notEqual((await f.invoke(['1',phrase()])).state,'draft_exists');
     assert.equal(f.writes.length,0,JSON.stringify(option));

@@ -11,6 +11,7 @@ const list = (value, predicate) => Array.isArray(value) && value.length > 0 && v
   value.every(predicate) && new Set(value).size === value.length;
 const ref = value => typeof value === 'string' && value.length <= 80 && value.split('/').every(code);
 const repoSlug = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(value);
+const knownVisibility = value => ['public', 'private', 'internal'].includes(value);
 const repoId = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
 const pathName = value => typeof value === 'string' && value.length <= 240 && value.split('/').every(segment =>
   /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(segment) &&
@@ -91,11 +92,15 @@ export function createGitHubDraftAdapter(input, { transport = github } = {}) {
       work_ref: p.work_ref, head_sha: p.head_sha };
   }
 
-  async function inspect(approval) {
+  async function inspect(approval, expectedVisibility) {
     const meta = await call('GET','');
     const repository = { id: String(meta?.id), connected: meta?.full_name?.toLowerCase() === p.repository,
-      can_write_draft: meta?.permissions?.push === true && meta.archived === false && meta.disabled === false, base_ref: p.base_ref };
+      can_write_draft: meta?.permissions?.push === true && meta.archived === false && meta.disabled === false,
+      base_ref: p.base_ref, visibility: knownVisibility(meta?.visibility) ? meta.visibility : null };
     if (!repository.connected || !repository.can_write_draft || repository.id !== p.repository_id) return { repository, approval };
+    if (!repository.visibility || (expectedVisibility && repository.visibility !== expectedVisibility)) {
+      return { repository, approval, work: { ref: null } };
+    }
     const [base, head] = await Promise.all([refSha(p.base_ref), refSha(p.work_ref)]);
     repository.base_sha = base;
     // Ref moves are determinate scope changes, not missing approvals.
@@ -128,18 +133,18 @@ export function createGitHubDraftAdapter(input, { transport = github } = {}) {
 
   const equalPaths = (a,b) => Array.isArray(a) && Array.isArray(b) && JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   // This exact plan must have been selected in the interactive operator flow; no persisted receipt is loaded.
-  function bind(operatorSeal) {
-    if (operatorSeal !== draftProposalSeal(p)) throw new Error('Operator approval no longer matches the proposed scope');
+  function bind(operatorSeal, expectedVisibility) {
+    if (operatorSeal !== draftProposalSeal(p) || !knownVisibility(expectedVisibility)) throw new Error('Operator approval no longer matches the proposed scope');
     let mismatchedWriteReceipt = false;
     return {
-      readTrustedSnapshot: planId => planId === p.plan_id && !mismatchedWriteReceipt ? inspect(approved) : null,
+      readTrustedSnapshot: planId => planId === p.plan_id && !mismatchedWriteReceipt ? inspect(approved, expectedVisibility) : null,
       async createDraftAtExpectedHead(request) {
         if (request?.draft !== true || request.plan_id !== p.plan_id || request.repository_id !== p.repository_id ||
             request.base_ref !== p.base_ref || request.base_sha !== p.base_sha ||
             request.work_ref !== p.work_ref || request.head_sha !== p.head_sha || !equalPaths(request.approved_paths, p.paths)) {
           throw new Error('Draft write refused: scope mismatch');
         }
-        const last = await inspect(approved);
+        const last = await inspect(approved, expectedVisibility);
         if (last.lookup_verified !== true || assessDraftReadiness(last).state !== 'ready_for_draft' ||
             !equalPaths(last.work.changed_paths, request.changed_paths)) throw new Error('Draft write refused: scope or state changed');
         // GitHub POST accepts ref names, not an If-Match commit precondition. Never call merge or cleanup.

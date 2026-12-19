@@ -32,6 +32,10 @@ export function draftReviewText(p, snapshot, state, lang) {
   return [
     t('Optbrew | 수정안 검토','Optbrew | Change review'), '',
     t('대상 저장소','Repository') + ': ' + p.repository + ' (#' + p.repository_id + ')',
+    t('공개 범위','Visibility') + ': ' + ((lang === 'ko' ?
+      {public:'공개',private:'비공개',internal:'조직 내부'}[snapshot?.repository?.visibility] :
+      snapshot?.repository?.visibility) ?? t('미확인','Unverified')),
+    t('초안 제목','Draft title') + ': Optbrew review draft: ' + p.plan_id,
     t('기준 브랜치·커밋','Base branch / commit') + ': ' + p.base_ref + ' / ' + p.base_sha,
     t('변경 브랜치·커밋','Change branch / commit') + ': ' + p.work_ref + ' / ' + p.head_sha,
     t('관련 검사','Findings') + ': ' + p.finding_ids.join(', '), '', t('허용 파일','Allowed files') + ':',
@@ -78,7 +82,7 @@ export async function runOperatorDraft({
     const seal = draftProposalSeal(p);
     const phrase = 'DRAFT ' + seal.slice(0,12).toUpperCase();
     if ((await terminal.question(t('다음 문구를 그대로 입력하세요: ','Type this exact phrase: ') + phrase + '\n> ')).trim() !== phrase) return { state: 'operator_cancelled' };
-    const result = await publishVerifiedDraft(p.plan_id, adapter.bind(seal));
+    const result = await publishVerifiedDraft(p.plan_id, adapter.bind(seal,snapshot.repository.visibility));
     stderr.write(t('진행 상태','Status') + ': ' + (t(koStates[result.state],null) ?? result.state) + '\n');
     return result.state === 'draft_exists'
       ? { ...result, url: 'https://github.com/' + p.repository + '/pull/' + result.number }
