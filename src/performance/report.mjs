@@ -1,9 +1,10 @@
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { importAggregateMetrics } from './google-readonly.mjs';
-import { buildMetricLedger } from './ledger.mjs';
+import { buildMetricLedger, metricIsReferenceOnly } from './ledger.mjs';
 
 const ko = {
+  keyEventsContext: '참고용 합계입니다. 주요 이벤트의 지정이나 집계 방식이 바뀔 수 있습니다. 실제 문의·방문·주문 건수가 아닙니다.',
   title: '홈페이지·홍보 성과', note: '클릭, 홈페이지 방문, 상담, 첫 방문, 주문은 서로 다른 지표입니다. 조건이 다른 수치를 합산하지 않습니다.',
   source: '데이터 묶음', period: '측정 기간', proofs: '근거',
   api: 'API 조회', official_file: '공식 내보내기', collected: '수집 시각', coverage: '확정 일별 자료',
@@ -12,6 +13,7 @@ const ko = {
   suppressed: '비공개 또는 제한', estimated: '추정', no_data: '가져온 집계 자료가 없습니다.',
 };
 const en = {
+  keyEventsContext: 'Reference total only. Key-event settings can change. This is not a count of confirmed inquiries, visits or orders.',
   title: 'Website and channel performance',
   note: 'Clicks, site sessions, inquiries, first visits and orders are different metrics. Unmatched cohorts are not combined.',
   source: 'Data set', period: 'Reporting window', proofs: 'Sources',
@@ -67,8 +69,9 @@ export function renderPerformanceHtml(rows, lang = 'en') {
         owner_confirmed:'운영자가 확인한 결과',none:'별도 귀속 없음'}[d.attribution] ?? d.attribution : d.attribution;
       const cohort = [attribution, (lang === 'ko' ? '집계 조건 ' : 'Cohort ') + cohortIds.get(cohortKey)].join(' · ');
       const timezone = lang === 'ko' && d.timezone === 'America/Los_Angeles' ? '미국 태평양 시간 (America/Los_Angeles)' : d.timezone;
+      const referenceOnly = metricIsReferenceOnly(d.metric);
       const provisional = !['complete', 'confirmed_zero'].includes(row.state);
-      const status = [labels[row.state] ?? labels.unknown, provisional ? labels.skipCompare : null].filter(Boolean).join(' · ');
+      const status = [labels[row.state] ?? labels.unknown, (provisional || referenceOnly) ? labels.skipCompare : null].filter(Boolean).join(' · ');
       const method = d.provider === 'google-search-console' ? labels.propertyTotal + ' · ' + cohort : cohort;
       const proofRows = row.proofs.map(proof => {
         const stamp = typeof proof.collected_at === 'string' &&
@@ -84,8 +87,9 @@ export function renderPerformanceHtml(rows, lang = 'en') {
       }).join('');
       const types = [...new Set(row.proofs.map(proof => labels[proof.source] ?? labels.unknown))];
       return '<li class="record"><strong>' + esc(metric) + '</strong><span class="value">' + esc(value) +
-        '</span><span class="' + (provisional ? 'provisional' : 'confirmed') + '">' + esc(status) +
-        '</span><span>' + esc(labels.period) + ': ' + esc(d.start) + ' ~ ' + esc(d.end) + ' · ' + esc(timezone) +
+        '</span><span class="' + ((provisional || referenceOnly) ? 'provisional' : 'confirmed') + '">' + esc(status) +
+        '</span>' + (referenceOnly ? '<span>' + esc(labels.keyEventsContext) + '</span>' : '') +
+        '<span>' + esc(labels.period) + ': ' + esc(d.start) + ' ~ ' + esc(d.end) + ' · ' + esc(timezone) +
         '</span><span>' + esc(labels.binding + ': ' + method) + '</span><details><summary>' +
         esc(labels.proofs + ' ' + row.proofs.length + ' · ' + types.join(' / ')) +
         '</summary><ol class="proof-list">' + proofRows + '</ol></details></li>';

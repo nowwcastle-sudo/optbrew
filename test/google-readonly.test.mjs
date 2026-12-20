@@ -63,3 +63,26 @@ test('native Search Console export imports only aggregate metrics and rejects a 
   assert.equal(mismatch[0].state, 'unknown');
   assert.equal(mismatch[0].value, null);
 });
+
+test('GA4 key-event composition changes cannot appear as comparable conversion gains', async () => {
+  const { buildMetricLedger, comparableMetricWindows } = await import('../src/performance/ledger.mjs');
+  const { renderPerformanceHtml } = await import('../src/performance/report.mjs');
+  const read = (start, end, events) => readGooglePerformance({ binding: ga, start, end, collected_at: date }, async () => ({
+    metricHeaders: [{ name: 'sessions' }, { name: 'keyEvents' }], rowCount: 1,
+    metadata: { timeZone: 'Asia/Seoul' }, rows: [{ metricValues: [{ value: '100' }, { value: events }] }],
+  }));
+  const [sessionsA, eventsA] = await read('2026-11-01', '2026-11-07', '2');
+  const [sessionsB, eventsB] = await read('2026-11-08', '2026-11-14', '12');
+  assert.deepEqual([eventsA.value, eventsB.value], [2, 12]);
+  assert.equal(comparableMetricWindows(sessionsA, sessionsB), true);
+  assert.equal(comparableMetricWindows(eventsA, eventsB), false);
+  // An official export still does not prove a historically unchanged event definition.
+  assert.equal(comparableMetricWindows({ ...eventsA, source: 'official_file' },
+    { ...eventsB, source: 'official_file' }), false);
+  const rows = buildMetricLedger([sessionsA, sessionsB, eventsA, eventsB]);
+  const en = renderPerformanceHtml(rows);
+  assert.match(en, /Key-event settings can change/);
+  assert.equal(en.match(/Excluded from period comparison/g)?.length, 2);
+  assert.match(en, /class="value">12</);
+  assert.match(renderPerformanceHtml(rows, 'ko'), /주요 이벤트의 지정이나 집계 방식이 바뀔 수 있습니다/);
+});

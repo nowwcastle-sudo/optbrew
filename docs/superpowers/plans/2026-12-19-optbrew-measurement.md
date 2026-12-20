@@ -28,3 +28,9 @@
 Search Console now requests bounded finalized daily property totals. A returned period total is not evidence that every requested day is available. An omitted, malformed or duplicated date does not establish coverage or zero. Missing recent dates are treated as delayed using Pacific calendar days; older gaps stay unverified. Proof details show observed versus requested days, source type and collection time; no raw property/account identifier is displayed.
 
 Official reference: https://developers.google.com/webmaster-tools/v1/searchanalytics/query and https://support.google.com/webmasters/answer/17010575. The four-day classification is a conservative local UI rule, not a provider SLA. Synthetic fixtures only; a live authorization check remains separate.
+
+## GA4 key-event totals are reference-only
+
+- A complete aggregate may be displayed, but never compared as a trend or described as calls, inquiries, first visits or confirmed orders. Session comparisons retain their own coverage and cohort criteria.
+- Google documents that configuring key events and changing their counting method do not recalculate past data: https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema and https://support.google.com/analytics/answer/13366706. A current setting cannot prove how earlier windows were counted.
+- Before any future named-action comparison, require independently verified historical definition, counting method and effective dates spanning both windows. Otherwise omit the comparison. This draft does not expand OAuth scopes, add event-level collection or verify a live property.
