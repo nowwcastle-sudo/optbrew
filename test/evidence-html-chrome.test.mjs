@@ -96,13 +96,14 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(Buffer.from(printed.data, 'base64').subarray(0, 5).toString(), '%PDF-');
     const row = {provider:'google-search-console',account:'test',asset:'test',metric:'search_clicks',definition:'v1',grain:'window',filters:{surface:'web',cohort_code:'test'},start:'2026-12-01',end:'2026-12-07',timezone:'America/Los_Angeles',unit:'count',currency:null,attribution:'platform',collected_at:'2026-12-19T06:00:00Z',state:'complete',value:42,source:'official_file'};
     const performanceFile = join(profile, 'performance.html');
-    await writeFile(performanceFile, renderPerformanceHtml(buildMetricLedger([row]), 'ko'));
+    await writeFile(performanceFile, renderPerformanceHtml(buildMetricLedger([row,{...row,metric:'search_impressions',value:120}]), 'ko'));
     await send('Page.navigate', {url:pathToFileURL(performanceFile).href});
     for (let n=0;n<100 && await value('!document.querySelector(".record")');n++) await delay(40);
     assert.equal(await value('!!document.querySelector(".record")'),true);
     for (const width of [320,390,1280]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});
       assert.ok(await value(`document.documentElement.scrollWidth <= ${width}`),'performance width '+width);
+      assert.equal(await value('Math.abs(document.querySelectorAll(".record")[0].getBoundingClientRect().top - document.querySelectorAll(".record")[1].getBoundingClientRect().top) < 2'),width>=1280);
     }
     await press('Tab','Tab',9);
     assert.equal(await value('document.activeElement.tagName'),'SUMMARY');
