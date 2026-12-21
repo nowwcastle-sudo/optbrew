@@ -12,7 +12,12 @@ const rows = {
   direct_providers: ['live_readonly', { search_console_verified: true, analytics: 'ga4', analytics_verified: true, read_only: true }],
   index_evidence: ['automated', { sitemap_index_conflations: 0, missing_proofs: 0 }],
   interface: ['independent_review', { narrow: true, keyboard: true, zoom: true, print: true, approved_visual_crops: true, external_requests: 0 }],
-  deployment_and_watch: ['automated', { duplicate_alerts: 0, false_alerts: 0, pending_not_complete: true, pause_verified: true }],
+  monitor_transition_checks: ['automated', { duplicate_alerts: 0, false_alerts: 0, pending_not_complete: true, pause_verified: true }],
+  deployment_and_watch: ['operational_runner', {
+    runner_config_sha256: '3'.repeat(64), invocation_ref: 'test-run', delivery_ref: 'test-delivery',
+    deliveries_received: 1, duplicates_after_restart: 0, sandbox_delivery: true,
+    restart_observed: true, pause_observed: true, runner_stopped: true,
+  }],
   beginner_comprehension: ['human_consent', { service: 3, shop: 3, critical_misunderstandings: 0, consented: true }],
   package_privacy: ['independent_review', { secrets: 0, privacy_issues: 0, distributables_verified: true }],
 };
@@ -42,4 +47,24 @@ test('user-critical confusion and a contradictory duplicate block publication', 
     { ...row, facts: { ...row.facts, critical_misunderstandings: 1 } } : row);
   assert.equal(check(confusion).ready, false);
   assert.equal(check([...receipts, { ...receipts[0], outcome: 'failed' }]).ready, false);
+});
+
+test('automated monitor checks cannot substitute for the real runner or its delivery receipt', () => {
+  const actual = check(receipts.filter(row => row.gate !== 'deployment_and_watch'));
+  assert.equal(actual.ready, false);
+  assert.equal(actual.gates.find(row => row.gate === 'monitor_transition_checks').status, 'verified');
+  assert.equal(actual.gates.find(row => row.gate === 'deployment_and_watch').status, 'pending');
+  const legacy = { ...receipts.find(row => row.gate === 'monitor_transition_checks'), gate: 'deployment_and_watch' };
+  assert.equal(check([legacy]).gates.find(row => row.gate === 'deployment_and_watch').reason, 'wrong_evidence_kind');
+});
+
+test('operational monitor evidence is specific to the candidate, delivery and observed restart', () => {
+  const watch = receipts.find(row => row.gate === 'deployment_and_watch');
+  const gate = row => check([row]).gates.find(item => item.gate === 'deployment_and_watch');
+  assert.equal(gate({ ...watch, artifact_sha256: 'f'.repeat(64) }).reason, 'candidate_mismatch');
+  for (const facts of [{ delivery_ref: null }, { runner_config_sha256: 'missing' },
+    { deliveries_received: 0 }, { duplicates_after_restart: 1 }, { restart_observed: false },
+    { pause_observed: false }, { runner_stopped: false }, { sandbox_delivery: false }]) {
+    assert.equal(gate({ ...watch, facts: { ...watch.facts, ...facts } }).status, 'blocked');
+  }
 });

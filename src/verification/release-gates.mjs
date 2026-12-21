@@ -15,7 +15,13 @@ const rules = new Map([
     (f?.analytics === 'ga4' || (safeRef(f?.analytics) && boolean(f, 'approved_alternative')))]],
   ['index_evidence', ['automated', f => zero(f, 'sitemap_index_conflations', 'missing_proofs')]],
   ['interface', ['independent_review', f => boolean(f, 'narrow', 'keyboard', 'zoom', 'print', 'approved_visual_crops') && zero(f, 'external_requests')]],
-  ['deployment_and_watch', ['automated', f => zero(f, 'duplicate_alerts', 'false_alerts') && boolean(f, 'pending_not_complete', 'pause_verified')]],
+  ['monitor_transition_checks', ['automated', f => zero(f, 'duplicate_alerts', 'false_alerts') && boolean(f, 'pending_not_complete', 'pause_verified')]],
+  // Required on top of the automated checks. These are attestations from a trusted verifier,
+  // not claims scraped from an audit report or proof that this function exercised the runner.
+  ['deployment_and_watch', ['operational_runner', f => digest(f?.runner_config_sha256) &&
+    safeRef(f?.invocation_ref) && safeRef(f?.delivery_ref) && f.invocation_ref !== f.delivery_ref &&
+    f.deliveries_received === 1 && zero(f, 'duplicates_after_restart') &&
+    boolean(f, 'sandbox_delivery', 'restart_observed', 'pause_observed', 'runner_stopped')]],
   ['beginner_comprehension', ['human_consent', f => atLeast(f, 'service', 3) && atLeast(f, 'shop', 3) &&
     zero(f, 'critical_misunderstandings') && boolean(f, 'consented')]],
   ['package_privacy', ['independent_review', f => zero(f, 'secrets', 'privacy_issues') && boolean(f, 'distributables_verified')]],
