@@ -25,6 +25,7 @@ export const messages = {
   new_clusters: '새 항목', persisting_clusters: '남은 항목',
   new_p0_count: '새 P0 항목', new_p1_count: '새 P1 항목', regression: '품질 저하',
   yes: '있음', no: '없음', sieve: '규칙 기반 검출 이상',
+  portableEvidence: '공유용 검사 근거 보고서 열기',
   evidence: '판정 근거', semanticJudgments: 'Plane 2 · 의미·AI 답변 판정 근거',
   fieldTelemetry: 'Plane 3 · 실제 사용자·검색 지표', suggestedConfig: '추천 optbrew.config.json',
   quote: '원문 인용', unit: '평가 항목', verdict: '판정', source: '출처',

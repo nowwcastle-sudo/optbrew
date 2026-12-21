@@ -814,6 +814,11 @@ function viewer() {
   }
   function evidencePanel(panel) {
     const stack = el('div', null, 'evidence-stack');
+    if (report.diagnostic_evidence?.version === 1) {
+      const portable = el('a', m.portableEvidence, 'inline-link');
+      portable.href = './evidence.html';
+      stack.append(portable);
+    }
     const field = report.field_telemetry;
     if (field) {
       const section = el('section');

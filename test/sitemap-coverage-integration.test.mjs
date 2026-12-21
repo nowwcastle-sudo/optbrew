@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { runAuditPipeline } from '../src/pipeline.mjs';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crawlSite } from '../src/crawl.mjs';
+import { createScope } from '../src/scope.mjs';
+import { assessSitemapMembership } from '../src/checks/discovery-observations.mjs';
+
+async function fixture(t, { childCount, failingChild = -1, malformedChild = -1 }) {
+  const requests = [];
+  const http = createServer((req, res) => {
+    const path = req.url;
+    requests.push(path);
+    if (path === '/robots.txt') return res.end('User-agent: *\nSitemap: /sitemap.xml');
+    if (path === '/sitemap.xml') return res.end('<sitemapindex>' +
+      Array.from({ length: childCount }, (_, i) => '<sitemap><loc>/child' + i + '.xml</loc></sitemap>').join('') +
+      '</sitemapindex>');
+    const match = /^\/child(\d+)\.xml$/.exec(path);
+    if (match) {
+      if (+match[1] === failingChild) return res.writeHead(503).end('Temporarily unavailable');
+      if (+match[1] === malformedChild) return res.end('<urlset><url><loc>/notice</loc></urlset>');
+      const listed = +match[1] === 0 ? '/present' : '/other';
+      const later = +match[1] === 5 ? '<url><loc>/notice</loc></url>' : '';
+      return res.end('<urlset><url><loc>' + listed + '</loc></url>' + later + '</urlset>');
+    }
+    res.setHeader('content-type', 'text/html');
+    return res.end('<a href="/notice">Notice</a><a href="/present">Present</a>');
+  });
+  http.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  await once(http, 'listening');
+  const startUrl = 'http://127.0.0.1:' + http.address().port + '/';
+  const scope = createScope('preview', { startUrl });
+  const result = await crawlSite({ startUrl, scope });
+  const membership = path => assessSitemapMembership({ url: new URL(path, startUrl).href, expected: true,
+    collection: result.sitemapCoverage });
+  return { result, requests, membership, startUrl };
+}
+
+test('child budget preserves an unknown verdict rather than claiming an omission', async t => {
+  const { result, requests, membership } = await fixture(t, { childCount: 6 });
+  assert.equal(requests.filter(path => path.startsWith('/child')).length, 5);
+  assert.ok(result.pages.some(page => new URL(page.url).pathname === '/notice'));
+  assert.equal(result.sitemapCoverage.complete, false);
+  assert.ok(result.sitemapCoverage.gaps.includes('child_limit'));
+  assert.equal(membership('/notice').status, 'unknown');
+  assert.equal(membership('/present').status, 'pass');
+});
+
+test('child fetch failure keeps an unseen URL unknown without overriding positive membership', async t => {
+  const { result, membership } = await fixture(t, { childCount: 2, failingChild: 1 });
+  assert.ok(result.sitemapCoverage.gaps.includes('invalid_or_unavailable'));
+  assert.equal(membership('/notice').status, 'unknown');
+  assert.equal(membership('/present').status, 'pass');
+});
+
+test('a malformed XML document whose outer tags look valid cannot establish membership', async t => {
+  const { result, membership } = await fixture(t, { childCount: 2, malformedChild: 1 });
+  assert.ok(result.sitemapCoverage.gaps.includes('unverified_xml_structure'));
+  assert.equal(membership('/notice').status, 'unknown');
+  assert.equal(membership('/present').status, 'pass');
+});
+
+test('complete valid sitemap traversal allows an omission verdict', async t => {
+  const { result, membership } = await fixture(t, { childCount: 2 });
+  assert.equal(result.sitemapCoverage.complete, true);
+  assert.equal(membership('/notice').status, 'confirmed_issue');
+});
+
+test('audit report exports partial membership without publishing the XML inventory', async t => {
+  const { startUrl } = await fixture(t, { childCount: 6 });
+  const root = await mkdtemp(join(tmpdir(), 'optbrew-coverage-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const receipt = await runAuditPipeline({ mode: 'preview', target: startUrl, cwd: root,
+    noRepo: true, noRender: true, offline: true });
+  const payload = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
+  const notice = payload.pages.findIndex(page => new URL(page.url).pathname === '/notice');
+  assert.ok(notice >= 0);
+  const finding = payload.diagnostic_evidence.observations.find(row =>
+    row.check_id === 'sitemap-url-coverage' && row.page_index === notice);
+  assert.equal(finding.status, 'unknown');
+  assert.ok(finding.gaps.includes('child_limit'));
+  assert.doesNotMatch(JSON.stringify(finding), /child0\.xml|127\.0\.0\.1/);
+  const evidenceHtml = await readFile(receipt.reports.evidence, 'utf8');
+  assert.match(evidenceHtml, /script-src 'none'/);
+  assert.match(evidenceHtml, /Child sitemap not checked/);
+  assert.match(evidenceHtml, /<main id="evidence"/);
+  assert.match(evidenceHtml, /<summary>/);
+  assert.doesNotMatch(evidenceHtml, /127\.0\.0\.1|<script|https?:\/\//);
+
+});

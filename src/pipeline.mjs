@@ -14,6 +14,7 @@ import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
 import { renderPages } from './render.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
+import { writeEvidenceHtml } from './report/evidence-html.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
 import { createScope } from './scope.mjs';
 import { scoreAudit } from './score.mjs';
@@ -250,6 +251,7 @@ export async function runAuditPipeline(options = {}) {
     const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
       only: config.only, method: hasProxy ? 'proxy' : 'direct',
+      sitemapCoverage: crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
@@ -258,14 +260,15 @@ export async function runAuditPipeline(options = {}) {
     const gate = mode === 'ci' || options.failOn !== undefined ?
       evaluateCiGate({ report, baseline, failOn: options.failOn ?? (baseline ? 'regression' : 'p0') }) : null;
     report.diff = previous ? compareReports(previousPreviewOrigin(previous, server?.url), report) : gate?.diff ?? null;
-    const [json, md, fixes, html] = await Promise.all([
+    const [json, md, fixes, html, evidence] = await Promise.all([
       writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
       writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
+      writeEvidenceHtml(outDir, report, { lang }),
     ]);
     await manifest();
     if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
     return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
-      planes: report.planes, reports: { json, md, fixes, html }, exit_code: gate?.exit_code ?? 0 };
+      planes: report.planes, reports: { json, md, fixes, html, evidence }, exit_code: gate?.exit_code ?? 0 };
   } finally {
     await server?.close();
   }
