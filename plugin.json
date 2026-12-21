@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "optbrew",
   "version": "1.2.3",
-  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
+  "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "license": "MIT",
   "extensions": {
     "com.openai": {

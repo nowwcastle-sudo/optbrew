@@ -2,7 +2,7 @@
 
 [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](PRIVACY.md) · [이용약관](TERMS.md)
 
-optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽는 데 필요한 조건을 점검합니다.
+Optbrew는 홈페이지 검색·AI 답변 최적화, 고객 이용 흐름과 실제 성과를 종합 진단합니다. Google, 네이버 및 AI 답변 엔진의 기존 감사 기능을 유지하면서 운영자 승인 기반 개선을 지원합니다.
 공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
 
 ## Claude 플러그인 설치

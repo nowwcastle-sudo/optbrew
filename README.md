@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md)
 
-optbrew audits how a site is crawled, read, and rendered for Google, Naver, and AI answer engines.
+Optbrew diagnoses website discovery, customer journeys and measured performance, preserving its Google, Naver and AI-answer readiness audits.
 It can map findings from a public or local preview surface back to candidate files in a local checkout.
 
 ## Install as a Claude plugin

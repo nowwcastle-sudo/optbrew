@@ -2,7 +2,7 @@
   "name": "optbrew",
   "version": "1.2.3",
   "type": "module",
-  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
+  "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "license": "MIT",
   "repository": {
     "type": "git",

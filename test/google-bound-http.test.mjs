@@ -39,3 +39,11 @@ test('broader-scope grants and wrong-property grants never send credentials', as
       } }), /grant/i);
   }
 });
+
+test('report API failures disclose only safe HTTP classification, never response bodies', async () => {
+  for (const status of [400,401,403,404,429,500]) {
+    const reader = createBoundGoogleReader({binding,obtainGrant:async()=>syntheticGrant,
+      fetcher:async()=>new Response(JSON.stringify({error:{message:'private property id and token'}}),{status,headers:{'content-type':'application/json'}})});
+    await assert.rejects(readGooglePerformance({binding,start:'2026-12-01',end:'2026-12-07',collected_at:'2026-12-19T06:00:00Z'},reader),error=>error.message.includes('HTTP '+status)&&!error.message.includes('private property'));
+  }
+});

@@ -29,7 +29,13 @@ function aggregateOnly(body, ga) {
 
 async function parseJson(response) {
   const declared = Number(response.headers.get('content-length'));
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json') ||
+  if (!response.ok) {
+    const status = Number(response.status);
+    await response.body?.cancel().catch(() => {});
+    const hint = ({400:'invalid report request',401:'authorization unavailable',403:'permission or API access denied',404:'property or endpoint unavailable',429:'quota or rate limit'})[status] ?? 'provider error';
+    throw new Error('Google aggregate read failed (HTTP ' + (Number.isInteger(status) && status >= 300 && status <= 599 ? status : 'unknown') + ': ' + hint + ')');
+  }
+  if (!response.headers.get('content-type')?.includes('application/json') ||
       declared > LIMIT || !response.body) throw new Error('Google aggregate read could not be verified');
   const reader = response.body.getReader();
   const chunks = [];

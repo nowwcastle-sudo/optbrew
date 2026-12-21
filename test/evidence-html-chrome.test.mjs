@@ -10,6 +10,8 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { findChromePath } from '../src/render.mjs';
 import { renderEvidenceHtml } from '../src/report/evidence-html.mjs';
+import { renderPerformanceHtml } from '../src/performance/report.mjs';
+import { buildMetricLedger } from '../src/performance/ledger.mjs';
 
 test('shareable evidence works offline at narrow widths, by keyboard and in print', { timeout: 40_000 }, async () => {
   const profile = await mkdtemp(join(tmpdir(), 'optbrew-offline-evidence-'));
@@ -92,6 +94,21 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(await value('document.activeElement.parentElement.open'), !open);
     const printed = await send('Page.printToPDF', { printBackground: true });
     assert.equal(Buffer.from(printed.data, 'base64').subarray(0, 5).toString(), '%PDF-');
+    const row = {provider:'google-search-console',account:'test',asset:'test',metric:'search_clicks',definition:'v1',grain:'window',filters:{surface:'web',cohort_code:'test'},start:'2026-12-01',end:'2026-12-07',timezone:'America/Los_Angeles',unit:'count',currency:null,attribution:'platform',collected_at:'2026-12-19T06:00:00Z',state:'complete',value:42,source:'official_file'};
+    const performanceFile = join(profile, 'performance.html');
+    await writeFile(performanceFile, renderPerformanceHtml(buildMetricLedger([row]), 'ko'));
+    await send('Page.navigate', {url:pathToFileURL(performanceFile).href});
+    for (let n=0;n<100 && await value('!document.querySelector(".record")');n++) await delay(40);
+    assert.equal(await value('!!document.querySelector(".record")'),true);
+    for (const width of [320,390,1280]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});
+      assert.ok(await value(`document.documentElement.scrollWidth <= ${width}`),'performance width '+width);
+    }
+    await press('Tab','Tab',9);
+    assert.equal(await value('document.activeElement.tagName'),'SUMMARY');
+    await press('Enter','Enter',13);
+    assert.equal(await value('document.querySelector("details").open'),true);
+    assert.equal(Buffer.from((await send('Page.printToPDF',{printBackground:true})).data,'base64').subarray(0,5).toString(),'%PDF-');
     assert.deepEqual(requests.filter(url => /^https?:/i.test(url)), []);
   } finally {
     if (ws?.readyState === WebSocket.OPEN) {

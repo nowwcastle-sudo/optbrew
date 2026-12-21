@@ -1,3 +1,4 @@
+import { reportThemeCss } from '../report/report-theme.mjs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { importAggregateMetrics } from './google-readonly.mjs';
@@ -96,12 +97,7 @@ export function renderPerformanceHtml(rows, lang = 'en') {
     }).join('') + '</ul></section>').join('');
   return '<!doctype html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(labels.title) + '</title><style>body{font:1rem/1.5 system-ui,sans-serif;background:#f5f3eb;color:#142d2a;margin:0}' +
-    'main{max-width:54rem;margin:auto;padding:1rem}ul{list-style:none;padding:0}.record{overflow-wrap:anywhere;border:1px solid #9ba8a2;' +
-    'border-radius:.5rem;background:#fcfaf5;display:grid;padding:.65rem;margin-bottom:.5rem;gap:.25rem}.value{font-size:1.4rem;font-weight:800}' +
-    '.provisional{color:#5b4314;font-weight:750}.confirmed{color:#17483d;font-weight:750}summary{cursor:pointer;font-weight:750;min-height:2.75rem;align-content:center}' +
-    'summary:focus-visible{outline:3px solid #a14425;outline-offset:2px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:#415a53}' +
-    '@media print{.record,.proof-list li{break-inside:avoid}}</style><main><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
+    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}ul{list-style:none;padding:0}.record{border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1rem;margin-bottom:.55rem;gap:.25rem}.value{font:500 clamp(1.45rem,4vw,2.2rem)/1.2 var(--font-display)}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}@media print{.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
     (content || '<p>' + esc(labels.no_data) + '</p>') + '</main></html>\n';
 }
 

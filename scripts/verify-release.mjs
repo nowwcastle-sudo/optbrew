@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { VERSION } from '../src/config.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
-const description = 'Dual-plane search, Naver, and AI-answer readiness audit CLI and skill';
+const description = 'Website readiness, customer journeys, and performance audit CLI and skill';
 const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.json|source-lock\.json|modules)(?:\/|$)/i;
 const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers.md',
   'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];

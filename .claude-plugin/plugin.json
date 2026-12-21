@@ -2,7 +2,7 @@
   "name": "optbrew",
   "displayName": "optbrew",
   "version": "1.2.3",
-  "description": "Dual-plane search, Naver, and AI-answer readiness audit CLI and skill",
+  "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "author": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
   "homepage": "https://github.com/nowwcastle-sudo/optbrew",
   "repository": "https://github.com/nowwcastle-sudo/optbrew",
