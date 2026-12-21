@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -89,6 +89,47 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(result.checked_files, first.file_count + archive.files.length);
     assert.equal(result.artifact_hashes.skill_zip, first.hashes.skill_zip);
     assert.match(result.artifact_hashes.npm_tarball, /^[0-9a-f]{64}$/);
+    // Both published artifacts advertise the managed CLI. Verify a fresh host
+    // receives a working executable rather than only documentation or a broken ZIP entry.
+    for (const [kind, filename, extractedRoot] of [
+      ['zip', 'optbrew-1.2.3.zip', 'optbrew'], ['tar', archive.filename, 'package'],
+    ]) {
+      const extract = path.join(outputDir, kind);
+      await mkdir(extract);
+      const unpack = run(python, kind === 'zip' ? ['-m', 'zipfile', '-e', path.join(outputDir, filename), extract]
+        : ['-m', 'tarfile', '-e', path.join(outputDir, filename), extract]);
+      assert.equal(unpack.status,0,unpack.stderr);
+      const source = path.join(extract, extractedRoot);
+      const cli = path.join(source, 'bin', 'optbrew.mjs');
+      const unexpected = path.join(source, 'unrelated.private.txt');
+      await writeFile(unexpected,'synthetic only');
+      await writeFile(path.join(source,'src','unrelated.private.txt'),'synthetic only');
+      await writeFile(path.join(source,'bin','unexpected-tool.mjs'),'synthetic only');
+      for (const strategy of ['copy','link']) {
+        const home=path.join(outputDir,kind+'-'+strategy);
+        await mkdir(home);
+        const invoke=(...args)=>run(process.execPath,[cli,...args,'--home',home,'--json']);
+        let call=invoke('install','--agents','codex,claude-code','--strategy',strategy);
+        assert.equal(call.status,0,call.stderr);
+        call=invoke('doctor','--agents','codex,claude-code');
+        assert.equal(call.status,0,call.stderr);
+        const doctor=JSON.parse(call.stdout);
+        assert.equal(doctor.runtime_ok,true);
+        assert.ok(doctor.targets.every(target=>target.runtime_readable&&target.runtime_mode==='bundled'));
+        for(const target of doctor.targets){
+          assert.equal(existsSync(path.join(target.path,'unrelated.private.txt')),false);
+          assert.equal(existsSync(path.join(target.path,'src','unrelated.private.txt')),false);
+          assert.equal(existsSync(path.join(target.path,'bin','unexpected-tool.mjs')),false);
+          const versionResult=run(process.execPath,[path.join(target.path,'bin','optbrew.mjs'),'--version']);
+          assert.equal(versionResult.status,0,versionResult.stderr);
+          assert.match(versionResult.stdout,/1\.2\.3/);
+        }
+        call=invoke('uninstall','--agents','codex,claude-code');
+        assert.equal(call.status,0,call.stderr);
+        assert.ok(doctor.targets.every(target=>!existsSync(target.path)));
+      }
+    }
+
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

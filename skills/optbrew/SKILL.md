@@ -5,7 +5,7 @@ description: Diagnose website discovery, customer journeys and performance, prop
 
 # optbrew
 
-Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant.
+Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node <skill-root>/bin/optbrew.mjs` when the local bundle contains it. If neither is available, say the standalone CLI is required before proceeding.
 
 ## Start with the operator's goal
 
