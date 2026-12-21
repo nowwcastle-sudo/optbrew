@@ -37,6 +37,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   const m = dictionary(lang);
   const lines = ['# ' + m.report, '', literal(report.target.url), '',
     '## ' + m.readiness + ' · ' + m[report.ship_readiness], ''];
+  if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '정적 파일 진단: 합성 경로 및 상태. 실제 HTTP, 브라우저, CWV, 색인 및 전환 미검증.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
   if (handoff) {
     lines.push('## ' + m.sitebrew.heading, '');

@@ -56,7 +56,7 @@ export function buildReportJson({
   const reportPages = pages.map(page => {
     const url = page.url ?? page.final_url ?? page.normalized_url;
     return {
-      url, status: page.status, cluster_id: membership.get(url) ?? null,
+      url, status: page.status, ...(target.preview_source === 'static_files' && {status_source: 'synthetic_file_resolution'}), cluster_id: membership.get(url) ?? null,
       previews: buildPagePreviews({ ...page, render: renderedByUrl.get(url) }, target.url),
     };
   });
@@ -69,7 +69,7 @@ export function buildReportJson({
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',
-        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens }),
+        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens, staticPreview: target?.preview_source === 'static_files' }),
       },
     };
   });
@@ -87,6 +87,7 @@ export function buildReportJson({
   const knownUrls = [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort();
   return {
     schema_version: VERSION, run_id, created_at, mode, target,
+    ...(target.preview_source === 'static_files' && {limitations: ['static_files_only', 'synthetic_route_status', 'no_network_or_browser', 'live_http_render_cwv_indexing_conversion_unverified']}),
     ...(sitebrew_handoff && { sitebrew_handoff }),
     render: { available: rendered?.available ?? false, pages_rendered: renderedByUrl.size, lab_cwv: rendered?.lab_cwv ?? null,
       ...(rendered?.reason ? { reason: rendered.reason } : {}) },

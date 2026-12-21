@@ -19,12 +19,14 @@ Use optbrew to diagnose a service business, store or hybrid site. Treat discover
 | --- | --- | --- |
 | `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out` |
 | `audit` | Whole-site diagnosis within measured scope | `--pages`, `--lang ko\|en`, `--out`, `--config` |
-| `preview` | Loopback URL or local build | `--dir`, `--sitebrew`, `--repo` |
+| `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
 | `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
 | `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
 | `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
 | `draft` | Inspect one prepared change | `--plan` |
 | `monitor` | Inspect user-approved local watch | `status`, `--dir` |
+
+If a sandbox does not permit loopback, do not disable sandbox/security controls. Use `optbrew preview --dir <approved-static-build> --static-preview --out <report-folder>` explicitly. This reads bounded HTML/text/XML files through an isolated resolver, never starts a server or browser, and makes no network calls. It does not execute scripts, prove HTTP behavior, rendered journeys, CWV, indexing or conversions; route/status values are synthetic and release readiness is blocked. It ignores project config, rejects live/proxy/owner-data/judge/CI options, supports `--only`, and is comparable only with equivalent static-file reports. Use an authorized live preview separately for remaining evidence.
 
 Store repeated settings in optbrew.config.json. Preserve scope across comparisons. A higher or lower score alone is not proof of an actual outcome.
 

@@ -29,7 +29,7 @@ export function buildComparisonEvidence({ checks, target, knownUrls, renderedPag
     .map(value => value.trim()).filter(Boolean).sort().join(',');
   return {
     comparison_profile: { version: COMPARISON_PROFILE_VERSION,
-      method: method === 'proxy' ? 'proxy' : 'direct', lens: list(only), engines: list(target.engines),
+      method: method === 'static_file' ? 'static_file' : method === 'proxy' ? 'proxy' : 'direct', lens: list(only), engines: list(target.engines),
       rendered_pages: renderedPages, technical_measured: technical.size },
     comparison_measured: [...measured].sort(),
     comparison_findings: findings,

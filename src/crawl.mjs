@@ -1,5 +1,9 @@
 import http from 'node:http';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { open } from 'node:fs/promises';
+import { sha256 } from './cas.mjs';
+import { isSensitiveRepoPath } from './secrets.mjs';
+import { createReadStream, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
@@ -30,8 +34,19 @@ function forbidden() {
   return Object.assign(new Error('path outside preview root'), { statusCode: 403 });
 }
 
-export async function startPreviewServer({ dir, spaFallback = false }) {
+function createPreviewFileResolver({ dir, spaFallback = false, strict = false }) {
+  if (strict) {
+    // Do not follow junctions or symbolic links, including the selected root's ancestors.
+    const chosen = resolvePath(dir);
+    if (dirname(chosen) === chosen) throw forbidden();
+    if (/^[\\/]{2}/.test(chosen)) throw forbidden();
+    for (let path = chosen; ; path = dirname(path)) {
+      if (lstatSync(path).isSymbolicLink()) throw forbidden();
+      if (dirname(path) === path) break;
+    }
+  }
   const root = realpathSync(dir);
+  if (strict && /^[\\/]{2}/.test(root)) throw forbidden();
   if (!statSync(root).isDirectory()) throw new Error('preview root must be a directory');
 
   function contained(real) {
@@ -39,7 +54,24 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
     if (inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) throw forbidden();
   }
 
+  function allowed(relativePath) {
+    return !isSensitiveRepoPath(relativePath) && !relativePath.split(/[\\/]/).some(part => part.startsWith('.'));
+  }
+
   function findFile(candidate) {
+    if (strict) {
+      const inside = relative(root, candidate);
+      if (!allowed(inside)) throw forbidden();
+      contained(candidate);
+      for (let path = root, i = 0, parts = inside.split(sep); i < parts.length; i++) {
+        path = resolvePath(path, parts[i]);
+        try { if (lstatSync(path).isSymbolicLink()) throw forbidden(); }
+        catch (error) {
+          if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+          throw error;
+        }
+      }
+    }
     let real;
     for (let ancestor = candidate; ; ancestor = dirname(ancestor)) {
       try {
@@ -51,15 +83,14 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
         if (ancestor === root || (error.code !== 'ENOENT' && error.code !== 'ENOTDIR')) throw error;
       }
     }
+    if (strict && !allowed(relative(root, real))) throw forbidden();
     const stat = statSync(real);
+    if (strict && stat.isFile() && (stat.nlink !== 1 || !['.html', '.htm', '.txt', '.xml'].includes(extname(real).toLowerCase()))) throw forbidden();
     return stat.isFile() ? { real, size: stat.size } : null;
   }
 
-  const server = http.createServer(async (request, response) => {
-    const end = status => response.writeHead(status).end();
-    if (request.method !== 'GET' && request.method !== 'HEAD') return end(405);
-    try {
-      const pathname = decodeURIComponent(request.url.split('?')[0]);
+  return (rawPath, accept = '') => {
+      const pathname = decodeURIComponent(rawPath.split('?')[0]);
       if (!pathname.startsWith('/') || pathname.startsWith('//') || /[\\:\x00-\x1f]/.test(pathname) ||
         pathname.split('/').some(segment => segment === '..' ||
           (process.platform === 'win32' && (/[. ]$/.test(segment) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment))))) {
@@ -68,7 +99,7 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
       const base = resolvePath(root, '.' + pathname);
       const candidates = pathname.endsWith('/') ? [resolvePath(base, 'index.html')] :
         [base, base + '.html', resolvePath(base, 'index.html')];
-      if (spaFallback && /\btext\/html\b/i.test(request.headers.accept ?? '')) {
+      if (spaFallback && /\btext\/html\b/i.test(accept ?? '')) {
         candidates.push(resolvePath(root, '200.html'), resolvePath(root, 'index.html'));
       }
       let file;
@@ -76,6 +107,17 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
         file = findFile(candidate);
         if (file) break;
       }
+      return file;
+  };
+}
+
+export async function startPreviewServer({ dir, spaFallback = false }) {
+  const resolveFile = createPreviewFileResolver({dir, spaFallback});
+  const server = http.createServer(async (request, response) => {
+    const end = status => response.writeHead(status).end();
+    if (request.method !== 'GET' && request.method !== 'HEAD') return end(405);
+    try {
+      const file = resolveFile(request.url, request.headers.accept);
       if (!file) return end(404);
       response.writeHead(200, {
         'Content-Type': mime[extname(file.real).toLowerCase()] ?? 'application/octet-stream',
@@ -104,6 +146,46 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
       return closed;
     },
   };
+}
+
+// A synthetic loopback identity is used solely for URL resolution; no server is bound.
+export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs }) {
+  const resolveFile = createPreviewFileResolver({ dir, strict: true });
+  const url = 'http://127.0.0.1:' + randomInt(40000, 60000);
+  const maxBytes = DEFAULT_LIMITS.maxBytes;
+  const response = (status, body = Buffer.alloc(0), type) => ({
+    status, headers: type ? { 'content-type': type } : {}, body, decoded_encoding: true,
+    wire_encoding: null, wire_sha256: sha256(body), decoded_sha256: sha256(body),
+  });
+  const transport = Object.freeze({ kind: 'direct', cacheClass: 'static_file', timeoutMs, maxBytes, maxRedirects: 0,
+    async request(target, pinned, signal) {
+      signal.throwIfAborted();
+      if (target.origin !== url || pinned.address !== '127.0.0.1') throw forbidden();
+      let file;
+      try { file = resolveFile(target.pathname); }
+      catch (error) { return response(error.statusCode ?? (error instanceof URIError ? 400 : 500)); }
+      if (!file) return response(404);
+      if (file.size > maxBytes) return response(413);
+      let handle;
+      try {
+        handle = await open(file.real, 'r');
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxBytes) return response(413);
+        const buffer = Buffer.alloc(stat.size + 1);
+        let total = 0;
+        while (total < buffer.length) {
+          signal.throwIfAborted();
+          const {bytesRead} = await handle.read(buffer, total, buffer.length - total, total);
+          if (!bytesRead) break;
+          total += bytesRead;
+        }
+        signal.throwIfAborted();
+        if (total !== stat.size) return response(409);
+        return response(200, buffer.subarray(0, total), mime[extname(file.real).toLowerCase()]);
+      } finally { await handle?.close(); }
+    },
+  });
+  return {url, transport};
 }
 
 const entities = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
@@ -186,6 +268,7 @@ export async function crawlSite({
 }) {
   const start = normalizeUrl(assertAllowedUrl(startUrl, scope));
   const mode = scope.targetClass;
+  const cacheClass = transport.cacheClass ?? mode;
   const pageLimit = Math.min(scope.maxPages, Math.max(1, Math.trunc(maxPages) || 1));
   const obey = obeyRobots || mode === 'competitor';
   const pages = [];
@@ -205,7 +288,7 @@ export async function crawlSite({
   }
 
   async function fetchRecord(url, beforeRequest) {
-    const cached = fresh ? null : await cas?.getFetch(url, mode);
+    const cached = fresh ? null : await cas?.getFetch(url, cacheClass);
     if (cached) {
       let current = assertAllowedUrl(url, scope);
       await beforeRequest?.(current);
@@ -216,7 +299,7 @@ export async function crawlSite({
       if (cached.final_url === current.href) return { ...cached, cache_hit: true };
     }
     const response = await fetchScoped({ url, scope, transport, resolve, aimd, beforeRequest });
-    const record = { ...response, normalized_url: url, mode_class: mode, fetched_at: new Date().toISOString(), cache_hit: false };
+    const record = { ...response, normalized_url: url, mode_class: cacheClass, fetched_at: new Date().toISOString(), cache_hit: false };
     if (cas) record.cache_key = await cas.putFetch(record);
     return record;
   }

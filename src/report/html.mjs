@@ -51,6 +51,7 @@ function viewer() {
     return node;
   }
   function link(value, label = value) {
+    if (report.target.preview_source === 'static_files') return el('span', label);
     try {
       const url = new URL(value);
       if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) {
@@ -1621,7 +1622,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + fallback(report, m, initialLang) +
+    '</title><style>' + css + '</style></head><body>' + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(report, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }

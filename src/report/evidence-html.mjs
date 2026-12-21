@@ -162,7 +162,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
     return '<li><h3><a href="#proof-' + code(id) + '">' + esc(title(id)) + '</a></h3><p>' +
       esc(note ?? (guideFor(id)?.[pair + 1] || b.verificationHint)) + '</p></li>';
   }).join('');
-  const scope = target?.class === 'production' ? b.production : target?.class === 'preview' ? b.preview : b.unknown;
+  const scope = target?.preview_source === 'static_files' ? (lang === 'ko' ? '정적 파일 진단: 합성 경로·상태. 실제 HTTP, 브라우저, CWV, 색인, 전환은 미검증' : 'Static files only: synthetic route/status; HTTP, browser, CWV, indexing and conversion unverified') : target?.class === 'production' ? b.production : target?.class === 'preview' ? b.preview : b.unknown;
   const stamp = typeof created_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(created_at) &&
     Number.isFinite(Date.parse(created_at)) ? (lang === 'ko' ?
       new Date(Date.parse(created_at) + 9 * 3600000).toISOString().slice(0,16).replace('T',' ') :
