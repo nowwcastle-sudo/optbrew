@@ -34,3 +34,9 @@ Official reference: https://developers.google.com/webmaster-tools/v1/searchanaly
 - A complete aggregate may be displayed, but never compared as a trend or described as calls, inquiries, first visits or confirmed orders. Session comparisons retain their own coverage and cohort criteria.
 - Google documents that configuring key events and changing their counting method do not recalculate past data: https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema and https://support.google.com/analytics/answer/13366706. A current setting cannot prove how earlier windows were counted.
 - Before any future named-action comparison, require independently verified historical definition, counting method and effective dates spanning both windows. Otherwise omit the comparison. This draft does not expand OAuth scopes, add event-level collection or verify a live property.
+
+## Google live read-only acceptance
+
+GA4 future-date validation and the four-calendar-day freshness guard both use the bound property's reporting date, including across daylight-saving transitions. This threshold is an Optbrew rule, not a guarantee of GA4 finality. Thresholding, reported data loss and sampling still cannot be marked complete. Older UTC-based rows use a separate definition and cannot fill in newer evidence.
+
+Use an explicitly approved regular property bound to the exact read-only scope. Compare one aged, sufficiently covered GA4 sessions window and one Search Console property window against the matching source views. Record only the redacted property reference, date window, timezone, aggregation, query time and available quality evidence. If a property binding is missing, keep the live check pending. Google's demo account does not support the Analytics Data API: https://support.google.com/analytics/answer/6367342 . Do not add a connection, increase permissions or treat demo exports as live API proof.

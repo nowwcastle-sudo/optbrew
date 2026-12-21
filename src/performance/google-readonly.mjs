@@ -8,9 +8,9 @@ const GOOGLE = {
     metrics: ['analytics_sessions', 'analytics_key_events'] },
 };
 const DAY = 86_400_000;
-const pacific = new Intl.DateTimeFormat('en', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });
-function pacificCalendarDay(value) {
-  const parts = Object.fromEntries(pacific.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+function reportCalendarDay(value, timeZone) {
+  const formatter = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(part => [part.type, part.value]));
   return Date.parse(parts.year + '-' + parts.month + '-' + parts.day);
 }
 function searchConsoleDays(response, start, end) {
@@ -79,7 +79,7 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
     throw new TypeError('Invalid bound property or timezone');
   }
   const template = {
-    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-property-v1',
+    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-property-calendar-v2',
     grain: 'window', filters: { surface: gsc ? 'web' : 'core' }, attribution: gsc ? 'platform' : 'provider_session',
     start, end, timezone: binding.timezone, unit: 'count', currency: null, source: 'api', collected_at,
   };
@@ -87,8 +87,10 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
     ...template, ...(coverage && { coverage }), metric, value: values[index] ?? null, state: values[index] == null && state === 'complete' ? 'unknown' : state,
   }));
   // Validate all metadata and keep provider calls bounded before consulting the network adapter.
-  make([], 'unknown');
-  if (Date.parse(end) > (gsc ? pacificCalendarDay(collected_at) : Date.parse(collected_at)) || Date.parse(end) - Date.parse(start) > 92 * DAY) {
+  const [validated] = make([], 'unknown');
+  const collectedDay = reportCalendarDay(validated.collected_at, validated.timezone);
+  const endDay = Date.parse(end);
+  if (endDay > collectedDay || endDay - Date.parse(start) > 92 * DAY) {
     throw new TypeError('Report date range exceeds limits');
   }
   const endpoint = gsc ? 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query' :
@@ -101,7 +103,7 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
     // 'final' qualifies returned rows, not absent dates. Recent gaps may be delayed;
     // older gaps are unverified, never zero. Four Pacific calendar days is a local guard,
     // not a promise about the provider's collection deadline.
-    const recent = pacificCalendarDay(collected_at) - Date.parse(end) < 4 * DAY;
+    const recent = collectedDay - endDay < 4 * DAY;
     return values ? make(values, 'complete', coverage) : make([], recent && trustworthy ? 'delayed' : 'unknown', coverage);
   }
   if (!Array.isArray(response?.rows) || response.rows.length !== 1) return make([], 'unknown');
@@ -111,7 +113,8 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
   const sampling = response.metadata?.samplingMetadatas;
   const partial = response.metadata?.subjectToThresholding === true || response.metadata?.dataLossFromOtherRow === true ||
     response.metadata?.emptyReason || (Array.isArray(sampling) && sampling.length > 0);
-  const ongoing = Date.parse(collected_at) - Date.parse(end) < 4 * DAY;
+  // This is a property-calendar guard, not a guarantee of GA4 finality.
+  const ongoing = collectedDay - endDay < 4 * DAY;
   return make(values, partial ? 'partial' : ongoing ? 'delayed' : 'complete');
 }
 

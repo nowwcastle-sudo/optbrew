@@ -86,3 +86,21 @@ test('GA4 key-event composition changes cannot appear as comparable conversion g
   assert.match(en, /class="value">12</);
   assert.match(renderPerformanceHtml(rows, 'ko'), /주요 이벤트의 지정이나 집계 방식이 바뀔 수 있습니다/);
 });
+
+test('GA4 freshness uses the property date, not UTC midnight', async () => {
+  const read = (tz, end, collected_at, reader) => readGooglePerformance({
+    binding: { ...ga, timezone: tz }, start: end, end, collected_at,
+  }, reader ?? (async () => ({
+    rowCount: 1, metadata: { timeZone: tz },
+    metricHeaders: [{ name: 'sessions' }, { name: 'keyEvents' }],
+    rows: [{ metricValues: [{ value: '8' }, { value: '2' }] }],
+  })));
+  const la = 'America/Los_Angeles', seoul = 'Asia/Seoul';
+  assert.equal((await read(la, '2026-12-16', '2026-12-20T00:15:00Z'))[0].state, 'delayed');
+  assert.equal((await read(la, '2026-12-16', '2026-12-20T08:00:00Z'))[0].state, 'complete');
+  assert.equal((await read(seoul, '2026-12-20', '2026-12-19T15:00:00Z'))[0].state, 'delayed');
+  await assert.rejects(read(la, '2026-12-20', '2026-12-20T07:59:59Z',
+    async () => assert.fail('future property dates must not be requested')), /date range/);
+  assert.equal((await read(la, '2026-03-06', '2026-03-10T06:59:59Z'))[0].state, 'delayed');
+  assert.equal((await read(la, '2026-03-06', '2026-03-10T07:00:00Z'))[0].state, 'complete');
+});
