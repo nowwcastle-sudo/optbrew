@@ -4,7 +4,7 @@ name: test
 # Security: read-only token, no secrets, no pull_request_target, every action pinned by full commit SHA.
 on:
   push:
-    branches: ['**']
+    branches: ['main']
   pull_request:
   # Starts another run on a commit that already ran: `gh workflow run test.yml --ref <branch>` (docs/release.md, step 6).
   workflow_dispatch:
@@ -12,9 +12,9 @@ on:
 permissions:
   contents: read
 
-# One run per commit at a time: a push and a pull request for the same commit do not both run.
+# Branch pushes run after main integration; open PRs run on PR events. Never cancel an identical commit run across event types.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
