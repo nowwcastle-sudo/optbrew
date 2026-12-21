@@ -74,3 +74,7 @@ Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Determini
 3. **실사용 필드 CWV 조회 (단독 CLI 전용):** 단독 npm CLI에서는 `optbrew key set google`로
    Google API 키를 로컬 `~/.optbrew/credentials.json`에 저장해 `X-Goog-Api-Key` 헤더로 CrUX/PSI를
    조회할 수 있습니다 (Claude 디렉토리 플러그인은 무계정·무키 정책을 위해 제외됨).
+
+
+### 선택형 로컬 감시 (개발 후보)
+별도로 승인한 스케줄러가 공급하는 관측 결과를 사용해 로컬 수신함에만 알림을 남깁니다. 자체 감사 실행이나 자동 예약 등록은 하지 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/optbrew/monitor-local-runner/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.

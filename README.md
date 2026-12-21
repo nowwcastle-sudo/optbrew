@@ -78,3 +78,7 @@ Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic
    `optbrew key set google` to store a Google API key locally in `~/.optbrew/credentials.json`
    and query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from the zero-key
    Claude Directory plugin).
+
+
+### Opt-in local monitor (development candidate)
+A local inbox runner can consume trusted observations from a separately approved scheduler. It does not run an audit or enroll the scheduler itself. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/optbrew/monitor-local-runner/docs/optbrew-local-monitor.md) and `optbrew --help`.
