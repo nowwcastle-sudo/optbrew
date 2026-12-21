@@ -442,6 +442,8 @@ function viewer() {
       const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
     }
     box.append(list);
+    const map = pageNumberMap();
+    if(map) box.append(map);
     return box;
   }
 
@@ -479,6 +481,23 @@ function viewer() {
     section.append(action);
     return section;
   }
+  function pageNumberMap() {
+    if (!report.pages.length) return null;
+    const ko = lang==='ko';
+    const details = el('details', null, 'sieve-panel page-number-map');
+    details.id='page-number-map';
+    details.append(el('summary',ko?'페이지 번호와 주소 대조표':'Page number and address map'),
+      el('p',ko?'같은 검사 폴더에 있는 공유용 evidence.html의 페이지 번호와 일치합니다. 비공개 주소가 포함될 수 있습니다.' :
+        'Match page numbers to evidence.html from this same audit folder. This private map may contain site addresses.'));
+    const list = el('ol',null,'url-list');
+    for(const [i,item] of report.pages.entries()){
+      const li=el('li');
+      li.append(el('span',(ko?'페이지 ':'Page ')+(i+1)+' — '),link(item.url));
+      list.append(li);
+    }
+    details.append(list);
+    return details;
+  }
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
@@ -496,6 +515,11 @@ function viewer() {
     const cta = button(m.tourCta, () => startGuidedTour());
     cta.className = 'hero-tour-link';
     intro.append(kicker, el('h1', m.report), target, cta);
+    intro.append(el('p',lang==='ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
+      'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.', 'plane-description'));
+    if (report.target.preview_source === 'static_files') intro.append(el('p', lang==='ko'
+      ? '로컬 파일만 확인했습니다. 내부 검사에 쓰인 static-preview.invalid는 실제 사이트 주소가 아니므로 접속하지 마세요.'
+      : 'Only local files were inspected. The internal label static-preview.invalid is not a real website address; do not open it.', 'plane-description'));
     const handoff = report.sitebrew_handoff;
     if (handoff) {
       const details = [handoff.brandEntity?.name, m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean);
@@ -651,13 +675,18 @@ function viewer() {
       if (planeDot) title.append(planeDot);
       const coverage = el('span', null, 'coverage');
       coverage.setAttribute('aria-label', m.coverage + ' ' + plane.coverage + '%');
-      coverage.append(el('span', plane.coverage + '%'));
+      coverage.append(el('span', m.coverage + ' ' + plane.coverage + '%'));
       const covDot = helpDot('coverage', m.coverage);
       if (covDot) coverage.append(covDot);
       meta.append(title, coverage);
       const figure = el('div', null, 'plane-figure');
-      figure.append(el('strong', plane.score ?? '—'));
+      const scoreCaption = el('p', lang === 'ko' ? '진단 점수 (고객 비율 아님)' : 'Diagnostic score (not a customer percentage)', 'plane-description');
+      figure.append(el('strong', plane.score ?? '?'));
       if (plane.score != null) figure.append(el('span', '/100'));
+      const assessmentCount = Math.max(0, (plane.applicable ?? 0) - (plane.unknown ?? 0));
+      const assessmentCaption = el('p', lang === 'ko' ? '평가한 검사 ' + assessmentCount + '/' + (plane.applicable ?? 0) + '개 · 고객 비율 아님' :
+        assessmentCount + '/' + (plane.applicable ?? 0) + ' checks assessed · not a customer percentage', 'plane-description');
+
       const distribution = el('div', null, 'dist-bar');
       distribution.setAttribute('aria-hidden', 'true');
       const legend = el('div', null, 'dist-legend');
@@ -681,7 +710,7 @@ function viewer() {
         }
         if (parts.length) description += ' · ' + parts.join(' · ');
       }
-      column.append(meta, figure, el('p', description, 'plane-description'), distribution, legend, planeNoteNode(key, plane));
+      column.append(meta, scoreCaption, figure, assessmentCaption, el('p', description, 'plane-description'), distribution, legend, planeNoteNode(key, plane));
       grid.append(column);
     }
     board.append(grid);
@@ -720,7 +749,7 @@ function viewer() {
     roiLine.append(el('span', m.roi + ' ' + fix.roi_score));
     const roiDot = helpDot('roi', m.roi);
     if (roiDot) roiLine.append(roiDot);
-    rail.append(el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
+    rail.append(el('span',lang==='ko'?'기술 등급':'Technical severity'),el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
       el('code', fix.id), el('code', fix.check_id), roiLine);
     const content = el('div', null, 'fix-content');
     const metadata = el('div', null, 'fix-meta');
@@ -816,7 +845,7 @@ function viewer() {
     const toolbar = el('div', null, 'toolbar');
     toolbar.append(input, select(m.severity, [['', m.all], ...['P0', 'P1', 'P2'].map(key => [key, m.severities[key]])],
       severity, value => { severity = value; filter(); }), count);
-    panel.append(toolbar, list);
+    panel.append(el('p',lang==='ko'?'링크 오류는 이동 경로, 메타 설명은 검색 결과 안내를 확인합니다. 같은 기술 등급이어도 사업 영향은 다르며 낮은 점수가 매출 손실을 뜻하지 않습니다.':'Link failures concern navigation; description checks concern search-result information. The same technical severity does not establish equal business impact or lost sales.','plane-description'),toolbar, list);
     filter();
     const anomalies = report.sieve_anomalies ?? [];
     if (anomalies.length) {
@@ -1192,7 +1221,7 @@ function fallback(report, m, lang) {
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
-    '</h1><p class="hero-target">' + esc(report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
+    '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
     '<p class="readiness ' + esc(report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (clusters ||

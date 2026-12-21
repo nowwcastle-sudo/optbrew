@@ -9,7 +9,7 @@ import { messages as ko } from '../i18n/ko.mjs';
 const labels = {
   en: {
     title: 'Audit evidence', intro: 'Check the findings first. Not tested and unknown do not mean passed.',
-    privacy: 'This shareable file hides addresses. Open report.html privately, find the page preview selector, and match the Page number to its address.',
+    privacy: 'This shareable file hides addresses. Open report.html or report.md from the same audit folder privately and find the Page number and address map. Match the number shown here; do not use a different audit.',
     jump: 'Skip to findings', catalog: 'Check coverage', details: 'Evidence by check', next: 'Next step', source: 'Source',
     why: 'Evidence status', page: 'Page', site: 'Site or unmatched page', measurement: 'Measured values', collected: 'Observation time (UTC)',
     confirmed_issue: 'Confirmed finding', partial: 'Partly verified', unknown: 'Unknown', pass: 'Pass',
@@ -30,7 +30,7 @@ const labels = {
   },
   ko: {
     title: '홈페이지 감사 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
-    privacy: '공유용 문서는 주소를 숨깁니다. 비공개 전체 보고서(report.html)의 페이지 미리보기 선택 목록에서 같은 번호의 주소를 확인하세요.',
+    privacy: '이 공유용 파일에는 주소를 숨겼습니다. 같은 검사 폴더의 report.html 또는 report.md를 비공개로 열어 페이지 번호와 주소 대조표에서 여기 표시된 번호를 찾으세요. 다른 검사 결과와 섞지 마세요.',
     jump: '검사 근거로 바로 가기', catalog: '검사 범위', details: '항목별 근거', next: '다음 조치', source: '근거 출처',
     why: '판정 근거', page: '페이지', site: '사이트 또는 연결되지 않은 페이지', measurement: '측정값', collected: '관찰 시각 (UTC)',
     confirmed_issue: '확인된 문제', partial: '부분 확인', unknown: '미확인', pass: '통과',
@@ -209,7 +209,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
     '<a class="skip" href="#evidence">' + esc(m.jump) + '</a><header class="mast"><div class="wrap">' +
     '<div class="utility"><span class="brand"><span class="mark" aria-hidden="true">O</span>Optbrew</span>' +
     '<span class="tag ' + (sample ? 'sample' : 'private') + '">' + esc(sample ? b.sample : b.actual) + '</span></div>' +
-    '<div class="hero"><div><p class="eyebrow">Website audit briefing</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
+    '<div class="hero"><div><p class="eyebrow">' + esc(lang==='ko'?'홈페이지 감사 브리핑':'Website audit briefing') + '</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
     esc(b.sub) + '</p></div><dl class="scope">' + info(b.scope, scope) + info(b.pages, Array.isArray(pages) ? pages.length : b.unknown) +
     info(b.date, stamp) + '</dl></div></div></header>' +
     '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +

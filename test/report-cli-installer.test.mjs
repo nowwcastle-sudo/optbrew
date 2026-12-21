@@ -137,9 +137,28 @@ test('owner report groups observed broken destinations without changing technica
   assert.ok(!viewer.nodes().some(node=>node.href?.includes('static-preview.invalid')));
   assert.ok(viewer.find('p','This does not establish actual inquiry or payment failure, or lost sales.'));
   assert.match(renderFixesMarkdown(report), /File resolution 404/);
-  assert.match(renderReportMarkdown(report), /Scores describe measured checks, not sales/);
+  const newReportMd=renderReportMarkdown(report);
+  const newFixMd=renderFixesMarkdown(report);
+  assert.match(newReportMd,/Scores describe measured checks, not sales/);
+  assert.match(newReportMd,/Diagnostic score .*\/100/);
+  assert.match(newReportMd,/checks assessed/);
+  assert.match(newReportMd,/Local static build \(not a live website address\)/);
+  assert.match(newReportMd,/Page number and address map/);
+  assert.match(newReportMd,/Page 2 — ` \/details\.html `/);
+  assert.doesNotMatch(newReportMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
+  assert.doesNotMatch(newFixMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
+  // Ensure the grouped list retains IDs rather than flattening the actual fix evidence.
+  const linkFixes=report.clusters.filter(fix=>fix.check_id==='internal-links-healthy');
+  for(const fix of linkFixes) assert.ok(newFixMd.includes(fix.id));
+  assert.ok(viewer.find('summary','Page number and address map'));
+  assert.ok(viewer.find('span','Page 2 — '));
+  const koMd=renderReportMarkdown(report,{lang:'ko'});
+  assert.doesNotMatch(koMd,/Plane [123]|런타임 또는 CMS|static&#45;preview/);
+  assert.match(koMd,/진단 점수 .*\/100/);
+
   const {renderEvidenceHtml}=await import('../src/report/evidence-html.mjs');
   assert.doesNotMatch(renderEvidenceHtml(report),/checkout\.html|Buy now|private-value/);
+  assert.match(renderEvidenceHtml(report),/same audit folder/);
 });
 
 test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and noscript', async () => {
@@ -161,7 +180,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
   assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
-  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Technical risk in audited scope[\s\S]*Urgent finding[\s\S]*Plane 1[\s\S]*&lt;script&gt;/);
+  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Technical risk in audited scope[\s\S]*Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
   assert.equal(previews.google_serp.title.length, 60);
   assert.equal(previews.naver_serp.title.length, 38);
@@ -227,13 +246,13 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
     assert.ok(markdown.includes(escapedSample));
   }
-  assert.match(reportMarkdown, /sample&#45;3 \(\+3\)\)/);
-  assert.doesNotMatch(reportMarkdown, /sample&#45;4/);
+  assert.match(reportMarkdown, /sample-3 ` \(\+3\)\)/);
+  assert.doesNotMatch(reportMarkdown, /sample-4/);
   assert.match(reportMarkdown, /name&#58; &#91;old&#93; &#33;&#61; &#60;new&#62;/);
   assert.match(reportMarkdown, /600 &#45;&#62; 0/);
   assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
-  assert.match(fixesMarkdown, /sample&#45;5\n  - \.\.\. \(\+1\)/);
-  assert.doesNotMatch(fixesMarkdown, /sample&#45;6/);
+  assert.match(fixesMarkdown, /sample-5 `\n  - \.\.\. \(\+1\)/);
+  assert.doesNotMatch(fixesMarkdown, /sample-6/);
 
   const dashboardReport = sampleReport();
   dashboardReport.render.pages_rendered = 1;

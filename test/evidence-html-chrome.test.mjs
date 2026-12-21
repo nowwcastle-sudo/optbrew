@@ -135,6 +135,15 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(await value('document.querySelector(".tour-nudge").hidden'),true);
     assert.ok(await value('document.querySelector(".customer-path-check").textContent.includes("/checkout.html")'));
     assert.ok(await value('document.querySelector(".customer-path-check").textContent.includes("Buy now")'));
+    assert.ok(await value('document.querySelector(".page-number-map") !== null'));
+    assert.ok(await value('document.querySelector(".score-ledger").textContent.includes("진단 점수")'));
+    assert.ok(await value('document.querySelector(".score-ledger").textContent.includes("고객 비율 아님")'));
+    await value('document.querySelector(".page-number-map summary").focus();true');
+    await press('Enter','Enter',13);
+    assert.equal(await value('document.querySelector(".page-number-map").open'),true);
+    await press('Enter','Enter',13);
+    assert.equal(await value('document.querySelector(".page-number-map").open'),false);
+
     for(const width of [320,390,1280]){
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});
       assert.ok(await value('document.documentElement.scrollWidth <= '+width),'main report width '+width);
