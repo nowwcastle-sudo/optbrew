@@ -1,0 +1,17 @@
+# Product entry and public authorization release gate
+
+Architecture: Optbrew owns the product theme. The audited customer site is never the product's visual reference. Tested source `2ca112802158ce584242fdf2ac109ae8959fcd3d` exports the public style directly from `src/report/product-style.mjs` and `src/report/report-theme.mjs`. The product Pages commit `f011b9c66c5377f70df4d979e0fe9eb47395057c` serves all four relevant paths. This proves the published theme, not app approval or release.
+
+## Before release
+
+- Decide and verify the canonical public product home, privacy policy, and terms URLs: `https://nowwcastle-sudo.github.io/optbrew/`, `/optbrew/privacy.html`, and `/optbrew/terms.html` on the same host, subject to the actual Google-approved branding/domain. Never infer app verification from the Search Console URL-prefix verification alone.
+- Compare the candidate's generated CSS bytes with the live published CSS; require the same exact reviewed theme and layout. Recheck desktop/mobile keyboard, focus, semantic statuses and responsive screens on the product entry page and representative reports.
+- Audit all product entry metadata (`package.json`, both `.claude-plugin/plugin.json` manifests, README links, the Google consent-screen branding links). For a public release, point website/homepage, privacy and terms to the approved canonical routes and test exact HTTPS targets, not just an HTTPS prefix. Keep documentation, repository and issue support links on GitHub; retain offline/privacy/terms copies in the package. Google homepage and consent-screen privacy links must agree. A product page must not imply that developer-testing authorization is available to everyone.
+- The present Claude manifests have a `network.hosts` list for PageSpeed and CrUX only. New optional Google read-only paths use `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`, `analyticsdata.googleapis.com`, `analyticsadmin.googleapis.com`. Test the real installation host and permission mechanism against these exact origins; do not claim a missing-domain rejection without observing one. Do not expand a managed sandbox or grant broad outbound rights. The manual file path must remain usable without Google consent.
+- Record the test's host, artifact SHA, expected URLs and actual status, and the verified Google app publication state. Any unresolved authorization or accessibility issue remains a release blocker, not a warning hidden as a pass.
+
+## First-use test (service and store operators)
+
+Start at the actual public product page or the package's distribution entry, without a generated report. Ask the participant to choose a site, locate a no-Google installation/start path, produce their first report in an isolated demo site, identify an actual confirmed issue vs unverified observation, choose the next action, and find what approval is required. No repository connection or external submission without that person's permission. For Google selection, use a separately approved demo account or clearly marked fixture until public consent is authorized.
+
+Record independently: elapsed time, successful completion, misunderstandings, help requested, keyboard/mobile difficulties, and the exact report/entry version. Do not claim a tenfold improvement: compare against the previous experience under the same conditions and report actual measured differences. A synthetic browser pass is not a human test.
