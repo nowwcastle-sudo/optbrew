@@ -81,4 +81,4 @@ Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic
 
 
 ### Opt-in local monitor (development candidate)
-A local inbox runner can consume trusted observations from a separately approved scheduler. It does not run an audit or enroll the scheduler itself. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/optbrew/monitor-local-runner/docs/optbrew-local-monitor.md) and `optbrew --help`.
+A local inbox runner can consume trusted observations from a separately approved scheduler. It does not run an audit or enroll the scheduler itself. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md) and `optbrew --help`.

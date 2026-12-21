@@ -77,4 +77,4 @@ Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Determini
 
 
 ### 선택형 로컬 감시 (개발 후보)
-별도로 승인한 스케줄러가 공급하는 관측 결과를 사용해 로컬 수신함에만 알림을 남깁니다. 자체 감사 실행이나 자동 예약 등록은 하지 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/optbrew/monitor-local-runner/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
+별도로 승인한 스케줄러가 공급하는 관측 결과를 사용해 로컬 수신함에만 알림을 남깁니다. 자체 감사 실행이나 자동 예약 등록은 하지 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
