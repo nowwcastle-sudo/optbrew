@@ -4,6 +4,22 @@ const atLeast = (value, key, n) => Number.isInteger(value?.[key]) && value[key] 
 const safeRef = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value);
 const revision = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const simulatedBeginner = f => {
+  const sessions = f?.sessions;
+  if (!Array.isArray(sessions) || sessions.length < 6 ||
+      !boolean(f, 'simulation_only', 'evidence_reviewed') ||
+      !zero(f, 'critical_misunderstandings', 'live_side_effects')) return false;
+  const unique = key => new Set(sessions.map(row => row?.[key])).size === sessions.length;
+  if (!unique('persona_ref') || !unique('session_ref') || !unique('evidence_sha256')) return false;
+  if (new Set(sessions.map(row => row?.harness)).size < 3) return false;
+  return sessions.every(row => safeRef(row?.persona_ref) && safeRef(row?.session_ref) &&
+    safeRef(row?.harness) && digest(row?.evidence_sha256) &&
+    ['service', 'shop'].includes(row?.site_type) &&
+    boolean(row, 'independent_context', 'actual_cli_run', 'report_interpreted',
+      'next_action_understood', 'permission_understood', 'limitations_reported')) &&
+    sessions.filter(row => row.site_type === 'service').length >= 3 &&
+    sessions.filter(row => row.site_type === 'shop').length >= 3;
+};
 const rules = new Map([
   ['compatibility', ['automated', f => f?.check_ids === 24 && boolean(f, 'linux', 'windows', 'cli_parity')]],
   ['diagnostics', ['automated', f => f?.check_ids_with_evidence === 24 && zero(f, 'unknown_as_pass')]],
@@ -22,8 +38,8 @@ const rules = new Map([
     safeRef(f?.invocation_ref) && safeRef(f?.delivery_ref) && f.invocation_ref !== f.delivery_ref &&
     f.deliveries_received === 1 && zero(f, 'duplicates_after_restart') &&
     boolean(f, 'sandbox_delivery', 'restart_observed', 'pause_observed', 'runner_stopped')]],
-  ['beginner_comprehension', ['human_consent', f => atLeast(f, 'service', 3) && atLeast(f, 'shop', 3) &&
-    zero(f, 'critical_misunderstandings') && boolean(f, 'consented')]],
+  // The release owner explicitly chose independent persona sessions, not human research.
+  ['beginner_comprehension', ['agent_simulation', simulatedBeginner]],
   ['package_privacy', ['independent_review', f => zero(f, 'secrets', 'privacy_issues') && boolean(f, 'distributables_verified')]],
 ]);
 
@@ -41,7 +57,7 @@ export function evaluateReleaseGates({ candidate, receipts = [] } = {}) {
     }
     if (row.kind !== kind || !safeRef(row.ref)) return { gate, status: 'blocked', reason: 'wrong_evidence_kind' };
     if (row.outcome !== 'pass' || !pass(row.facts)) return { gate, status: 'blocked', reason: 'acceptance_not_met' };
-    return { gate, status: 'verified', ref: row.ref };
+    return { gate, status: 'verified', ref: row.ref, evidence_kind: row.kind };
   });
   return { ready: validCandidate && gates.every(row => row.status === 'verified'), gates };
 }

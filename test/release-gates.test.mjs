@@ -18,7 +18,16 @@ const rows = {
     deliveries_received: 1, duplicates_after_restart: 0, sandbox_delivery: true,
     restart_observed: true, pause_observed: true, runner_stopped: true,
   }],
-  beginner_comprehension: ['human_consent', { service: 3, shop: 3, critical_misunderstandings: 0, consented: true }],
+  beginner_comprehension: ['agent_simulation', {
+    simulation_only: true, evidence_reviewed: true, critical_misunderstandings: 0, live_side_effects: 0,
+    sessions: Array.from({ length: 6 }, (_, i) => ({
+      persona_ref: 'persona-' + i, session_ref: 'session-' + i,
+      evidence_sha256: String(i + 1).repeat(64), harness: ['codex', 'claude', 'agy'][i % 3],
+      site_type: i < 3 ? 'service' : 'shop', independent_context: true,
+      actual_cli_run: true, report_interpreted: true, next_action_understood: true,
+      permission_understood: true, limitations_reported: true,
+    })),
+  }],
   package_privacy: ['independent_review', { secrets: 0, privacy_issues: 0, distributables_verified: true }],
 };
 const receipts = Object.entries(rows).map(([gate, [kind, facts]]) => ({
@@ -67,4 +76,23 @@ test('operational monitor evidence is specific to the candidate, delivery and ob
     { pause_observed: false }, { runner_stopped: false }, { sandbox_delivery: false }]) {
     assert.equal(gate({ ...watch, facts: { ...watch.facts, ...facts } }).status, 'blocked');
   }
+});
+
+test('independent simulated user evidence is distinct from human consent or generic automated tests', () => {
+  const receipt = receipts.find(row => row.gate === 'beginner_comprehension');
+  const gate = row => check([row]).gates.find(item => item.gate === 'beginner_comprehension');
+  assert.equal(gate(receipt).evidence_kind, 'agent_simulation');
+  for (const kind of ['human_consent', 'automated']) assert.equal(gate({ ...receipt, kind }).reason, 'wrong_evidence_kind');
+  const replace = (i, fields) => receipt.facts.sessions.map((row, j) => i === j ? { ...row, ...fields } : row);
+  const deny = facts => assert.equal(gate({ ...receipt, facts: { ...receipt.facts, ...facts } }).status, 'blocked');
+  for (const key of ['simulation_only', 'evidence_reviewed']) deny({ [key]: false });
+  deny({ live_side_effects: 1 });
+  deny({ sessions: receipt.facts.sessions.slice(1) });
+  deny({ sessions: replace(0, { site_type: 'shop' }) });
+  deny({ sessions: replace(0, { session_ref: receipt.facts.sessions[1].session_ref }) });
+  deny({ sessions: replace(0, { persona_ref: receipt.facts.sessions[1].persona_ref }) });
+  deny({ sessions: replace(0, { evidence_sha256: receipt.facts.sessions[1].evidence_sha256 }) });
+  deny({ sessions: receipt.facts.sessions.map(row => ({ ...row, harness: 'codex' })) });
+  for (const key of ['independent_context', 'actual_cli_run', 'report_interpreted', 'next_action_understood',
+    'permission_understood', 'limitations_reported']) deny({ sessions: replace(0, { [key]: false }) });
 });
