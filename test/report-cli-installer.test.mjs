@@ -658,6 +658,22 @@ test('command-specific help is safe and useful without starting a session', asyn
   const preview = await cli(['preview','--help'], options);
   assert.match(preview.stdout, /--dir <local-demo-folder>/);
   assert.match(preview.stdout, /report\.html/);
+  assert.match(preview.stdout, /--only <check-group>/);
   assert.match(preview.stdout, /No Google login/);
   assert.notEqual((await cli(['unknown-command','--help'], options)).code, 0);
+});
+
+test('blocked local preview explains safe recovery without leaking transport details', async t => {
+  const cwd = await fixture(t);
+  await mkdir(join(cwd,'demo'));
+  await writeFile(join(cwd,'demo','index.html'), '<h1>Test</h1>');
+  const transport = {kind:'direct', timeoutMs:100, maxRedirects:0, async request() {
+    throw Object.assign(new Error('private-transport-details'),{code:'EACCES'});
+  }};
+  const result = await cli(['preview','--dir','demo','--lang','en','--out','report'],{cwd,transport});
+  assert.notEqual(result.code,0);
+  assert.match(result.stderr,/no audit report was generated/);
+  assert.match(result.stderr,/local loopback/);
+  assert.match(result.stderr,/Do not disable security controls/);
+  assert.doesNotMatch(result.stderr,/private-transport-details/);
 });

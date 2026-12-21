@@ -200,7 +200,21 @@ export async function runAuditPipeline(options = {}) {
     const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
       cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
     const { pages } = crawled;
-    if (!pages.length) throw new Error('Could not collect the audit target');
+    if (!pages.length) {
+      const ko = config.lang === 'ko';
+      const preview = config.targetClass === 'preview';
+      const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
+        'EACCES', 'EPERM', 'ETIMEDOUT', 'ENETUNREACH', 'ENOTFOUND']);
+      const reason = crawled.skipped?.map(row => row.reason).find(value => codes.has(value));
+      const hint = preview
+        ? (ko ? '미리보기 폴더의 시작 문서와 로컬 루프백 접속 허용 여부를 확인하세요. 보안 제한을 해제하지 말고 허용된 로컬 실행 환경에서 다시 검사하세요.' :
+          'Check the preview folder has an entry document and that this host permits local loopback. Do not disable security controls; retry in an authorized local environment.')
+        : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
+          'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
+      throw new Error((ko ? '감사 대상 페이지를 수집하지 못했습니다. 보고서를 생성하지 않았습니다. ' :
+        'Could not collect the audit target; no audit report was generated. ') + hint +
+        (reason ? ' (' + reason + ')' : ''));
+    }
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
     if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {
       config = await loadConfig({ ...configArgs, cliOverrides: { ...configArgs.cliOverrides, lang } });
