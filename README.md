@@ -83,9 +83,9 @@ Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic
 ### Opt-in local monitor (development candidate)
 A local inbox runner can consume trusted observations from a separately approved scheduler. It does not run an audit or enroll the scheduler itself. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md) and `optbrew --help`.
 
-### Google Search Console property selection (test client only)
+### Google website property and stream selection (test client only)
 
-The experimental local operator flow accepts a website URL, asks for read-only authorization, lists only the verified properties matching the URL, and separately asks the operator to choose a property and approve its exact reporting period. Domain and URL-prefix totals are distinct scopes. No token is saved. Until the dedicated public OAuth app is verified and its distribution path is available, this developer test command requires its locally supplied Desktop client configuration; this is not the intended public-user setup.
+The experimental local operator flow accepts a website URL, asks for read-only authorization, lists only the verified properties matching the URL, and separately asks the operator to choose a property and approve its exact reporting period. Domain and URL-prefix totals are distinct scopes. GA4 selection (`--provider ga4`) uses read-only Admin metadata, restricts reports to an operator-selected matching website host and web stream, and excludes reference key-event totals from period comparisons. A property-wide total is distinctly labelled. No token is saved. Until the dedicated public OAuth app is verified and its distribution path is available, this developer test command requires its locally supplied Desktop client configuration; this is not the intended public-user setup.
 
 ```bash
 optbrew performance --site https://example.com/ --oauth-client <private-test-client.json> --start 2026-12-01 --end 2026-12-07 --out ./performance-report

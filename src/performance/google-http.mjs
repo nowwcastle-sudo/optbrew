@@ -1,3 +1,4 @@
+import {gaScopeFilter} from './google-property-selection.mjs';
 const LIMIT = 1_000_000;
 const scopes = {
   'google-analytics': 'https://www.googleapis.com/auth/analytics.readonly',
@@ -12,9 +13,11 @@ const boundedWindow = (start, end) => day(end) >= day(start) && day(end) - day(s
 const keys = (object, allowed) => object && typeof object === 'object' && !Array.isArray(object) &&
   Object.keys(object).every(key => allowed.includes(key));
 
-function aggregateOnly(body, ga) {
+function aggregateOnly(body, ga, binding) {
   if (ga) {
-    if (!keys(body, ['dateRanges', 'metrics', 'limit']) ||
+    const filter=gaScopeFilter(binding);
+    if(JSON.stringify(body?.dimensionFilter??null)!==JSON.stringify(filter))return false;
+    if (!keys(body, filter?['dateRanges', 'metrics', 'limit','dimensionFilter']:['dateRanges', 'metrics', 'limit']) ||
         !Array.isArray(body.dateRanges) || body.dateRanges.length !== 1 ||
         !keys(body.dateRanges[0], ['startDate', 'endDate']) ||
         !Array.isArray(body.metrics) || body.metrics.length !== 2 ||
@@ -74,7 +77,7 @@ export function createBoundGoogleReader({ binding, obtainGrant, fetcher = global
     'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
   return async function read(request) {
     if (request?.endpoint !== endpoint || request.property !== property || request.scope !== scope ||
-        request.method !== 'POST' || !aggregateOnly(request.body, ga)) {
+        request.method !== 'POST' || !aggregateOnly(request.body, ga, binding)) {
       throw new Error('Request is outside the approved reporting binding');
     }
     let grant;
@@ -106,4 +109,50 @@ export async function readSearchConsolePropertyList({grant,fetcher=globalThis.fe
     headers:{authorization:'Bearer '+grant.accessToken,accept:'application/json'}});}
   catch{throw new Error('Google property listing unavailable');}
   return parseJson(response);
+}
+
+/** Discover only web stream metadata matching the requested host; no measurement IDs or account names returned. */
+export async function readMatchingAnalyticsStreams({grant,target,fetcher=globalThis.fetch}){
+ const scope=scopes['google-analytics'],url=URL.parse(target);
+ if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||
+    grant?.property!=='site-selection'||grant.scopes?.length!==1||grant.scopes[0]!==scope||
+    !Number.isFinite(Date.parse(grant.expiresAt))||Date.parse(grant.expiresAt)<=Date.now()||
+    typeof grant.accessToken!=='string'||!/^[\x21-\x7e]{10,8192}$/.test(grant.accessToken))throw new Error('Read-only Google grant or site unavailable');
+ const host=url.hostname.toLowerCase();
+ const get=async(path,params)=>{
+  const endpoint=new URL('https://analyticsadmin.googleapis.com/v1beta/'+path);
+  for(const [key,value] of Object.entries(params))endpoint.searchParams.set(key,value);
+  try{return await parseJson(await fetcher(endpoint.href,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),
+   headers:{authorization:'Bearer '+grant.accessToken,accept:'application/json'}}));}catch(error){throw new Error('Analytics metadata read failed'+(error.message.match(/HTTP \d{3}/)?.[0]?' ('+error.message.match(/HTTP \d{3}/)[0]+')':''));}
+ };
+ const pages=async(path,field,fields)=>{
+  const output=[];let pageToken;
+  for(let n=0;n<10;n++){
+   const packet=await get(path,{pageSize:'50',fields:fields+',nextPageToken',...(pageToken&&{pageToken})});
+   if(packet[field]!=null&&!Array.isArray(packet[field]))throw new Error('Unverified Analytics metadata listing');
+   output.push(...(packet[field]??[]));
+   if(!packet.nextPageToken)return output;
+   if(typeof packet.nextPageToken!=='string'||packet.nextPageToken.length>4096||packet.nextPageToken===pageToken)throw new Error('Unverified Analytics metadata pagination');
+   pageToken=packet.nextPageToken;
+  }
+  throw new Error('Analytics metadata listing exceeds safe pagination limit');
+ };
+ const accounts=await pages('accountSummaries','accountSummaries','accountSummaries(propertySummaries(property))');
+ const properties=[...new Set(accounts.flatMap(a=>Array.isArray(a.propertySummaries)?a.propertySummaries.map(p=>p.property):[]).filter(p=>typeof p==='string'&&/^properties\/[1-9]\d{0,19}$/.test(p)))];
+ if(properties.length>50)throw new Error('Analytics account has too many properties for automatic selection');
+ const matches=[];
+ for(const property of properties){
+  const streams=await pages(property+'/dataStreams','dataStreams','dataStreams(name,type,webStreamData(defaultUri))');
+  const found=streams.filter(s=>{
+   const uri=URL.parse(s?.webStreamData?.defaultUri);
+   return s?.type==='WEB_DATA_STREAM'&&uri&&['http:','https:'].includes(uri.protocol)&&!uri.username&&!uri.password&&uri.hostname===host&&
+    typeof s.name==='string'&&s.name.startsWith(property+'/dataStreams/')&&/^[1-9]\d{0,19}$/.test(s.name.slice(property.length+13));
+  });
+  if(!found.length)continue;
+  const metadata=await get(property,{fields:'name,timeZone'});
+  if(metadata.name!==property||typeof metadata.timeZone!=='string')throw new Error('Unverified Analytics property time zone');
+  try{new Intl.DateTimeFormat('en',{timeZone:metadata.timeZone});}catch{throw new Error('Unverified Analytics property time zone');}
+  for(const stream of found)matches.push({property,streamId:stream.name.split('/').at(-1),host,timezone:metadata.timeZone});
+ }
+ return matches;
 }

@@ -22,3 +22,13 @@ export function matchingSearchConsoleProperties(target,payload){
   }
   return [...candidates.values()].sort((a,b)=> (a.kind==='url-prefix'?0:1)-(b.kind==='url-prefix'?0:1)||b.property.length-a.property.length||a.property.localeCompare(b.property));
 }
+
+export function gaScopeFilter(binding){
+ const {host,streamId}=binding??{};
+ if(host===undefined&&streamId===undefined)return null;
+ if(typeof host!=='string'||! /^(?:[a-z0-9-]+\.)+[a-z0-9-]+$/.test(host)||host.length>253||typeof streamId!=='string'||! /^[1-9]\d{0,19}$/.test(streamId))throw new TypeError('An exact website host and web stream are required');
+ return {andGroup:{expressions:[
+  {filter:{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:host,caseSensitive:false}}},
+  {filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:streamId,caseSensitive:true}}},
+ ]}};
+}

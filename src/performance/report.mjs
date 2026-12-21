@@ -74,7 +74,8 @@ export function renderPerformanceHtml(rows, lang = 'en') {
       const provisional = !['complete', 'confirmed_zero'].includes(row.state);
       const status = [labels[row.state] ?? labels.unknown, (provisional || referenceOnly) ? labels.skipCompare : null].filter(Boolean).join(' · ');
       const propertyScope=d.filters.segment_code==='gsc-domain'?(lang==='ko'?'도메인 전체 집계':'Domain property total'):d.filters.segment_code==='gsc-url-prefix'?(lang==='ko'?'URL 접두어 집계':'URL-prefix property total'):labels.propertyTotal;
-      const method = d.provider === 'google-search-console' ? propertyScope + ' · ' + cohort : cohort;
+      const gaScope=d.definition==='core-web-stream-host-calendar-v1'?(lang==='ko'?'선택 웹 스트림·호스트 활동 기준 (방문자 수 아님)':'Selected web stream and host activity (not unique visitors)'):(lang==='ko'?'GA4 속성 전체 집계':'GA4 property total');
+      const method = d.provider === 'google-search-console' ? propertyScope + ' · ' + cohort : d.provider==='google-analytics'?gaScope+' · '+cohort:cohort;
       const proofRows = row.proofs.map(proof => {
         const stamp = typeof proof.collected_at === 'string' &&
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(proof.collected_at) ?
