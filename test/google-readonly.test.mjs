@@ -7,7 +7,7 @@ const date = '2026-12-19T06:00:00Z';
 const gsc = { provider: 'google-search-console', account: 'demo', asset: 'site',
   property: 'sc-domain:example.test', timezone: 'America/Los_Angeles', scope: 'https://www.googleapis.com/auth/webmasters.readonly' };
 const ga = { provider: 'google-analytics', account: 'demo', asset: 'site',
-  property: 'properties/1234', timezone: 'Asia/Seoul', scope: 'https://www.googleapis.com/auth/analytics.readonly' };
+  property: 'properties/1234', host: 'fixture.example', streamId: '4321', timezone: 'Asia/Seoul', scope: 'https://www.googleapis.com/auth/analytics.readonly' };
 
 test('GSC reads only the bound property and does not convert absent rows into zero', async () => {
   const calls = [];
@@ -103,4 +103,12 @@ test('GA4 freshness uses the property date, not UTC midnight', async () => {
     async () => assert.fail('future property dates must not be requested')), /date range/);
   assert.equal((await read(la, '2026-03-06', '2026-03-10T06:59:59Z'))[0].state, 'delayed');
   assert.equal((await read(la, '2026-03-06', '2026-03-10T07:00:00Z'))[0].state, 'complete');
+});
+
+
+test('GA4 missing or malformed website scope never calls its reporting adapter', async()=>{
+ for(const invalid of [{host:undefined,streamId:undefined},{host:undefined},{streamId:undefined},{host:'bad/host'},{streamId:'0'},{streamId:'abc'},{host:'127.0.0.1'}]){
+  await assert.rejects(readGooglePerformance({binding:{...ga,...invalid},...window,collected_at:date},
+    async()=>assert.fail('unscoped report adapter must never be invoked')),/exact website host and web stream/);
+ }
 });

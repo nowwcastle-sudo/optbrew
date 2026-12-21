@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {GoogleConsentTimeoutError} from './google-desktop-oauth.mjs';
 import {gaScopeFilter,validPublicHost} from './google-property-selection.mjs';
 const LIMIT = 1_000_000;
 const scopes = {
@@ -18,7 +19,7 @@ function aggregateOnly(body, ga, binding) {
   if (ga) {
     const filter=gaScopeFilter(binding);
     if(!isDeepStrictEqual(body?.dimensionFilter??null,filter))return false;
-    if (!keys(body, filter?['dateRanges', 'metrics', 'limit','dimensionFilter']:['dateRanges', 'metrics', 'limit']) ||
+    if (!keys(body, ['dateRanges', 'metrics', 'limit','dimensionFilter']) ||
         !Array.isArray(body.dateRanges) || body.dateRanges.length !== 1 ||
         !keys(body.dateRanges[0], ['startDate', 'endDate']) ||
         !Array.isArray(body.metrics) || body.metrics.length !== 2 ||
@@ -74,6 +75,9 @@ export function createBoundGoogleReader({ binding, obtainGrant, fetcher = global
   if (!scope || binding.scope !== scope || !propertyOk || typeof obtainGrant !== 'function' || typeof fetcher !== 'function') {
     throw new TypeError('A confirmed read-only reporting binding is required');
   }
+  // Validate reporting scope before a grant provider or fetch can be called, and snapshot it against mutation.
+  if(ga)gaScopeFilter(binding);
+  binding=Object.freeze({...binding});
   const endpoint = ga ? 'https://analyticsdata.googleapis.com/v1beta/' + property + ':runReport' :
     'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
   return async function read(request) {
@@ -83,7 +87,7 @@ export function createBoundGoogleReader({ binding, obtainGrant, fetcher = global
     }
     let grant;
     try { grant = await obtainGrant(Object.freeze({ provider, property, scope })); }
-    catch { throw new Error('Read-only Google grant unavailable'); }
+    catch (error) { if(error instanceof GoogleConsentTimeoutError)throw error;throw new Error('Read-only Google grant unavailable'); }
     if (grant?.property !== property || !Array.isArray(grant.scopes) || grant.scopes.length !== 1 || grant.scopes[0] !== scope ||
         !Number.isFinite(Date.parse(grant.expiresAt)) || Date.parse(grant.expiresAt) <= Date.now() ||
         typeof grant.accessToken !== 'string' || !/^[\x21-\x7e]{10,8192}$/.test(grant.accessToken)) {

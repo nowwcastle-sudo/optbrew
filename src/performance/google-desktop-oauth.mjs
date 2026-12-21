@@ -37,8 +37,23 @@ async function tokenJson(response) {
  } catch {throw new Error('Google OAuth response unavailable');}
  finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
+/** User-facing instructions; the callback is usable only on the computer running Optbrew. */
+export function googleConsentInstructions(lang='en'){
+ return lang==='ko'
+   ? 'Optbrew를 실행하는 같은 PC의 브라우저에서 아래 링크를 여세요. 5분 안에 읽기 전용 권한 동의를 마치세요. 시간이 지나면 기존 링크를 닫고 같은 명령을 다시 실행해 새 링크를 받으세요. 취소하려면 실행 중인 터미널에서 Ctrl+C를 누르세요.'
+   : 'Open the link below in a browser on the same computer running Optbrew. Approve read-only access within 5 minutes. If it expires, close the old link and rerun the same command for a fresh one. Press Ctrl+C in the terminal to cancel.';
+}
+export function googleConsentTimeout(lang='en'){
+ return lang==='ko'
+   ? 'Google 인증 시간이 만료되었습니다. 기존 링크를 사용하지 마세요. 같은 PC에서 기존 명령을 다시 실행해 새 인증 링크를 받으세요.'
+   : 'Google authorization timed out. Discard the expired link and rerun the same command on the same computer for a fresh authorization link.';
+}
+// Only this known safe failure may cross the bound-reader redaction boundary.
+export class GoogleConsentTimeoutError extends Error {
+ constructor(lang){super(googleConsentTimeout(lang));this.name='GoogleConsentTimeoutError';}
+}
 /** One authorization, one exact read-only scope; no refresh credentials or token files. */
-export async function desktopGoogleGrant({binding,client,announce,fetcher=globalThis.fetch,timeoutMs=300_000}) {
+export async function desktopGoogleGrant({binding,client,announce,fetcher=globalThis.fetch,timeoutMs=300_000,lang='en'}) {
  const scope=readOnlyGoogleScope(binding?.provider);
  if(!scope || binding.scope!==scope || typeof announce!=='function' || !Number.isInteger(timeoutMs) ||
     timeoutMs<1000 || timeoutMs>300000) throw new TypeError('An exact read-only Google scope is required');
@@ -72,7 +87,7 @@ export async function desktopGoogleGrant({binding,client,announce,fetcher=global
  const link=new URL(auth);
  link.search=new URLSearchParams({client_id:config.id,redirect_uri:redirect,response_type:'code',scope,state,
     code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'select_account consent',include_granted_scopes:'false'}).toString();
- const timer=setTimeout(()=>rejectCode(new Error('Google authorization timed out')),timeoutMs);
+ const timer=setTimeout(()=>rejectCode(new GoogleConsentTimeoutError(lang)),timeoutMs);
  let code;
  try {
    [,code]=await Promise.all([Promise.resolve().then(()=>announce(link.href)),callback]);

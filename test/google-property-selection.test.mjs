@@ -39,8 +39,8 @@ test('read only selector shows only matching candidates and requires explicit se
    return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
  };
  const opts={target:'https://example.com/',client,start:'2026-12-01',end:'2026-12-01',outDir:join(root,'report'),lang:'en',
-    confirmListing:async()=>true, choose:async candidates=>{assert.equal(candidates.length,1);return candidates[0].property;},
-    confirm:async params=>{assert.equal(params.property,'sc-domain:example.com');return true;},announce:()=>{},
+    confirmListing:async()=>true, choose:async candidates=>{assert.equal(candidates.length,1);assert.equal(candidates[0].scopeMatch,'broader');return candidates[0].property;},
+    confirm:async params=>{assert.equal(params.property,'sc-domain:example.com');assert.equal(params.requestedTarget,'https://example.com/');return true;},announce:()=>{},
     authorize:async({binding})=>({property:binding.property,scopes:[scope],accessToken:'synthetic-token-value',expiresAt:'2099-01-01T00:00:00Z'}),fetcher};
 
  await assert.rejects(runSearchConsoleSelection({...opts,start:'2026-12-10',end:'2026-12-01',confirmListing:async()=>assert.fail('invalid period must not request property access')}),/period/i);
@@ -48,6 +48,11 @@ test('read only selector shows only matching candidates and requires explicit se
 
  await assert.rejects(runSearchConsoleSelection({...opts,choose:async()=>null}),/selected/i);
  assert.equal(calls.length,1);
+ calls.length=0;
+ await assert.rejects(runSearchConsoleSelection({...opts,confirm:async params=>{
+   assert.equal(params.property,'sc-domain:example.com');assert.equal(params.requestedTarget,'https://example.com/');return false;
+ }}),/cancel/i);
+ assert.deepEqual(calls,[['https://www.googleapis.com/webmasters/v3/sites','GET']]);
  calls.length=0;
  const receipt=await runSearchConsoleSelection(opts);
  assert.equal(receipt.count,2);
@@ -129,4 +134,29 @@ test('valid empty provider response is distinct from malformed; public website h
  assert.deepEqual(matchingSearchConsoleProperties('https://example.com/',{}),[]);
  for(const host of ['localhost','example.com.','-a.example.com','a-.example.com','127.0.0.1','a'.repeat(64)+'.com'])assert.equal(validPublicHost(host),false,host);
  assert.equal(validPublicHost('www.example.com'),true);
+});
+
+
+test('GSC trailing slash stays distinct and only legitimate broader properties are offered',()=>{
+ const response={siteEntry:['https://example.com/shop/','https://example.com/','sc-domain:example.com'].map(siteUrl=>({siteUrl,permissionLevel:'siteOwner'}))};
+ assert.deepEqual(matchingSearchConsoleProperties('https://example.com/shop',response).map(x=>[x.property,x.scopeMatch]),[
+   ['https://example.com/','broader'],['sc-domain:example.com','broader'],
+ ]);
+ assert.deepEqual(matchingSearchConsoleProperties('https://example.com/shop/',response).map(x=>[x.property,x.scopeMatch]),[
+   ['https://example.com/shop/','exact'],['https://example.com/','broader'],['sc-domain:example.com','broader'],
+ ]);
+ response.siteEntry.push({siteUrl:'https://example.com/shop',permissionLevel:'siteOwner'});
+ assert.equal(matchingSearchConsoleProperties('https://example.com/shop',response)[0].property,'https://example.com/shop');
+ assert.equal(matchingSearchConsoleProperties('https://example.com/shop/',response)[0].property,'https://example.com/shop/');
+ assert.equal(matchingSearchConsoleProperties('https://example.com/shop/',response).find(x=>x.property==='https://example.com/shop').scopeMatch,'broader');
+});
+
+test('GA4 advanced untrusted binding, even missing both scope fields, fails before approval or OAuth',async()=>{
+ const {runGooglePerformanceReport}=await import('../src/performance/google-operator.mjs');
+ const binding={provider:'google-analytics',property:'properties/111',account:'fixture',asset:'fixture',timezone:'Asia/Seoul'};
+ for(const overrides of [{},{host:'www.example.com'},{streamId:'123'},{host:'www.example.com',streamId:'123'},{host:'invalid/host',streamId:'abc'}]){
+   await assert.rejects(runGooglePerformanceReport({binding:{...binding,...overrides},
+     confirm:async()=>assert.fail('must not approve unverified GA4 scope'),authorize:async()=>assert.fail('must not authorize'),
+     fetcher:async()=>assert.fail('must not send')}),/binding/i);
+ }
 });

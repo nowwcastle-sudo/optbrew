@@ -23,17 +23,16 @@ export function matchingSearchConsoleProperties(target,payload){
     const domain=property.match(/^sc-domain:((?:[a-z0-9-]+\.)+[a-z0-9-]+)$/i)?.[1].toLowerCase();
     const prefix=urlFor(property);
     if(domain){
-      if(url.hostname===domain||url.hostname.endsWith('.'+domain))candidates.set(property,{property,kind:'domain',permission:entry.permissionLevel});
+      if(url.hostname===domain||url.hostname.endsWith('.'+domain))candidates.set(property,{property,kind:'domain',scopeMatch:'broader',permission:entry.permissionLevel});
     }else if(prefix?.href===property&&url.origin===prefix.origin&&(url.pathname===prefix.pathname||url.pathname.startsWith(prefix.pathname.endsWith('/')?prefix.pathname:prefix.pathname+'/'))){
-      candidates.set(property,{property,kind:'url-prefix',permission:entry.permissionLevel});
+      candidates.set(property,{property,kind:'url-prefix',scopeMatch:prefix.href===url.href?'exact':'broader',permission:entry.permissionLevel});
     }
   }
-  return [...candidates.values()].sort((a,b)=> (a.kind==='url-prefix'?0:1)-(b.kind==='url-prefix'?0:1)||b.property.length-a.property.length||a.property.localeCompare(b.property));
+  return [...candidates.values()].sort((a,b)=> (a.scopeMatch==='exact'?0:1)-(b.scopeMatch==='exact'?0:1)||(a.kind==='url-prefix'?0:1)-(b.kind==='url-prefix'?0:1)||b.property.length-a.property.length||a.property.localeCompare(b.property));
 }
 
 export function gaScopeFilter(binding){
  const {host,streamId}=binding??{};
- if(host===undefined&&streamId===undefined)return null;
  if(!validPublicHost(host)||typeof streamId!=='string'||! /^[1-9]\d{0,19}$/.test(streamId))throw new TypeError('An exact website host and web stream are required');
  return {andGroup:{expressions:[
   {filter:{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:host,caseSensitive:false}}},

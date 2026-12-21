@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { desktopGoogleGrant } from '../src/performance/google-desktop-oauth.mjs';
+import { desktopGoogleGrant, googleConsentInstructions, googleConsentTimeout } from '../src/performance/google-desktop-oauth.mjs';
 
 const scope='https://www.googleapis.com/auth/webmasters.readonly';
 const binding={provider:'google-search-console',property:'sc-domain:fixture.example',scope};
@@ -86,4 +86,25 @@ test('public PKCE-only token exchange does not send a secret',async()=>{
   fetcher:async(url,opts)=>{count++;const params=new URLSearchParams(opts.body);assert.equal(url,'https://oauth2.googleapis.com/token');assert.equal(params.has('client_secret'),false);assert.ok(params.get('code_verifier').length>=43);return new Response(JSON.stringify({access_token:'fixture-token-value',scope,expires_in:3600,token_type:'Bearer'}),{headers:{'Content-Type':'application/json'}});}
  });
  assert.equal(count,1);assert.deepEqual(grant.scopes,[scope]);
+});
+
+test('OAuth consent instructions name same computer, five minutes, retry and cancel in both languages',()=>{
+ assert.match(googleConsentInstructions('en'),/same computer/);
+ assert.match(googleConsentInstructions('en'),/5 minutes/);
+ assert.match(googleConsentInstructions('en'),/rerun the same command/);
+ assert.match(googleConsentInstructions('en'),/Ctrl\+C/);
+ assert.match(googleConsentInstructions('ko'),/같은 PC/);
+ assert.match(googleConsentInstructions('ko'),/5분/);
+ assert.match(googleConsentInstructions('ko'),/같은 명령/);
+ assert.match(googleConsentInstructions('ko'),/Ctrl\+C/);
+ assert.match(googleConsentTimeout('ko'),/기존 링크를 사용하지 마세요/);
+});
+test('expired local OAuth callback is closed and never exchanges authorization',async()=>{
+ let callback, grantCalls=0;
+ await assert.rejects(desktopGoogleGrant({binding,client,timeoutMs:1000,lang:'en',announce:link=>{
+   const u=new URL(link);callback=new URL(u.searchParams.get('redirect_uri'));callback.searchParams.set('state',u.searchParams.get('state'));callback.searchParams.set('code','fixture-code');
+ },fetcher:async()=>{grantCalls++;assert.fail('expired authorization must not be exchanged');}}),/timed out.*Discard the expired link.*rerun the same command/);
+ assert.equal(grantCalls,0);
+ await assert.rejects(fetch(callback),/fetch failed|network|ECONNREFUSED/i);
+ assert.equal(grantCalls,0);
 });

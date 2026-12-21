@@ -112,7 +112,6 @@ For example, save the following **synthetic learning example** as `owner-example
       "unit": "count",
       "currency": null,
       "attribution": "owner_confirmed",
-      "source": "operator_file",
       "collected_at": "2026-11-08T10:00:00+09:00",
       "state": "complete",
       "value": 5
@@ -126,5 +125,5 @@ The example value 5 is not measured data. Do not import it in an actual site rep
 replace each example identifier, date, counting definition and count with operator-confirmed values.
 For a shop, use `commerce-owner` and `orders_confirmed` plus a defined confirmed-order counting rule;
 keep cancellations/refunds and sales separate. If the count is not established, use `"state": "unknown", "value": null`
-rather than entering zero. This form is operator-supplied, not an official export or an API receipt.
+rather than entering zero. This form is operator-supplied, not an official export or an API receipt. Do not add a source field; Optbrew assigns operator-file provenance during import.
 The agent can prepare the file from the user's verified aggregate totals; the user need not edit JSON themselves.

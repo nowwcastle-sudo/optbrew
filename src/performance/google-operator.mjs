@@ -1,7 +1,7 @@
 import { lstat, open } from 'node:fs/promises';
 import { createBoundGoogleReader, readSearchConsolePropertyList, readMatchingAnalyticsStreams } from './google-http.mjs';
 import { createHash } from 'node:crypto';
-import { matchingSearchConsoleProperties, validPublicHost } from './google-property-selection.mjs';
+import { gaScopeFilter, matchingSearchConsoleProperties, validPublicHost } from './google-property-selection.mjs';
 import { readGooglePerformance } from './google-readonly.mjs';
 import { desktopClientConfig, desktopGoogleGrant, readOnlyGoogleScope } from './google-desktop-oauth.mjs';
 import { readAggregateFile, writePerformanceRows } from './report.mjs';
@@ -28,13 +28,17 @@ export async function runGooglePerformanceReport({binding,client,start,end,outDi
    throw new TypeError('Invalid Google binding');
  }
  const approved={...binding,scope};
+ if(binding.provider==='google-analytics'){
+   if(selectionProof!==trustedStreamSelection)throw new TypeError('Invalid Google binding: GA4 requires a selected, verified website stream. Use --site <root-website-url> --provider ga4.');
+   gaScopeFilter(approved);
+ }
  desktopClientConfig(client);
  try{await lstat(outDir);throw new Error('Performance output directory already exists');}
  catch(error){if(error.code!=='ENOENT')throw error;}
  const imported=file?await readAggregateFile(file):[];
  const created=new Date().toISOString();
  const reader=createBoundGoogleReader({binding:approved,
-   obtainGrant:()=>authorize({binding:approved,client,announce,fetcher}),fetcher});
+   obtainGrant:()=>authorize({binding:approved,client,announce,fetcher,lang}),fetcher});
  const rows=await readGooglePerformance({binding:approved,start,end,collected_at:created},async request=>{
    // readGooglePerformance validates the exact property, date and metadata before calling this function.
    if(!await confirm({...approved,start,end,...(requestedTarget&&{requestedTarget})})) throw new Error('Google report cancelled');
@@ -60,7 +64,7 @@ export async function runSearchConsoleSelection({target,client,start,end,outDir,
  if(file)await readAggregateFile(file);
 
  if(!await confirmListing({target:normalized.href,scope,start,end}))throw new Error('Google property listing cancelled');
- const grant=await authorize({binding:{provider:'google-search-console',property:'site-selection',scope},client,announce,fetcher});
+ const grant=await authorize({binding:{provider:'google-search-console',property:'site-selection',scope},client,announce,fetcher,lang});
  const candidates=matchingSearchConsoleProperties(normalized.href,await readSearchConsolePropertyList({grant,fetcher}));
  if(!candidates.length)throw new Error('No matching Search Console property selected: no accessible match; verify the correct account or use an official export');
  const selected=await choose(candidates.map(x=>Object.freeze({...x})));
@@ -84,7 +88,7 @@ export async function runAnalyticsSelection({target,client,start,end,outDir,lang
  try{await lstat(outDir);throw new Error('Performance output directory already exists');}catch(error){if(error.code!=='ENOENT')throw error;}
  if(file)await readAggregateFile(file);
  if(!await confirmListing({target:normalized.href,scope,start,end}))throw new Error('Google Analytics metadata listing cancelled');
- const grant=await authorize({binding:{provider:'google-analytics',property:'site-selection',scope},client,announce,fetcher});
+ const grant=await authorize({binding:{provider:'google-analytics',property:'site-selection',scope},client,announce,fetcher,lang});
  const candidates=await readMatchingAnalyticsStreams({grant,target:normalized.href,fetcher});
  if(!candidates.length)throw new Error('No matching Analytics web stream selected: verify account and stream setup, or use an official export');
  const chosen=await choose(candidates.map(x=>Object.freeze({...x})));
