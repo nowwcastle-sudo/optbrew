@@ -73,7 +73,8 @@ export function renderPerformanceHtml(rows, lang = 'en') {
       const referenceOnly = metricIsReferenceOnly(d.metric);
       const provisional = !['complete', 'confirmed_zero'].includes(row.state);
       const status = [labels[row.state] ?? labels.unknown, (provisional || referenceOnly) ? labels.skipCompare : null].filter(Boolean).join(' · ');
-      const method = d.provider === 'google-search-console' ? labels.propertyTotal + ' · ' + cohort : cohort;
+      const propertyScope=d.filters.segment_code==='gsc-domain'?(lang==='ko'?'도메인 전체 집계':'Domain property total'):d.filters.segment_code==='gsc-url-prefix'?(lang==='ko'?'URL 접두어 집계':'URL-prefix property total'):labels.propertyTotal;
+      const method = d.provider === 'google-search-console' ? propertyScope + ' · ' + cohort : cohort;
       const proofRows = row.proofs.map(proof => {
         const stamp = typeof proof.collected_at === 'string' &&
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(proof.collected_at) ?

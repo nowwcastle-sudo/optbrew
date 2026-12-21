@@ -80,7 +80,7 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
   }
   const template = {
     provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-property-calendar-v2',
-    grain: 'window', filters: { surface: gsc ? 'web' : 'core' }, attribution: gsc ? 'platform' : 'provider_session',
+    grain: 'window', filters: { surface: gsc ? 'web' : 'core', ...(gsc && {segment_code:property.startsWith('sc-domain:')?'gsc-domain':'gsc-url-prefix'}) }, attribution: gsc ? 'platform' : 'provider_session',
     start, end, timezone: binding.timezone, unit: 'count', currency: null, source: 'api', collected_at,
   };
   const make = (values, state, coverage) => type.metrics.map((metric, index) => normalizeMetricRow({

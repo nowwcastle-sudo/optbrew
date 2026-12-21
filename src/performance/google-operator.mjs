@@ -1,5 +1,7 @@
 import { lstat, open } from 'node:fs/promises';
-import { createBoundGoogleReader } from './google-http.mjs';
+import { createBoundGoogleReader, readSearchConsolePropertyList } from './google-http.mjs';
+import { createHash } from 'node:crypto';
+import { matchingSearchConsoleProperties } from './google-property-selection.mjs';
 import { readGooglePerformance } from './google-readonly.mjs';
 import { desktopClientConfig, desktopGoogleGrant, readOnlyGoogleScope } from './google-desktop-oauth.mjs';
 import { readAggregateFile, writePerformanceRows } from './report.mjs';
@@ -38,4 +40,30 @@ export async function runGooglePerformanceReport({binding,client,start,end,outDi
    return reader(request);
  });
  return writePerformanceRows({rows:[...imported,...rows],outDir,lang});
+}
+
+/** Match the audited site before displaying property candidates, then require a second precise confirmation. */
+export async function runSearchConsoleSelection({target,client,start,end,outDir,lang,file,confirmListing,choose,confirm,announce,
+ authorize=desktopGoogleGrant,fetcher=globalThis.fetch}){
+ const scope=readOnlyGoogleScope('google-search-console');
+ desktopClientConfig(client);
+ const normalized=URL.parse(target);
+ if(!normalized||!['http:','https:'].includes(normalized.protocol)||normalized.username||normalized.password||normalized.search||normalized.hash||normalized.href.length>240||
+    typeof confirmListing!=='function'||typeof choose!=='function'||typeof confirm!=='function')throw new TypeError('Invalid website target or approval callbacks');
+
+ const startDate=Date.parse(start+'T00:00:00Z'),endDate=Date.parse(end+'T00:00:00Z');
+ const exact=(value,stamp)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===value;
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ if(!exact(start,startDate)||!exact(end,endDate)||endDate<startDate||endDate-startDate>92*86400000||end>today)throw new Error('Invalid report period');
+ try{await lstat(outDir);throw new Error('Performance output directory already exists');}catch(error){if(error.code!=='ENOENT')throw error;}
+ if(file)await readAggregateFile(file);
+
+ if(!await confirmListing({target:normalized.href,scope,start,end}))throw new Error('Google property listing cancelled');
+ const grant=await authorize({binding:{provider:'google-search-console',property:'site-selection',scope},client,announce,fetcher});
+ const candidates=matchingSearchConsoleProperties(normalized.href,await readSearchConsolePropertyList({grant,fetcher}));
+ const selected=await choose(candidates.map(x=>Object.freeze({...x})));
+ if(!candidates.some(x=>x.property===selected))throw new Error('No matching property selected');
+ const binding={provider:'google-search-console',property:selected,account:'gsc-property',asset:createHash('sha256').update(selected).digest('hex'),timezone:'America/Los_Angeles'};
+ return runGooglePerformanceReport({binding,client,start,end,outDir,lang,file,confirm,announce,fetcher,
+   authorize:async()=>({...grant,property:selected})});
 }

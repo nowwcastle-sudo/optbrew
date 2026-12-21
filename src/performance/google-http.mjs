@@ -94,3 +94,16 @@ export function createBoundGoogleReader({ binding, obtainGrant, fetcher = global
     return parseJson(response);
   };
 }
+
+/** A caller must get operator consent for discovering matching site properties first. */
+export async function readSearchConsolePropertyList({grant,fetcher=globalThis.fetch}){
+  const scope=scopes['google-search-console'];
+  if(grant?.property!=='site-selection'||grant.scopes?.length!==1||grant.scopes[0]!==scope||
+     !Number.isFinite(Date.parse(grant.expiresAt))||Date.parse(grant.expiresAt)<=Date.now()||
+     typeof grant.accessToken!=='string'||!/^[\x21-\x7e]{10,8192}$/.test(grant.accessToken))throw new Error('Read-only Google grant unavailable');
+  let response;
+  try{response=await fetcher('https://www.googleapis.com/webmasters/v3/sites',{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
+    headers:{authorization:'Bearer '+grant.accessToken,accept:'application/json'}});}
+  catch{throw new Error('Google property listing unavailable');}
+  return parseJson(response);
+}
