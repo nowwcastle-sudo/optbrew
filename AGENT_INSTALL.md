@@ -15,7 +15,7 @@ npx --yes --package optbrew@1.2.3 optbrew doctor --agents codex,claude-code --sc
 
 Review `targets` from the dry run. After installation, check `node_ok` and
 each target's `file_present`, `registered`, `skill_readable`, and `ok`.
-A new managed installation contains the CLI in each skill directory: `node <skill-root>/bin/optbrew.mjs --version`. `doctor` also reports `runtime_ok`, `runtime_readable` and `runtime_mode`. Registration `ok` is not a runtime launch test; the separate `--version` step confirms startup. A legacy docs-only target may require the standalone CLI or an explicitly reviewed uninstall and fresh setup. Start a new agent session and invoke `$optbrew`.
+A new managed installation contains the CLI in each skill directory: `node <skill-root>/bin/optbrew.mjs --version`. `doctor` also reports `runtime_ok`, `runtime_readable` and `runtime_mode`. Registration `ok` is not a runtime launch test; the separate `--version` step confirms startup. A docs-only or different-version target is never silently upgraded or re-registered: managed setup stops before changes, so use the standalone CLI or review uninstall and a fresh setup. Start a new agent session and invoke `$optbrew`.
 
 The extracted standalone skill ZIP can also run `node optbrew/bin/optbrew.mjs install` with the same options. Its original layout is supported, with only the known skill and executable files copied. Native host import of the ZIP is unchanged.
 

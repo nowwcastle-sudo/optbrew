@@ -63,12 +63,13 @@ param(
 
     $doctor = Invoke-Optbrew (@('doctor') + $target)
     $doctor.targets | ForEach-Object {
-      Write-Host "  $($_.agent): file present $($_.file_present), registered $($_.registered), skill readable $($_.skill_readable)"
+      Write-Host "  $($_.agent): file present $($_.file_present), registered $($_.registered), skill readable $($_.skill_readable), runtime $($_.runtime_mode)"
     }
     $bad = @($doctor.targets | Where-Object { -not $_.ok })
     if (-not $doctor.ok) {
       throw "optbrew doctor failed (Node OK: $($doctor.node_ok), failed targets: $($bad.Count))."
     }
+    if ($doctor.runtime_ok -ne $true) { throw 'Managed runtime unavailable. Review the existing installation, then use the standalone CLI or reinstall explicitly.' }
   } finally {
     Pop-Location
     [Console]::OutputEncoding = $encoding
