@@ -86,3 +86,45 @@ Date,Clicks,Impressions
 클릭수: 310
 노출수: 9800
 ```
+
+
+## Beginner: owner-confirmed inquiries or orders (separate from search clicks)
+
+You can start with just one aggregate count; no customer names, phone numbers, order IDs, or raw order rows.
+Ask the responsible staff member for the exact date range, confirmed count, site/store and counting rule.
+For example, save the following **synthetic learning example** as `owner-example.json` in a new local folder:
+
+```json
+{
+  "version": 1,
+  "rows": [
+    {
+      "provider": "service-owner",
+      "account": "example",
+      "asset": "example-site",
+      "metric": "inquiries_received",
+      "definition": "confirmed-website-inquiries-v1",
+      "grain": "window",
+      "filters": {},
+      "start": "2026-11-01",
+      "end": "2026-11-07",
+      "timezone": "Asia/Seoul",
+      "unit": "count",
+      "currency": null,
+      "attribution": "owner_confirmed",
+      "source": "operator_file",
+      "collected_at": "2026-11-08T10:00:00+09:00",
+      "state": "complete",
+      "value": 5
+    }
+  ]
+}
+```
+
+Run `optbrew performance --import owner-example.json --out owner-example-report` to learn the format.
+The example value 5 is not measured data. Do not import it in an actual site report. For a real report,
+replace each example identifier, date, counting definition and count with operator-confirmed values.
+For a shop, use `commerce-owner` and `orders_confirmed` plus a defined confirmed-order counting rule;
+keep cancellations/refunds and sales separate. If the count is not established, use `"state": "unknown", "value": null`
+rather than entering zero. This form is operator-supplied, not an official export or an API receipt.
+The agent can prepare the file from the user's verified aggregate totals; the user need not edit JSON themselves.

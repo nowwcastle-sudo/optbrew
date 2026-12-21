@@ -50,8 +50,17 @@ function viewer() {
     node.addEventListener('click', action);
     return node;
   }
+  function displayRoute(value) {
+    if (report.target.preview_source === 'static_files') {
+      try {
+        const url = new URL(value);
+        if (['static-preview.invalid', '127.0.0.1', 'localhost'].includes(url.hostname)) return url.pathname;
+      } catch {}
+    }
+    return value;
+  }
   function link(value, label = value) {
-    if (report.target.preview_source === 'static_files') return el('span', label);
+    if (report.target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
     try {
       const url = new URL(value);
       if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) {
@@ -436,10 +445,44 @@ function viewer() {
     return box;
   }
 
+  function customerPathCheck() {
+    const groups = report.private_broken_links ?? [];
+    if (!groups.length) return null;
+    const ko = lang === 'ko';
+    const staticFiles = report.target.preview_source === 'static_files';
+    const section = el('section', null, 'action-brief customer-path-check');
+    section.append(el('span', ko ? '고객 행동 경로' : 'Customer action paths', 'action-brief-kicker'),
+      el('h2', ko ? '문의·구매 버튼의 연결부터 확인하세요' : 'Check inquiry and purchase link destinations'),
+      el('p', ko ? '아래는 확인된 내부 링크 오류입니다. 고객의 주요 행동과 관련 있다면 기술 점수와 별도로 우선 확인하세요.' :
+        'These internal link failures were observed. If they affect a key customer task, check them regardless of the technical score.'));
+    const list = el('ul', null, 'customer-path-list');
+    for (const group of groups.slice(0, 5)) {
+      const item = el('li');
+      const result = staticFiles ? (ko ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ';
+      item.append(el('strong', group.destination_path + ' · ' + result + group.status));
+      for (const source of group.sources.slice(0, 3)) {
+        item.append(el('span', source.page_path + (source.labels.length ? ' — ' + source.labels.join(' / ') : ''), 'customer-path-source'));
+      }
+      if (group.source_count > 3) item.append(el('span', '+' + (group.source_count - 3), 'customer-path-source'));
+      list.append(item);
+    }
+    if (groups.length > 5) section.append(el('p', ko ? '관련 경로 일부를 표시합니다. 나머지는 링크 문제 목록에서 확인하세요.' : 'Showing a sample of affected destinations. See the related link findings for more.'));
+    section.append(list, el('p', ko ? '실제 문의 접수·결제 실패나 매출 손실을 확인한 것은 아닙니다.' :
+      'This does not establish actual inquiry or payment failure, or lost sales.'));
+    const action = button(ko ? '관련 링크 문제 모두 보기' : 'See all related link findings', () => {
+      query = 'internal-links-healthy'; severity = '';
+      if (tab === 'clusters') showPanel(); else jumpToTab('clusters', refs.panel);
+      refs.panel?.setAttribute('tabindex', '-1');
+      refs.panel?.focus();
+    });
+    action.className = 'action-brief-link';
+    section.append(action);
+    return section;
+  }
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
-    const target = link(report.target.url);
+    const target = link(report.target.url, report.target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(report.target.url) : report.target.url);
     target.className = 'hero-target';
     const created = String(report.created_at ?? '');
     const kicker = el('p', null, 'eyebrow');
@@ -461,6 +504,8 @@ function viewer() {
     }
     const overview = el('div', null, 'verdict-ledger');
     refs.verdict = overview;
+    const customerPaths = customerPathCheck();
+    if (customerPaths) intro.append(customerPaths);
     if (report.diagnostic_evidence?.version === 1) {
       const ko = lang === 'ko';
       const section = el('section', null, 'action-brief');
@@ -474,7 +519,7 @@ function viewer() {
         String(a.check_id).localeCompare(String(b.check_id)));
       const highest = known[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
-        el('h2', highest ? (ko ? '먼저 고칠 문제' : 'What to fix first') :
+        el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
       if (highest) {
         const action = button(m.checks[highest.check_id]?.[0] ?? highest.check_id, () => {
@@ -589,7 +634,9 @@ function viewer() {
     const index = el('span', '01–' + String(planes.length).padStart(2, '0'), 'section-index');
     index.setAttribute('aria-hidden', 'true');
     heading.append(index, el('h2', m.planes));
-    board.append(heading);
+    board.append(heading, el('p', lang === 'ko'
+      ? '점수는 측정된 기술·콘텐츠·실측 항목의 상태입니다. 매출·전환율이나 고객 만족도 점수가 아닙니다. 미확인 항목이 많을수록 판단 범위가 제한됩니다.'
+      : 'Scores describe measured technical, content and field checks, not sales, conversion rates or customer satisfaction. Unknown checks limit the conclusions.', 'plane-description'));
     const grid = el('div', null, 'score-ledger');
     refs.scoreLedger = grid;
     const planeTerms = { plane1_technical: 'plane1', plane2_semantic: 'plane2', plane3_field: 'plane3' };
@@ -684,6 +731,19 @@ function viewer() {
     );
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
+    if (fix.check_id === 'internal-links-healthy') {
+      const sourcePaths = new Set(fix.affected_urls.map(value => { try { return new URL(value).pathname; } catch { return ''; } }));
+      const evidence = (report.private_broken_links ?? []).flatMap(group => group.sources.filter(source => sourcePaths.has(source.page_path))
+        .map(source => ({ ...source, destination: group.destination_path, status: group.status })));
+      if (evidence.length) {
+        const observed = el('ul', null, 'customer-path-list');
+        for (const item of evidence.slice(0, 12)) observed.append(el('li',
+          item.page_path + (item.labels.length ? ' · ' + item.labels.join(' / ') : '') + ' → ' + item.destination +
+          ' (' + (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
+          item.status + ')'));
+        content.append(observed);
+      }
+    }
     if (fix.affected_urls.length || spec.candidate_files.length) {
       const drawer = el('details', null, 'url-drawer');
       drawer.append(el('summary', fix.affected_urls.length ?
@@ -801,7 +861,7 @@ function viewer() {
       const entry = audited.previews[previewTab];
       const http = Number(audited.status);
       const status = http >= 400 ? 'failed' : http >= 200 ? 'passed' : 'unknown';
-      pageInfo.replaceChildren(el('span', 'HTTP ' + (audited.status ?? m.unknown), status),
+      pageInfo.replaceChildren(el('span', (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
         el('span', ' · '), el('code', audited.cluster_id ?? m.unknown));
       if (previewTab === 'ai_markdown') {
         const card = el('article', null, 'mock-ai');
@@ -818,7 +878,7 @@ function viewer() {
         stage.replaceChildren(card);
         return;
       }
-      const address = entry.display_url || entry.url || audited.url;
+      const address = report.target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
       const citation = el('cite');
       citation.append(link(address));
       const heading = el('h3', entry.title);
@@ -844,13 +904,13 @@ function viewer() {
         const card = el('article', null, 'mock-og');
         const text = el('div', null, 'og-text');
         let domain = address;
-        try { domain = new URL(address).hostname || address; } catch {}
+        try { domain = report.target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
         text.append(link(address, domain), heading, description);
         card.append(previewMedia(image, 'og-media'), text);
         stage.replaceChildren(card);
       }
     }
-    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + item.url]), String(page),
+    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
       value => { page = Number(value); redraw(); }), pageInfo);
     panel.append(controls, tabBar(previewTabs, previewTab, m.preview, key => {
       previewTab = key;
@@ -1140,6 +1200,10 @@ function fallback(report, m, lang) {
 }
 
 const css = `
+.customer-path-list { margin: .65rem 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.customer-path-list li { margin: .35rem 0; }
+.customer-path-source { display: block; font-size: .9em; color: var(--muted); }
+
 ${reportThemeCss}:root {
   --mock-paper: #FFFFFF;
   --mock-border: #DADCE0;

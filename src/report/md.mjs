@@ -33,6 +33,25 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
   return finish(lines);
 }
 
+function customerPaths(report, lang) {
+  const links = report.private_broken_links ?? [];
+  if (!links.length) return [];
+  const ko = lang === 'ko';
+  const staticFiles = report.target.preview_source === 'static_files';
+  const lines = ['## ' + (ko ? '고객 행동 경로 확인' : 'Check customer action paths'), '',
+    ko ? '고객의 주요 행동과 관련 있는 링크라면 기술 점수와 별도로 먼저 확인하세요. 실제 문의·결제 실패나 매출 손실은 확인되지 않았습니다.' :
+      'If a broken link affects a key customer task, check it regardless of its technical score. Actual inquiry/payment failures and lost sales are not established.', ''];
+  for (const group of links.slice(0, 10)) {
+    const status = staticFiles ? (ko ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ';
+    lines.push('- ' + code(group.destination_path) + ' (' + status + group.status + ')');
+    for (const source of group.sources.slice(0, 5)) {
+      lines.push('  - ' + code(source.page_path) + (source.labels.length ? ' — ' + source.labels.map(code).join(' / ') : ''));
+    }
+    if (group.source_count > 5) lines.push('  - ... (+' + (group.source_count - 5) + ')');
+  }
+  return [...lines, ''];
+}
+
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const lines = ['# ' + m.report, '', literal(report.target.url), '',
@@ -46,7 +65,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     for (const warning of handoff.warnings ?? []) lines.push('- ' + m.sitebrew[warning.code]);
     lines.push('');
   }
-  lines.push('## ' + m.planes, '');
+  lines.push(...customerPaths(report, lang), '## ' + m.planes, '', lang === 'ko' ? '점수는 측정된 진단 항목의 상태이며 매출·전환율·고객 만족도 점수가 아닙니다. 미확인 항목이 많을수록 판단 범위가 제한됩니다.' : 'Scores describe measured checks, not sales, conversion rates or customer satisfaction. Unknown checks limit the conclusions.', '');
   if (report.render?.lab_cwv) {
     const { lcp_ms, cls } = report.render.lab_cwv;
     const lcpGrade = lcp_ms == null ? m.unknown : lcp_ms <= 2500 ? m.grades.lcpGood : lcp_ms <= 4000 ? m.grades.lcpWarn : m.grades.lcpPoor;
@@ -133,7 +152,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
 
 export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
-  const lines = ['# ' + m.fixes, '', '## ' + m.clusters, ''];
+  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters, ''];
   for (const fix of rank(report)) {
     const spec = fix.fix_spec;
     const urls = fix.affected_urls ?? [];

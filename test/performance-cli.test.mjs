@@ -32,3 +32,16 @@ test('performance CLI writes a new offline summary without printing private prov
   assert.equal(await main(args, io), 1, 'never overwrite the existing output directory');
   assert.equal(await readFile(join(cwd, 'owner-export.json'), 'utf8'), payload);
 });
+
+
+test('beginner owner example is valid aggregate input without real identities', async t => {
+  const doc = await readFile(new URL('../skills/optbrew/references/owner-telemetry.md', import.meta.url), 'utf8');
+  const section = doc.split('## Beginner:')[1];
+  const payload = JSON.parse(section.match(/```json\s*([\s\S]+?)```/)[1]);
+  assert.equal(payload.rows[0].source,'operator_file');
+  assert.equal(payload.rows[0].account,'example');
+  const {buildMetricLedger} = await import('../src/performance/ledger.mjs');
+  assert.equal(buildMetricLedger(payload.rows)[0].value,5);
+  assert.match(section,/synthetic learning example/);
+  assert.match(section,/Do not import it in an actual site report/);
+});

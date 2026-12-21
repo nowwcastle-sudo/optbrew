@@ -28,7 +28,7 @@ Use optbrew to diagnose a service business, store or hybrid site. Treat discover
 
 If a sandbox does not permit loopback, do not disable sandbox/security controls. Use `optbrew preview --dir <approved-static-build> --static-preview --out <report-folder>` explicitly. This reads bounded HTML/text/XML files through an isolated resolver, never starts a server or browser, and makes no network calls. It does not execute scripts, prove HTTP behavior, rendered journeys, CWV, indexing or conversions; route/status values are synthetic and release readiness is blocked. It ignores project config, rejects live/proxy/owner-data/judge/CI options, supports `--only`, and is comparable only with equivalent static-file reports. Use an authorized live preview separately for remaining evidence.
 
-Store repeated settings in optbrew.config.json. Preserve scope across comparisons. A higher or lower score alone is not proof of an actual outcome.
+Store repeated settings in optbrew.config.json. Preserve scope across comparisons. A higher or lower score alone is not proof of an actual outcome. Technical severity and the operator's business priority are distinct: check any confirmed broken inquiry/checkout/booking destination relevant to the stated goal, without claiming the visitor actually failed or changing the technical severity. Group links with a common destination while retaining the affected pages and available observed anchor labels.
 
 ## Sitebrew handoff and technical or semantic checks
 
@@ -49,7 +49,7 @@ Open report.html and the offline evidence report; check verified findings, actua
 Technical and semantic audits require no accounts. For actual performance, prefer an already available user-approved reporting source if its property, period and measurement definition can be verified. If access is unavailable, offer file import rather than pretending a connection exists. The standalone connection process is separate; this directory skill never handles private access details.
 
 1. **Local search summary/export:** use an existing Search Console or Search Advisor export with `--gsc` / `--naver`; transcribe only a clearly legible user-provided date range, clicks and impressions. For Naver, guide the manual steps in [owner telemetry](references/owner-telemetry.md) first; do not promise a direct API or native export.
-2. **Aggregate performance:** `performance --import <aggregate.json> --out <folder>` for an authorized normalized aggregate. Separate advertising clicks, organic clicks, site sessions, actual inquiries, actual visits, orders and sales. Preserve verified source, scope, dates, coverage, confirmed zero and unknown.
+2. **Aggregate performance:** use the beginner synthetic example and verified-aggregate guidance in [owner telemetry](references/owner-telemetry.md). Offer to prepare the file for the operator from confirmed totals, not ask them to manipulate JSON. `performance --import <aggregate.json> --out <folder>` for an authorized normalized aggregate. Separate advertising clicks, organic clicks, site sessions, actual inquiries, actual visits, orders and sales. Preserve verified source, scope, dates, coverage, confirmed zero and unknown.
 3. **Real-user field metrics:** optional separately configured standalone measurement; distinguish from local lab metrics.
 
 Account-specific client setup is not needed for public audits or local exports. Where a verified public connection is offered, each operator selects their own authorized property. Do not present a development connection as the public service.

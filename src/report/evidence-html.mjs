@@ -157,6 +157,13 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
           'The affected pages returned 404. Restore the pages or point the links to the right destination.')
         : (guideFor(id)?.[pair + 1] ?? b.appendix)) + '</p></div></li>';
   }).join('');
+  // Shareable report: guide operators to the relevant check without leaking private URL or anchor text.
+  const ownerPathHint = issues.some(([id]) => id === 'internal-links-healthy' || id === 'conversion-routes-present') ?
+    '<p class="sub">' + esc(lang === 'ko'
+      ? '문의·예약·구매에 관련된 경로 오류라면 기술 등급 순서와 별도로 먼저 확인하세요. 실제 문의·결제 실패나 매출 손실을 입증한 것은 아닙니다.'
+      : 'If an observed link or action affects inquiries, booking or purchase, check it independently of the technical severity order. Actual conversion failures or lost sales are not established.') +
+    (issues.some(([id]) => id === 'internal-links-healthy') ? ' <a href="#proof-internal-links-healthy">' +
+      esc(lang === 'ko' ? '링크 근거 보기' : 'See link evidence') + '</a>' : '') + '</p>' : '';
   const pending = unknown.slice(0, 4).map(([id, rows]) => {
     const note = rows.map(row => labelsFor(row.reason) || (row.gaps ?? []).map(labelsFor).filter(Boolean).join(' · ')).filter(Boolean)[0];
     return '<li><h3><a href="#proof-' + code(id) + '">' + esc(title(id)) + '</a></h3><p>' +
@@ -207,7 +214,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
     info(b.date, stamp) + '</dl></div></div></header>' +
     '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +
     '<section class="panel" id="fix-first"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
-    '</p><p class="sub">' + esc(m.privacy) + '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
+    '</p><p class="sub">' + esc(m.privacy) + '</p>' + ownerPathHint + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
     (issues.length > 5 ? '<p class="sub">' + esc(b.more) + '</p>' : '') + '</section>' +
     '<section class="panel" id="verify-first"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
     esc(b.verificationHint) + '</p>' + (pending ? '<ul class="verify-list">' + pending + '</ul>' : '<p>' + esc(b.emptyUnknown) + '</p>') +

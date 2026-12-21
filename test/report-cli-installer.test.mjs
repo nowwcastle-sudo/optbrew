@@ -111,6 +111,37 @@ function viewerHarness(data) {
   return { copied, document, find, nodes, click: label => find('button', label).events.click() };
 }
 
+test('owner report groups observed broken destinations without changing technical priority or sharing private routes', async () => {
+  const origin = 'https://static-preview.invalid';
+  const pages = ['/', '/details.html'].map(path => ({url: origin + path, status: 200,
+    html: '<html><a href="/checkout.html?key=private-value">Buy now</a></html>'}));
+  const pageClusters = clusterPages(pages);
+  const checks = [
+    {check_id:'index-meta-noindex',status:'fail',url:pages[1].url,severity:'P0',applicable:true},
+    ...pages.map(page=>({check_id:'internal-links-healthy',status:'fail',url:page.url,severity:'P1',applicable:true,
+      evidence:{issues:[{reason:'broken_link',href:origin+'/checkout.html?key=private-value',status:404}]}})),
+  ];
+  const report = buildReportJson({target:{url:origin+'/',class:'preview',preview_source:'static_files',lang:'en',engines:['google']},
+    scores:scoreAudit({pages,clusters:pageClusters,checks}),pages,pageClusters,checks,sieve_anomalies:[]});
+  assert.equal(report.private_broken_links.length,1);
+  assert.deepEqual(report.private_broken_links[0],{destination_path:'/checkout.html',status:404,
+    source_count:2,sources:[{page_path:'/',labels:['Buy now']},{page_path:'/details.html',labels:['Buy now']}]});
+  assert.equal(report.clusters.find(row=>row.check_id==='index-meta-noindex').severity,'P0');
+  const html=renderReportHtml(report);
+  const data=html.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  const viewer=viewerHarness(data);
+  assert.ok(viewer.find('h2','Check inquiry and purchase link destinations'));
+  assert.ok(viewer.find('h2','Highest technical priority'));
+  assert.ok(viewer.find('strong','/checkout.html · File resolution 404'));
+  assert.ok(viewer.find('span','/details.html — Buy now'));
+  assert.ok(!viewer.nodes().some(node=>node.href?.includes('static-preview.invalid')));
+  assert.ok(viewer.find('p','This does not establish actual inquiry or payment failure, or lost sales.'));
+  assert.match(renderFixesMarkdown(report), /File resolution 404/);
+  assert.match(renderReportMarkdown(report), /Scores describe measured checks, not sales/);
+  const {renderEvidenceHtml}=await import('../src/report/evidence-html.mjs');
+  assert.doesNotMatch(renderEvidenceHtml(report),/checkout\.html|Buy now|private-value/);
+});
+
 test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and noscript', async () => {
   const report = sampleReport();
   for (const messages of [ko, en]) {

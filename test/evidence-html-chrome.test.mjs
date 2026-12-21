@@ -120,16 +120,21 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(Buffer.from((await send('Page.printToPDF',{printBackground:true})).data,'base64').subarray(0,5).toString(),'%PDF-');
 
     const targetUrl='https://fixture.example/';
-    const samplePages=[{url:targetUrl,status:200,renderedChars:80,html:'<html><head><title>Example</title></head><main><h1>Sample</h1><p>Local fixture content.</p></main></html>'}];
+    const samplePages=[{url:targetUrl,status:200,renderedChars:80,html:'<html><head><title>Example</title></head><main><h1>Sample</h1><p>Local fixture content.</p><a href="/checkout.html">Buy now</a></main></html>'}];
     const sampleClusters=clusterPages(samplePages);
-    const scores=scoreAudit({pages:samplePages,clusters:sampleClusters,checks:[{check_id:'index-meta-noindex',status:'fail',url:targetUrl,severity:'P0',applicable:true}]});
-    const mainReport=buildReportJson({target:{url:targetUrl,class:'production',lang:'ko',engines:['google']},repoDir:'.',scores,pages:samplePages,pageClusters:sampleClusters});
+    const checks=[{check_id:'index-meta-noindex',status:'fail',url:targetUrl,severity:'P0',applicable:true},
+      {check_id:'internal-links-healthy',status:'fail',url:targetUrl,severity:'P1',applicable:true,
+        evidence:{issues:[{reason:'broken_link',href:targetUrl+'checkout.html',status:404}]}}];
+    const scores=scoreAudit({pages:samplePages,clusters:sampleClusters,checks});
+    const mainReport=buildReportJson({target:{url:targetUrl,class:'production',lang:'ko',engines:['google']},repoDir:'.',scores,pages:samplePages,pageClusters:sampleClusters,checks});
     const mainFile=join(profile,'main-report.html');
     await writeFile(mainFile,renderReportHtml(mainReport,{lang:'ko'}));
     await send('Page.navigate',{url:pathToFileURL(mainFile).href});
     for(let n=0;n<100&&await value('!document.querySelector(".operator-start-guide")');n++)await delay(40);
     assert.equal(await value('!!document.querySelector(".operator-start-guide")'),true);
     assert.equal(await value('document.querySelector(".tour-nudge").hidden'),true);
+    assert.ok(await value('document.querySelector(".customer-path-check").textContent.includes("/checkout.html")'));
+    assert.ok(await value('document.querySelector(".customer-path-check").textContent.includes("Buy now")'));
     for(const width of [320,390,1280]){
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});
       assert.ok(await value('document.documentElement.scrollWidth <= '+width),'main report width '+width);
@@ -148,6 +153,9 @@ test('shareable evidence works offline at narrow widths, by keyboard and in prin
     assert.equal(await value('document.activeElement.className'),'tour-button');
     assert.equal(await value('document.querySelector(".workspace").hasAttribute("inert")'),false);
 
+    await value('document.querySelector(".customer-path-check button").focus();document.querySelector(".customer-path-check button").click();true');
+    assert.ok(await value('document.querySelector(".fix-row").textContent.includes("/checkout.html")'));
+    assert.equal(await value('document.querySelectorAll(".fix-row").length'),1);
     assert.deepEqual(requests.filter(url => /^https?:/i.test(url)), []);
   } finally {
     if (ws?.readyState === WebSocket.OPEN) {
