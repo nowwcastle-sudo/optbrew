@@ -76,6 +76,10 @@ export function buildDiscoveryEvidence({ pages, sitemapCoverage, target, seedPat
     const url = pageUrl(page);
     const parsed = typeof url === 'string' ? URL.parse(url) : null;
     if (!parsed || parsed.origin !== origin || page.status < 200 || page.status >= 300 || !isHtml(page)) return [];
+    if (target.preview_source === 'static_files') return [
+      { page_index, ...observation('sitemap-url-coverage', 'unknown', 'sitemap_collection_unverified') },
+      ...engines.map(engine => ({ page_index, engine, ...assessEngineIndex({ url, engine }) })),
+    ];
     const canonical = canonicalLink(page.html);
     const canonicalUrl = canonical && URL.parse(canonical, parsed);
     const alternate = canonicalUrl && webIdentity(canonicalUrl.href) !== webIdentity(url);

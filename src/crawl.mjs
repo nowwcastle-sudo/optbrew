@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { sha256 } from './cas.mjs';
 import { isSensitiveRepoPath } from './secrets.mjs';
-import { createReadStream, lstatSync, realpathSync, statSync } from 'node:fs';
+import { constants, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
@@ -36,14 +36,13 @@ function forbidden() {
 
 function createPreviewFileResolver({ dir, spaFallback = false, strict = false }) {
   if (strict) {
-    // Do not follow junctions or symbolic links, including the selected root's ancestors.
+    // Resolve trusted OS-level parent aliases (e.g. macOS /var). The selected
+    // directory itself and every descendant must not be a symbolic link.
+    if (typeof dir !== 'string' || !dir) throw new Error('static preview directory required');
     const chosen = resolvePath(dir);
     if (dirname(chosen) === chosen) throw forbidden();
     if (/^[\\/]{2}/.test(chosen)) throw forbidden();
-    for (let path = chosen; ; path = dirname(path)) {
-      if (lstatSync(path).isSymbolicLink()) throw forbidden();
-      if (dirname(path) === path) break;
-    }
+    if (lstatSync(chosen).isSymbolicLink()) throw forbidden();
   }
   const root = realpathSync(dir);
   if (strict && /^[\\/]{2}/.test(root)) throw forbidden();
@@ -59,10 +58,10 @@ function createPreviewFileResolver({ dir, spaFallback = false, strict = false })
   }
 
   function findFile(candidate) {
+    const inside = relative(root, candidate);
+    if (!allowed(inside)) throw forbidden();
+    contained(candidate);
     if (strict) {
-      const inside = relative(root, candidate);
-      if (!allowed(inside)) throw forbidden();
-      contained(candidate);
       for (let path = root, i = 0, parts = inside.split(sep); i < parts.length; i++) {
         path = resolvePath(path, parts[i]);
         try { if (lstatSync(path).isSymbolicLink()) throw forbidden(); }
@@ -83,10 +82,12 @@ function createPreviewFileResolver({ dir, spaFallback = false, strict = false })
         if (ancestor === root || (error.code !== 'ENOENT' && error.code !== 'ENOTDIR')) throw error;
       }
     }
-    if (strict && !allowed(relative(root, real))) throw forbidden();
-    const stat = statSync(real);
-    if (strict && stat.isFile() && (stat.nlink !== 1 || !['.html', '.htm', '.txt', '.xml'].includes(extname(real).toLowerCase()))) throw forbidden();
-    return stat.isFile() ? { real, size: stat.size } : null;
+    if (!allowed(relative(root, real))) throw forbidden();
+    const stat = statSync(real, {bigint:true});
+    // A hardlinked file may disclose bytes from an unrelated directory.
+    if (stat.isFile() && stat.nlink !== 1n) throw forbidden();
+    return stat.isFile() ? { real, size: Number(stat.size), dev: stat.dev, ino: stat.ino,
+      supported: !strict || ['.html', '.htm', '.txt', '.xml'].includes(extname(real).toLowerCase()) } : null;
   }
 
   return (rawPath, accept = '') => {
@@ -102,13 +103,35 @@ function createPreviewFileResolver({ dir, spaFallback = false, strict = false })
       if (spaFallback && /\btext\/html\b/i.test(accept ?? '')) {
         candidates.push(resolvePath(root, '200.html'), resolvePath(root, 'index.html'));
       }
-      let file;
       for (const candidate of candidates) {
-        file = findFile(candidate);
-        if (file) break;
+        const file = findFile(candidate);
+        if (file) {
+          const directoryIndex = !pathname.endsWith('/') && candidate === resolvePath(base, 'index.html');
+          return {...file, directoryIndex};
+        }
       }
-      return file;
+      return null;
   };
+}
+
+// Open without following a replaced leaf symlink and bind the opened descriptor
+// to the exact file identity observed inside the selected root. Verify pathname
+// and link count again before reading any bytes; this also rejects swapped parents.
+async function openPreviewFile(file) {
+  let handle;
+  try {
+    handle = await open(file.real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stat = await handle.stat({bigint:true});
+    const current = lstatSync(file.real, {bigint:true});
+    if (!stat.isFile() || stat.nlink !== 1n || stat.dev !== file.dev || stat.ino !== file.ino ||
+        realpathSync(file.real) !== file.real || !current.isFile() || current.nlink !== 1n ||
+        current.dev !== stat.dev || current.ino !== stat.ino) throw forbidden();
+    return {handle, size:Number(stat.size)};
+  } catch (error) {
+    await handle?.close();
+    if (['ELOOP', 'ENOENT', 'ENOTDIR'].includes(error.code)) throw forbidden();
+    throw error;
+  }
 }
 
 export async function startPreviewServer({ dir, spaFallback = false }) {
@@ -119,12 +142,15 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
     try {
       const file = resolveFile(request.url, request.headers.accept);
       if (!file) return end(404);
-      response.writeHead(200, {
-        'Content-Type': mime[extname(file.real).toLowerCase()] ?? 'application/octet-stream',
-        'Content-Length': file.size, 'X-Content-Type-Options': 'nosniff',
-      });
-      if (request.method === 'HEAD') response.end();
-      else await pipeline(createReadStream(file.real), response);
+      const {handle, size} = await openPreviewFile(file);
+      try {
+        response.writeHead(200, {
+          'Content-Type': mime[extname(file.real).toLowerCase()] ?? 'application/octet-stream',
+          'Content-Length': size, 'X-Content-Type-Options': 'nosniff',
+        });
+        if (request.method === 'HEAD') response.end();
+        else await pipeline(handle.createReadStream({autoClose:false}), response);
+      } finally { await handle.close(); }
     } catch (error) {
       if (response.headersSent) response.destroy();
       else end(error.statusCode ?? (error instanceof URIError ? 400 : 500));
@@ -157,7 +183,7 @@ export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs 
     status, headers: type ? { 'content-type': type } : {}, body, decoded_encoding: true,
     wire_encoding: null, wire_sha256: sha256(body), decoded_sha256: sha256(body),
   });
-  const transport = Object.freeze({ kind: 'direct', cacheClass: 'static_file', timeoutMs, maxBytes, maxRedirects: 0,
+  const transport = Object.freeze({ kind: 'direct', cacheClass: 'static_file', timeoutMs, maxBytes, maxRedirects: 2,
     async request(target, pinned, signal) {
       signal.throwIfAborted();
       if (target.origin !== url || pinned.address !== '127.0.0.1') throw forbidden();
@@ -165,13 +191,18 @@ export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs 
       try { file = resolveFile(target.pathname); }
       catch (error) { return response(error.statusCode ?? (error instanceof URIError ? 400 : 500)); }
       if (!file) return response(404);
+      if (!file.supported) return response(415); // deliberately uninspected asset
+      if (file.directoryIndex) {
+        return {...response(301), headers:{location: target.pathname + '/' + target.search}};
+      }
       if (file.size > maxBytes) return response(413);
       let handle;
       try {
-        handle = await open(file.real, 'r');
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxBytes) return response(413);
-        const buffer = Buffer.alloc(stat.size + 1);
+        const opened = await openPreviewFile(file);
+        handle = opened.handle;
+        const size = opened.size;
+        if (size > maxBytes) return response(413);
+        const buffer = Buffer.alloc(size + 1);
         let total = 0;
         while (total < buffer.length) {
           signal.throwIfAborted();
@@ -180,8 +211,10 @@ export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs 
           total += bytesRead;
         }
         signal.throwIfAborted();
-        if (total !== stat.size) return response(409);
+        if (total !== size) return response(409);
         return response(200, buffer.subarray(0, total), mime[extname(file.real).toLowerCase()]);
+      } catch (error) {
+        return response(error.statusCode ?? 500);
       } finally { await handle?.close(); }
     },
   });
@@ -284,6 +317,7 @@ export async function crawlSite({
     // Preserve raw loopback host spelling through the initial scope check.
     const input = /^https?:\/\//i.test(raw) ? raw : String(raw).startsWith('//') ? url.protocol + raw : url;
     assertAllowedUrl(input, scope);
+    if (cacheClass === 'static_file' && url.origin !== new URL(start).origin) throw forbidden();
     return normalizeUrl(url);
   }
 
