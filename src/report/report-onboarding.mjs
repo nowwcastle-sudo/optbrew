@@ -26,12 +26,12 @@ export function renderStartGuide({lang='en',kind='audit',hasIssues=false,hasUnkn
   [null,'2. Check dates and sources','An unknown value is not zero. Check the actual window and scope.'],
   [null,'3. Compare comparable numbers','Use the same scope and time window. Plan another measurement when impact is unknown.']
  ]):(ko?[
-  [hasIssues?'#fix-first':'#verify-first',hasIssues?'1. 먼저 고칠 문제':'1. 먼저 확인할 것',hasIssues?'실제로 확인한 문제부터 우선순위 순서로 확인하세요.':'확인된 문제가 없더라도 미확인 항목이 남을 수 있습니다.'],
-  ['#verify-first','2. 확인되지 않은 항목 보기',hasUnknown?'자료가 부족한 부분입니다. 문제나 정상으로 단정하지 마세요.':'확인 필요와 검사하지 않은 항목은 결과가 아니라 검사 범위입니다.'],
+  [hasIssues?'#fix-first':'#verify-first',hasIssues?'1. 먼저 고칠 문제':'1. 먼저 확인할 것',hasIssues?'긴급(P0)·우선(P1) 문제부터 보세요. 기술 점수는 매출이나 실제 문의 건수가 아닙니다.':'확인된 문제가 없더라도 미확인 항목이 남을 수 있습니다.'],
+  ['#verify-first','2. 확인되지 않은 항목 보기',hasUnknown?'자료가 부족한 부분입니다. 문제나 정상으로 단정하지 마세요. 대표 주소(canonical), 검색 제외(noindex)는 의도부터 확인하세요.':'확인 필요와 검사하지 않은 항목은 결과가 아니라 검사 범위입니다.'],
   ['#proof-section','3. 근거 확인 후 조치 결정','수정 범위를 승인한 뒤 변경과 검증을 진행합니다. 배포 후 같은 조건으로 다시 검사하세요.']
  ]:[
-  [hasIssues?'#fix-first':'#verify-first',hasIssues?'1. Fix first':'1. Verify first',hasIssues?'Start with confirmed findings in priority order.':'Unverified items can remain even when no issues were confirmed.'],
-  ['#verify-first','2. Review what was not verified','Insufficient evidence is neither an issue nor a pass.'],
+  [hasIssues?'#fix-first':'#verify-first',hasIssues?'1. Fix first':'1. Verify first',hasIssues?'Start with urgent (P0) and high (P1) confirmed findings. A technical score is not sales or inquiries.':'Unverified items can remain even when no issues were confirmed.'],
+  ['#verify-first','2. Review what was not verified','Insufficient evidence is neither an issue nor a pass. Check whether canonical URLs and noindex exclusions are intentional.'],
   ['#proof-section','3. Review proof and decide','Approve changes first. Validate them and recheck after deployment under the same conditions.']
  ]);
  return '<aside class="start-guide" id="start-guide" aria-labelledby="start-guide-title"><h2 id="start-guide-title">'+esc(title)+'</h2><p class="guide-lead">'+esc(lead)+'</p><ol>'+

@@ -42,7 +42,7 @@ test('shareable performance HTML identifies the evidence and time without identi
   assert.notEqual(one,other);
   const both = renderPerformanceHtml(buildMetricLedger([api,file]),'ko');
   assert.match(both,/API 조회/);
-  assert.match(both,/공식 내보내기/);
+  assert.match(both,/제공된 공식 형식 파일/);
   assert.match(both,/2026-12-19 08:14 UTC/);
   assert.match(both,/7\/7일/);
   assert.doesNotMatch(both,/not-for-report|private-asset|example\.test|<script/);
@@ -62,5 +62,5 @@ test('a conflicting pair keeps each source value on a separate proof row', async
   const html = renderPerformanceHtml(buildMetricLedger([api,{...api,source:'official_file',value:9}]),'ko');
   assert.match(html,/출처 간 불일치 · 기간 비교 제외/);
   assert.match(html,/API 조회<\/strong> · 확인 · 7/);
-  assert.match(html,/공식 내보내기<\/strong> · 확인 · 9/);
+  assert.match(html,/제공된 공식 형식 파일<\/strong> · 확인 · 9/);
 });

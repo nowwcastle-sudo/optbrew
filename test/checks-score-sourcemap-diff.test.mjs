@@ -516,6 +516,10 @@ test('Source Map applies topology, containment, file limits and secret scrubbing
   await writeFile(join(repo, 'src', 'app', 'pricing', 'page.mjs'), 'Specific pricing mismatch');
   await writeFile(join(repo, 'src', 'app', 'pricing', 'template.mjs'), 'Common pricing content');
   await writeFile(join(repo, 'tests', 'match.mjs'), 'Unique Brand Title');
+  for (const host of ['.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi']) {
+    await mkdir(join(repo, host, 'skills', 'optbrew'), { recursive: true });
+    await writeFile(join(repo, host, 'skills', 'optbrew', 'layout.mjs'), 'Unique Brand Title Specific pricing mismatch Common pricing content');
+  }
   await writeFile(join(repo, '.env'), 'Unique Brand Title');
   await writeFile(join(repo, 'storage.key'), 'Unique Brand Title');
   await writeFile(join(repo, 'overflow.txt'), 'Unique Brand Title' + 'z'.repeat(512 * 1024));

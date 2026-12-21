@@ -9,7 +9,7 @@ import { messages as ko } from '../i18n/ko.mjs';
 const labels = {
   en: {
     title: 'Audit evidence', intro: 'Check the findings first. Not tested and unknown do not mean passed.',
-    privacy: 'This shareable file uses page numbers. The full private report maps them to audited pages.',
+    privacy: 'This shareable file hides addresses. Open report.html privately, find the page preview selector, and match the Page number to its address.',
     jump: 'Skip to findings', catalog: 'Check coverage', details: 'Evidence by check', next: 'Next step', source: 'Source',
     why: 'Evidence status', page: 'Page', site: 'Site or unmatched page', measurement: 'Measured values', collected: 'Observation time (UTC)',
     confirmed_issue: 'Confirmed finding', partial: 'Partly verified', unknown: 'Unknown', pass: 'Pass',
@@ -30,7 +30,7 @@ const labels = {
   },
   ko: {
     title: '홈페이지 감사 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
-    privacy: '공유용 문서는 페이지 번호만 표시합니다. 주소는 전체 보고서에서 확인하세요.',
+    privacy: '공유용 문서는 주소를 숨깁니다. 비공개 전체 보고서(report.html)의 페이지 미리보기 선택 목록에서 같은 번호의 주소를 확인하세요.',
     jump: '검사 근거로 바로 가기', catalog: '검사 범위', details: '항목별 근거', next: '다음 조치', source: '근거 출처',
     why: '판정 근거', page: '페이지', site: '사이트 또는 연결되지 않은 페이지', measurement: '측정값', collected: '관찰 시각 (UTC)',
     confirmed_issue: '확인된 문제', partial: '부분 확인', unknown: '미확인', pass: '통과',
@@ -207,7 +207,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
     info(b.date, stamp) + '</dl></div></div></header>' +
     '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +
     '<section class="panel" id="fix-first"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
-    '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
+    '</p><p class="sub">' + esc(m.privacy) + '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
     (issues.length > 5 ? '<p class="sub">' + esc(b.more) + '</p>' : '') + '</section>' +
     '<section class="panel" id="verify-first"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
     esc(b.verificationHint) + '</p>' + (pending ? '<ul class="verify-list">' + pending + '</ul>' : '<p>' + esc(b.emptyUnknown) + '</p>') +

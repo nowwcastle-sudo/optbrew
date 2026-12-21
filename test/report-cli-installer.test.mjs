@@ -130,7 +130,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
   assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
-  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Ship Readiness[\s\S]*Plane 1[\s\S]*&lt;script&gt;/);
+  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Technical risk in audited scope[\s\S]*Urgent finding[\s\S]*Plane 1[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
   assert.equal(previews.google_serp.title.length, 60);
   assert.equal(previews.naver_serp.title.length, 38);
@@ -645,4 +645,19 @@ test('installer refuses linked ancestors and all Windows project-scope commands 
     await uninstall(project);
     assert.ok(!existsSync(join(ownerScope, '.optbrew', 'installs', 'project')));
   }
+});
+
+test('command-specific help is safe and useful without starting a session', async () => {
+  const options = { transport: { request() { throw new Error('help must not request a website'); } } };
+  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['monitor','--help'], ['install','--help']]) {
+    const result = await cli(args, options);
+    assert.equal(result.code, 0, args.join(' '));
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, /optbrew/);
+  }
+  const preview = await cli(['preview','--help'], options);
+  assert.match(preview.stdout, /--dir <local-demo-folder>/);
+  assert.match(preview.stdout, /report\.html/);
+  assert.match(preview.stdout, /No Google login/);
+  assert.notEqual((await cli(['unknown-command','--help'], options)).code, 0);
 });

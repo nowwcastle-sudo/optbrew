@@ -59,7 +59,7 @@ export function importAggregateMetrics(content) {
     if (!row || typeof row !== 'object' || Object.hasOwn(row, 'source')) {
       throw new TypeError('The file source is assigned at import');
     }
-    return normalizeMetricRow({ ...row, source: 'official_file' });
+    return normalizeMetricRow({ ...row, source: 'operator_file' });
   });
 }
 

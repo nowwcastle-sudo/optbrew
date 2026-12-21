@@ -23,6 +23,10 @@ test('performance CLI writes a new offline summary without printing private prov
   const html = await readFile(join(cwd, 'report', 'performance.html'), 'utf8');
   assert.match(html, /Search clicks/);
   assert.match(html, /Delayed/);
+  assert.match(html, /Operator-supplied aggregate file/);
+  assert.match(html, /Provided value/);
+  assert.match(html, /File origin and values have not been independently verified/);
+  assert.doesNotMatch(html, /Official export/);
   assert.match(html, /America\/Los_Angeles/);
   assert.doesNotMatch(html, /internal-acct|internal-web|private-cohort|<script|https?:\/\//);
   assert.equal(await main(args, io), 1, 'never overwrite the existing output directory');

@@ -849,7 +849,7 @@ function viewer() {
         stage.replaceChildren(card);
       }
     }
-    controls.append(select(m.page, report.pages.map((item, i) => [String(i), item.url]), String(page),
+    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + item.url]), String(page),
       value => { page = Number(value); redraw(); }), pageInfo);
     panel.append(controls, tabBar(previewTabs, previewTab, m.preview, key => {
       previewTab = key;

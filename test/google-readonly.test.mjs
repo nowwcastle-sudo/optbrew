@@ -47,7 +47,7 @@ test('aggregate import uses file provenance instead of a caller-supplied API cla
   const rows = await readGooglePerformance({ binding: gsc, ...window, collected_at: date }, async () =>
     ({ rows: [{ clicks: 4, impressions: 9 }] }));
   const packet = JSON.stringify({ version: 1, rows: rows.map(({ source, ...row }) => row) });
-  assert.equal(importAggregateMetrics(packet)[0].source, 'official_file');
+  assert.equal(importAggregateMetrics(packet)[0].source, 'operator_file');
   assert.throws(() => importAggregateMetrics(JSON.stringify({ version: 1, rows })), /source/);
 });
 
