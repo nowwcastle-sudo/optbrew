@@ -10,10 +10,10 @@ const safe= (value,max) => typeof value==='string' && value.length>0 && value.le
 export function desktopClientConfig(client) {
  const config=client?.installed;
  if (!config || !/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(config.client_id ?? '') ||
-     !safe(config.client_secret,512) ||
+     (config.client_secret!==undefined&&!safe(config.client_secret,512)) ||
      (config.auth_uri && !['https://accounts.google.com/o/oauth2/auth',auth].includes(config.auth_uri)) ||
      (config.token_uri && config.token_uri!==token)) throw new TypeError('Select an approved Google Desktop OAuth client file');
- return {id:config.client_id,secret:config.client_secret};
+ return {id:config.client_id,secret:config.client_secret??null};
 }
 export function readOnlyGoogleScope(provider) {
  return Object.hasOwn(scopes,provider)?scopes[provider]:null;
@@ -84,7 +84,7 @@ export async function desktopGoogleGrant({binding,client,announce,fetcher=global
  try {
    data=await tokenJson(await fetcher(token,{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
      headers:{'content-type':'application/x-www-form-urlencoded','accept':'application/json'},
-     body:new URLSearchParams({code,client_id:config.id,client_secret:config.secret,redirect_uri:redirect,
+     body:new URLSearchParams({code,client_id:config.id,...(config.secret&&{client_secret:config.secret}),redirect_uri:redirect,
        grant_type:'authorization_code',code_verifier:verifier}).toString()}));
  } catch {throw new Error('Google OAuth token exchange unavailable');}
  const granted=typeof data?.scope==='string'?data.scope.trim().split(/\s+/):[];

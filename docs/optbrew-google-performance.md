@@ -1,6 +1,6 @@
 # Read-only Google performance connections
 
-Optbrew's intended public flow is **website URL → Google account selection and consent → matching properties → explicit scope approval → local report**. A public dedicated OAuth app is in preparation. General operators should not need to create their own Google Cloud project or distribute OAuth credentials.
+Optbrew's intended public flow is **website URL → Google account selection and consent → matching properties → explicit scope approval → local report**. A public dedicated OAuth app is in preparation. General operators should not need to create their own Google Cloud project or distribute OAuth credentials. The public CLI entry will omit --oauth-client and use a release-maintained approved native client identity only. Until the public app passes verification, this route stops before authorization and explains the offline export alternative. The developer test path remains explicit.
 
 ## Developer testing (not the public onboarding flow)
 

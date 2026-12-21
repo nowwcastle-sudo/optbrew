@@ -69,3 +69,21 @@ test('CLI refuses to start consent from noninteractive input',async()=>{
    '--start','2026-12-10','--end','2026-12-11','--out','never-created'],{encoding:'utf8'});
  assert.notEqual(result.status,0);assert.match(result.stderr,/interactive terminal/i);
 });
+
+test('public Desktop OAuth config can use PKCE without a client secret; only approved public config is default',async()=>{
+ const {desktopClientConfig}=await import('../src/performance/google-desktop-oauth.mjs');
+ const {publicGoogleClientConfig}=await import('../src/performance/google-public-client.mjs');
+ assert.equal(desktopClientConfig({installed:{client_id:'fixture.apps.googleusercontent.com'}}).secret,null);
+ assert.throws(()=>publicGoogleClientConfig(),/public.*verification|not available/i);
+ assert.throws(()=>publicGoogleClientConfig({status:'testing',client_id:'fixture.apps.googleusercontent.com'}),/public.*verification|not available/i);
+ assert.deepEqual(publicGoogleClientConfig({status:'verified',client_id:'fixture.apps.googleusercontent.com',scopes:['https://www.googleapis.com/auth/webmasters.readonly','https://www.googleapis.com/auth/analytics.readonly']}),{installed:{client_id:'fixture.apps.googleusercontent.com'}});
+});
+
+test('public PKCE-only token exchange does not send a secret',async()=>{
+ let count=0;
+ const grant=await desktopGoogleGrant({binding,client:{installed:{client_id:'fixture.apps.googleusercontent.com'}},
+  announce:async link=>{const u=new URL(link);const cb=new URL(u.searchParams.get('redirect_uri'));cb.searchParams.set('state',u.searchParams.get('state'));cb.searchParams.set('code','fixture-code');assert.equal((await fetch(cb)).status,200);},
+  fetcher:async(url,opts)=>{count++;const params=new URLSearchParams(opts.body);assert.equal(url,'https://oauth2.googleapis.com/token');assert.equal(params.has('client_secret'),false);assert.ok(params.get('code_verifier').length>=43);return new Response(JSON.stringify({access_token:'fixture-token-value',scope,expires_in:3600,token_type:'Bearer'}),{headers:{'Content-Type':'application/json'}});}
+ });
+ assert.equal(count,1);assert.deepEqual(grant.scopes,[scope]);
+});
