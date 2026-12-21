@@ -105,7 +105,7 @@ export function renderPerformanceHtml(rows, lang = 'en') {
     (content || '<p>' + esc(labels.no_data) + '</p>') + '</main></html>\n';
 }
 
-export async function writePerformanceReport({ file, outDir, lang }) {
+export async function readAggregateFile(file) {
   const handle = await open(file, 'r');
   let text;
   try {
@@ -122,7 +122,13 @@ export async function writePerformanceReport({ file, outDir, lang }) {
     if (!remaining) throw new TypeError('Aggregate file exceeds limits');
     text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, buffer.length - remaining));
   } finally { await handle.close(); }
-  const rows = buildMetricLedger(importAggregateMetrics(text));
+  return importAggregateMetrics(text);
+}
+export async function writePerformanceReport({file,outDir,lang}) {
+  return writePerformanceRows({rows:await readAggregateFile(file),outDir,lang});
+}
+export async function writePerformanceRows({rows:input,outDir,lang}) {
+  const rows=buildMetricLedger(input);
   const content = renderPerformanceHtml(rows, lang);
   await mkdir(outDir);
   const html = join(outDir, 'performance.html');
