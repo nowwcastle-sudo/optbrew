@@ -40,9 +40,16 @@ function binding(settings) {
 export function advanceMonitor({ settings = {}, state, sample } = {}) {
   const quiet = (state, health) => ({ state, health, notification: null });
   if (!validSettings(settings)) return quiet(null, 'disabled');
-  if (settings.paused === true) return quiet(null, 'paused');
   const key = binding(settings);
   const previous = state?.binding === key && state.checks && typeof state.checks === 'object' ? state : { binding: key, checks: {} };
+  if (settings.paused === true) {
+    // A pause interrupts confirmation, not the incident or the observation watermark.
+    const pending = Object.entries(previous.checks).filter(([, row]) => row?.consecutive > 0);
+    if (pending.length === 0) return quiet(previous, 'paused');
+    const checks = { ...previous.checks };
+    for (const [issue, row] of pending) checks[issue] = { ...row, consecutive: 0 };
+    return quiet({ binding: key, checks }, 'paused');
+  }
   if (!sample || sample.target !== settings.target || sample.environment !== settings.environment ||
       sample.runner_id !== settings.runner_id || !settings.checks.includes(sample.check_id) ||
       !id(sample.id) || !id(sample.scope) || !id(sample.finding_key) || !Number.isFinite(time(sample.observed_at))) return quiet(previous, 'unverified_input');
@@ -54,7 +61,9 @@ export function advanceMonitor({ settings = {}, state, sample } = {}) {
   const next = {
     scope: sample.scope, last_id: sample.id, last_at: sample.observed_at,
     consecutive: same && Number.isInteger(check.consecutive) ? check.consecutive : 0,
-    opened: same && check.opened === true,
+    // Accept the earlier single-scope state without dropping an already open incident.
+    open_scopes: Array.isArray(check?.open_scopes) ? check.open_scopes :
+      check?.opened === true && id(check.scope) ? [check.scope] : [],
   };
   const publish = (type, health) => ({
     state: { binding: key, checks: { ...previous.checks, [issueKey]: next } },
@@ -65,8 +74,8 @@ export function advanceMonitor({ settings = {}, state, sample } = {}) {
     return publish(null, unresolved.has(sample.measurement) ? sample.measurement : 'incomplete');
   }
   if (sample.verdict === 'healthy') {
-    const notify = next.opened;
-    next.opened = false;
+    const notify = next.open_scopes.includes(sample.scope);
+    if (notify) next.open_scopes = next.open_scopes.filter(scope => scope !== sample.scope);
     next.consecutive = 0;
     return publish(notify ? 'recovery' : null, 'healthy');
   }
@@ -75,8 +84,10 @@ export function advanceMonitor({ settings = {}, state, sample } = {}) {
     return publish(null, 'not_important_or_unverified');
   }
   next.consecutive = Math.min(next.consecutive + 1, 2);
-  if (next.consecutive < 2 || next.opened) return publish(null, 'watching');
-  next.opened = true;
+  if (next.consecutive < 2 || next.open_scopes.includes(sample.scope)) return publish(null, 'watching');
+  // Never evict an open incident to make space for another alert.
+  if (next.open_scopes.length >= 100) return publish(null, 'state_limit');
+  next.open_scopes = [...next.open_scopes, sample.scope];
   return publish('regression', 'alert');
 }
 

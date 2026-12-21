@@ -17,3 +17,8 @@
 - Rollout status requires evidence for the exact target and revision on each distinct surface; production verification and a later independent observation are separate.
 - Monitoring is an opted-in decision engine. Two distinct comparable observations of the same material finding are required. Different scopes or approved destinations do not share candidates. Missing, duplicate, paused and offline runs cannot produce alerts. Confirmed recovery is separate.
 - The storage interface commits the state and a bounded outbox event together. This draft does not provision a runner, send a notification or schedule monitoring on any website.
+
+## Runner acceptance additions
+
+- Pause, incomplete checks, and scope changes interrupt confirmation but do not clear a reported incident. Only a healthy comparable observation for that same scope closes it while the approval binding is unchanged.
+- A runner must persist the original observation ID and observed-at timestamp together across retries, never replace them with an execution timestamp, and reject backlog observed before the resume window. Exercise replay after restart and crash recovery with the real outbox/delivery adapter before enabling monitoring. The synthetic adapter test proves reducer and state/outbox behavior, not scheduler execution or message delivery.
