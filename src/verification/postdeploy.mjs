@@ -79,6 +79,10 @@ export function advanceMonitor({ settings = {}, state, sample } = {}) {
     next.consecutive = 0;
     return publish(notify ? 'recovery' : null, 'healthy');
   }
+  if (sample.verdict === 'still_failing' && ['P0', 'P1', 'P2'].includes(sample.severity)) {
+    next.consecutive = 0;
+    return publish(null, 'still_failing');
+  }
   if (sample.verdict !== 'regression' || !['P0', 'P1'].includes(sample.severity)) {
     next.consecutive = 0;
     return publish(null, 'not_important_or_unverified');

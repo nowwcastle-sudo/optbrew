@@ -48,3 +48,19 @@ test('changing engine selection or audit lens prevents comparison', () => {
   const after = report([row('P1')], { target: { url, class: 'production', engines: ['naver'] } });
   assert.equal(compareReports(before, after).score_comparison, 'different_scope');
 });
+
+test('comparison observations preserve explicit pass, partial and unknown, and conflicts cannot produce a pass',()=>{
+  const observation=rows=>report(rows).comparison_observations;
+  const check_id='title-present-unique';
+  assert.deepEqual(observation([row('P1',{status:'pass'})]),[{url,check_id,status:'pass'}]);
+  assert.deepEqual(observation([row('P1',{status:'partial'})]),[{url,check_id,status:'partial'}]);
+  for(const rows of [[row('P1',{status:'unknown'})],[row('invalid')],[row('P1',{status:'pass'}),row('P0')]]){
+    const current=report(rows);
+    assert.deepEqual(current.comparison_observations,[{url,check_id,status:'unknown'}]);
+    assert.deepEqual(current.comparison_measured,[]);
+    assert.deepEqual(current.comparison_findings,[]);
+  }
+  const duplicates=report([row('P1'),row('P1')]);
+  assert.equal(duplicates.comparison_findings.length,1);
+  assert.equal(duplicates.comparison_observations.length,1);
+});

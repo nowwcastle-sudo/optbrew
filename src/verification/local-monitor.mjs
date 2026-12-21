@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, rename, link, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { advanceMonitor } from './postdeploy.mjs';
-import { reportObservations } from './report-observer.mjs';
+import { reportObservations, selectedBaseline } from './report-observer.mjs';
 import { runAuditPipeline } from '../pipeline.mjs';
 
 const MAX = 8 * 1024 * 1024;
@@ -59,15 +59,7 @@ function validate(settings) {
 }
 
 function approvedBaseline(settings,baseline){
- if(!baseline||baseline.target?.url!==settings.site_url||baseline.target?.class!==settings.environment||
-    typeof baseline.run_id!=='string'||!baseline.run_id||baseline.run_id.length>128||
-    !Array.isArray(baseline.normalized_urls)||baseline.normalized_urls.length<1||baseline.normalized_urls.length>100||
-    !baseline.normalized_urls.every(validSite)||!baseline.comparison_profile||
-    !Number.isInteger(baseline.comparison_profile.rendered_pages)||baseline.comparison_profile.rendered_pages<0||
-    baseline.comparison_profile.rendered_pages>baseline.normalized_urls.length||!Array.isArray(baseline.comparison_findings)||
-    !Array.isArray(baseline.comparison_measured)||!Number.isFinite(Date.parse(baseline.created_at)))return false;
- const keys=[...new Set(baseline.comparison_measured.filter(key=>typeof key==='string'&&settings.checks.includes(key.slice(key.lastIndexOf('|')+1))))];
- return keys.length>0&&keys.length<=100&&settings.checks.every(check=>keys.some(key=>key.endsWith('|'+check)));
+ try { selectedBaseline(settings,baseline); return true; } catch { return false; }
 }
 
 function view(row, health = row.health) {
@@ -115,6 +107,7 @@ async function runBoundAudit({dir,baselineFile}) {
     const before=await read(baselineFile);
     // Check the same recorded content immediately before a network read.
     if (digest(encode(before))!==pre.baseline_digest) throw new Error('Unapproved monitor baseline');
+    selectedBaseline(pre.settings,before); // fail closed before network for previously initialized or legacy reports
     const pages=before.normalized_urls?.length;
     if (!Number.isInteger(pages)||pages<1||pages>100) throw new Error('Monitor requires bounded baseline pages');
     const baselineProfile=before.comparison_profile;
@@ -136,7 +129,7 @@ export async function runLocalMonitor({ action, dir, settingsFile, sampleFile, b
     if (!validate(settings)) throw new Error('Only an explicitly opted-in local inbox monitor is supported');
     if (Boolean(settings.site_url)!==Boolean(baselineFile)) throw new Error('Bound site requires a selected baseline report');
     const baseline=baselineFile ? await read(baselineFile) : null;
-    if(baseline&&!approvedBaseline(settings,baseline))throw new Error('Unusable baseline report or incomplete selected baseline scope');
+    if(baseline&&!approvedBaseline(settings,baseline))throw new Error('Unusable baseline report or incomplete selected baseline scope; rerun the audit to obtain explicit observations');
     await mkdir(dir); // existing state cannot be replaced
     await mkdir(join(dir,'inbox'));
     const row = { version:1, settings, settings_digest:digest(encode(settings)), mode:'active', health:'ready',

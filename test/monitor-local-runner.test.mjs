@@ -95,12 +95,12 @@ test('report monitor rejects unusable baseline and unmeasured selected checks be
  const {runLocalMonitor}=await import('../src/verification/local-monitor.mjs');
  const root=await mkdtemp(join(tmpdir(),'optbrew-invalid-monitor-'));const dir=join(root,'runner'),settingsFile=join(root,'settings.json'),baselineFile=join(root,'baseline.json');
  const site_url='https://fixture.example/';
- const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['cta','missing'],site_url};
- const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{rendered_pages:0},comparison_findings:[],comparison_measured:[site_url+'|cta']};
+ const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['title-present-unique','missing'],site_url};
+ const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{version:1,method:'direct',lens:'',engines:'google',rendered_pages:0,technical_measured:1},comparison_findings:[],comparison_measured:[site_url+'|title-present-unique'],comparison_observations:[{url:site_url,check_id:'title-present-unique',status:'pass'}]};
  await writeFile(settingsFile,JSON.stringify(settings));await writeFile(baselineFile,JSON.stringify(baseline));
  await assert.rejects(runLocalMonitor({action:'init',dir,settingsFile,baselineFile}),/baseline/i);
  assert.deepEqual((await readdir(root)).sort(),['baseline.json','settings.json']);
- await writeFile(settingsFile,JSON.stringify({...settings,checks:['cta']}));await writeFile(baselineFile,JSON.stringify({...baseline,normalized_urls:[]}));
+ await writeFile(settingsFile,JSON.stringify({...settings,checks:['title-present-unique']}));await writeFile(baselineFile,JSON.stringify({...baseline,normalized_urls:[]}));
  await assert.rejects(runLocalMonitor({action:'init',dir,settingsFile,baselineFile}),/baseline/i);
  assert.deepEqual((await readdir(root)).sort(),['baseline.json','settings.json']);
 });
@@ -108,8 +108,8 @@ test('an in-flight audit cannot deliver after pause/resume even with identical w
  const {runLocalMonitor}=await import('../src/verification/local-monitor.mjs');
  const root=await mkdtemp(join(tmpdir(),'optbrew-monitor-epoch-'));const dir=join(root,'runner'),settingsFile=join(root,'settings.json'),baselineFile=join(root,'baseline.json');
  const site_url='https://fixture.example/';
- const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['cta'],site_url};
- const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{rendered_pages:0},comparison_findings:[],comparison_measured:[site_url+'|cta']};
+ const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['title-present-unique'],site_url};
+ const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{version:1,method:'direct',lens:'',engines:'google',rendered_pages:0,technical_measured:1},comparison_findings:[],comparison_measured:[site_url+'|title-present-unique'],comparison_observations:[{url:site_url,check_id:'title-present-unique',status:'pass'}]};
  await writeFile(settingsFile,JSON.stringify(settings));await writeFile(baselineFile,JSON.stringify(baseline));await runLocalMonitor({action:'init',dir,settingsFile,baselineFile});
  const pre=await runLocalMonitor({action:'prepare_run',dir,baselineFile});await runLocalMonitor({action:'pause',dir});await runLocalMonitor({action:'resume',dir});
  const state=join(dir,'state.json');const row=JSON.parse(await readFile(state,'utf8'));row.resume_at=pre.resume_at;await writeFile(state,JSON.stringify(row));

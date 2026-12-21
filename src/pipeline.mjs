@@ -137,6 +137,7 @@ function previousPreviewOrigin(previous, currentOrigin) {
     normalized_urls: previous.normalized_urls?.map(rebind),
     clusters: previous.clusters?.map(cluster => ({ ...cluster, affected_urls: cluster.affected_urls.map(rebind) })),
     comparison_findings: previous.comparison_findings?.map(row => ({ ...row, url: rebind(row.url) })),
+    comparison_observations: previous.comparison_observations?.map(row => ({ ...row, url: rebind(row.url) })),
     comparison_measured: previous.comparison_measured?.map(key => {
       const index = key.lastIndexOf('|');
       return rebind(key.slice(0, index)) + key.slice(index);
