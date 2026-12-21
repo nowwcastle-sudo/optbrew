@@ -7,12 +7,12 @@
     "name": "nowwcastle-sudo",
     "url": "https://github.com/nowwcastle-sudo"
   },
-  "homepage": "https://github.com/nowwcastle-sudo/optbrew",
+  "homepage": "https://nowwcastle-sudo.github.io/optbrew/",
   "repository": "https://github.com/nowwcastle-sudo/optbrew",
   "documentationUrl": "https://github.com/nowwcastle-sudo/optbrew#readme",
   "supportUrl": "https://github.com/nowwcastle-sudo/optbrew/issues",
-  "privacyPolicyUrl": "https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md",
-  "termsOfServiceUrl": "https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md",
+  "privacyPolicyUrl": "https://nowwcastle-sudo.github.io/optbrew/privacy.html",
+  "termsOfServiceUrl": "https://nowwcastle-sudo.github.io/optbrew/terms.html",
   "license": "MIT",
   "keywords": [
     "seo",

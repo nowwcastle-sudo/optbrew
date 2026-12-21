@@ -1,6 +1,6 @@
 # Local monitor runner
 
-This opt-in local runner consumes **already collected, trusted audit observations** from an operator-selected local scheduler. It does not configure that scheduler, perform a live audit, install a persistent service, or send network messages. It delivers to the runner's private local inbox only. If the PC is off or no scheduler invokes it, monitoring does not run. The upstream collector must authenticate the audit source and supply comparable scope evidence; do not convert an incomplete audit into a healthy observation.
+This opt-in local runner supports two modes: consume **already collected, trusted audit observations**, or perform a fresh read-only report-bound audit when an approved external scheduler invokes it. It does not configure that scheduler, install a persistent service, or send network notification messages. It delivers to the runner's private local inbox only. If the PC is off or no scheduler invokes it, monitoring does not run. The upstream collector must authenticate the audit source and supply comparable scope evidence; do not convert an incomplete audit into a healthy observation.
 
 Run an explicit setup in a new directory with a reviewed settings file:
 

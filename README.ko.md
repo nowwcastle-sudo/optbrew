@@ -1,6 +1,6 @@
 # optbrew 1.2
 
-[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](PRIVACY.md) · [이용약관](TERMS.md)
+[제품 소개](https://nowwcastle-sudo.github.io/optbrew/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [이용약관](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
 
 Optbrew는 홈페이지 검색·AI 답변 최적화, 고객 이용 흐름과 실제 성과를 종합 진단합니다. Google, 네이버 및 AI 답변 엔진의 기존 감사 기능을 유지하면서 운영자 승인 기반 개선을 지원합니다.
 공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
@@ -13,7 +13,7 @@ Optbrew는 홈페이지 검색·AI 답변 최적화, 고객 이용 흐름과 실
 
 ## 시작
 
-Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
+Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다. 공개 홈페이지 첫 감사에는 Google 로그인, 유료 분석, 저장소 연결이 필요하지 않습니다. 마켓플레이스 스킬은 별도 CLI가 필요하니 에이전트 설치 안내를 참고하세요.
 
 ```powershell
 npx --yes --package optbrew@1.2.3 optbrew pulse https://example.com --out audit-pulse
@@ -77,7 +77,7 @@ Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Determini
 
 
 ### 선택형 로컬 감시 (개발 후보)
-별도로 승인한 스케줄러가 공급하는 관측 결과를 사용해 로컬 수신함에만 알림을 남깁니다. 자체 감사 실행이나 자동 예약 등록은 하지 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
+별도로 승인한 스케줄러의 관측 결과를 사용하거나, 기준 보고서에 연결된 새 감사를 자동 호출할 수 있습니다. 알림은 로컬 수신함에만 남기며 Optbrew가 예약을 직접 등록하지는 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
 
 ### Google 사이트 속성 및 웹 스트림 선택 (테스트 클라이언트 전용)
 
