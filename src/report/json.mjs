@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { CHECK_CATALOG } from '../checks/index.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { VERSION } from '../config.mjs';
+import { buildComparisonEvidence } from '../evidence.mjs';
 import { buildPagePreviews } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -46,7 +47,7 @@ export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
   suggested_config = null, competitor = null, diff = null, judgeResults = [], checks = [],
-  dir, cwd, repoDir, sitebrew_handoff,
+  dir, cwd, repoDir, sitebrew_handoff, only, method,
 }) {
   const membership = new Map(pageClusters.flatMap(group =>
     (group.pages ?? []).map(page => [typeof page === 'string' ? page : page.url ?? page.final_url ?? page.normalized_url, group.cluster_id])));
@@ -82,6 +83,7 @@ export function buildReportJson({
   const normalizedUrls = [
     ...reportPages.map(page => page.url), ...reportClusters.flatMap(cluster => cluster.affected_urls),
   ];
+  const knownUrls = [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort();
   return {
     schema_version: VERSION, run_id, created_at, mode, target,
     ...(sitebrew_handoff && { sitebrew_handoff }),
@@ -92,7 +94,8 @@ export function buildReportJson({
     clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, semantic_summary, field_telemetry,
     suggested_config, competitor, diff,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
-    normalized_urls: [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort(),
+    normalized_urls: knownUrls,
+    ...buildComparisonEvidence({ checks, target, knownUrls, renderedPages: renderedByUrl.size, method, only }),
   };
 }
 

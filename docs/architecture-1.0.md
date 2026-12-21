@@ -295,7 +295,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 
 - **`diff.mjs` & `.optbrew/baseline.json`:**
   - `baseline.json` stores `{ schema_version: "1.0.0", target_url, created_at, plane1_score, p0_count, p1_count, cluster_keys: string[], finding_keys: string[] }` (where `finding_key = "${normalized_url}|${check_id}"`, or `compare` accepts any saved `report.json`).
-  - Intersection diff matches `normalized_url` sets present in BOTH `before` and `after` (`common_urls`), reporting `plane1_delta`, `resolved_clusters[]`, `new_clusters[]`, `persisting_clusters[]`, and `regression: boolean` (`true` if `new_p0_count > 0` OR `new_p1_count > 0` OR `plane1_score < baseline.plane1_score - 0.5`).
+  - Intersection diff matches `normalized_url` sets present in BOTH `before` and `after` (`common_urls`), reporting `plane1_delta`, `resolved_clusters[]`, `new_clusters[]`, `persisting_clusters[]`, and `regression: boolean` (`true` if `new_p0_count > 0` OR `new_p1_count > 0` OR a same-finding increase to P0/P1 OR a decrease greater than 0.5 on the same measured scope and sample. See [comparison evidence](contracts/audit-comparison-evidence.md) for additive fields).
   - `optbrew compare --before a.json --after b.json [--out dir]` writes `<dir>/compare.json` and `<dir>/compare.md` (and prints JSON summary if `--json`).
 - **`competitor.mjs` (`--vs <url>`):**
   - Runs strictly public `production` crawler capped at `maxPages: 15`, `concurrency: 2`, obeying `robots.txt`, using `plane1_technical` checks (+ up to `3` render exemplars if Chrome available). NEVER invokes `--repo` or `preview` or `judge`.

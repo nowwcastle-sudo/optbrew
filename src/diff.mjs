@@ -8,31 +8,37 @@ function normalized(value) {
 
 const score = report => report.planes?.plane1_technical?.score ?? report.plane1_score ?? null;
 const target = report => report.target?.url ?? report.target_url ?? null;
+const environment = report => report.target?.class ?? report.target_class ?? null;
 const clusterKey = row => String(row.template_id ?? row.cluster_id ?? '') + '|' + row.check_id;
+const rank = severity => severity === 'P0' ? 3 : severity === 'P1' ? 2 : severity === 'P2' ? 1 : 0;
+const hasInventory = report => Array.isArray(report.normalized_urls) || Array.isArray(report.pages);
+const knownProfile = report => report.comparison_profile ?? null;
 
 function snapshot(report) {
   const urls = new Set((report.normalized_urls ?? report.pages?.map(page => page.normalized_url ?? pageUrl(page)) ?? [])
     .map(normalized).filter(Boolean));
   const findings = new Map();
   const clusters = new Map();
-  function add(row, url) {
+  function group(row, location) {
+    const key = clusterKey(row);
+    if (!clusters.has(key)) clusters.set(key, new Set());
+    clusters.get(key).add(location);
+  }
+  function add(row, url, direct = false) {
     const location = normalized(url);
     if (!location || !row.check_id) return;
     urls.add(location);
     const key = location + '|' + row.check_id;
     const prior = findings.get(key);
-    if (!prior || (row.severity === 'P0' && prior.severity !== 'P0')) findings.set(key, { url: location, severity: row.severity });
-    const group = clusterKey(row);
-    if (!clusters.has(group)) clusters.set(group, new Set());
-    clusters.get(group).add(location);
+    if (!prior || (direct && !prior.direct) || (direct === prior.direct && rank(row.severity) > rank(prior.severity))) {
+      findings.set(key, { url: location, check_id: row.check_id, severity: row.severity, direct });
+    }
+    if (!direct || !prior) group(row, location);
   }
   for (const cluster of report.clusters ?? []) for (const url of cluster.affected_urls ?? []) add(cluster, url);
-  for (const row of report.checks ?? []) {
-    if (row.applicable !== false && (row.status ?? row.verdict) === 'fail' && row.severity !== 'info') {
-      const url = row.normalized_url ?? row.url;
-      const key = normalized(url) + '|' + row.check_id;
-      if (!findings.has(key)) add(row, url);
-      else if (row.severity === 'P0') findings.get(key).severity = 'P0';
+  for (const row of report.checks ?? report.comparison_findings ?? []) {
+    if (row.applicable !== false && (row.status ?? row.verdict) === 'fail' && rank(row.severity)) {
+      add(row, row.normalized_url ?? row.url, true);
     }
   }
   return { urls, findings, clusters };
@@ -52,11 +58,19 @@ export function createBaseline(report) {
   return { schema_version: VERSION, target_url: target(report), created_at: new Date().toISOString(),
     plane1_score: score(report), p0_count: p0, p1_count: p1,
     cluster_keys: [...clusters.keys()].sort(), finding_keys: [...findings.keys()].sort(),
-    // Successful URLs have no finding key, but are required by the intersection ratchet.
     normalized_urls: [...urls].sort(),
     cluster_urls: Object.fromEntries([...clusters].sort(([a], [b]) => a.localeCompare(b))
       .map(([key, locations]) => [key, [...locations].sort()])),
+    target_class: environment(report),
+    comparison_profile: knownProfile(report),
+    ...(Array.isArray(report.comparison_measured) && { comparison_measured: report.comparison_measured }),
+    finding_severities: Object.fromEntries([...findings.keys()].sort().map(key => [key, findings.get(key).severity])),
   };
+}
+
+function findingLocation(key) {
+  const delimiter = key.lastIndexOf('|');
+  return delimiter < 0 ? null : normalized(key.slice(0, delimiter));
 }
 
 export function compareReports(beforeReport, afterReport) {
@@ -64,25 +78,67 @@ export function compareReports(beforeReport, afterReport) {
   const after = snapshot(afterReport);
   const baseline = Array.isArray(beforeReport.finding_keys);
   const beforeKeys = new Set(baseline ? beforeReport.finding_keys : before.findings.keys());
-  // Older baseline files did not retain the set of successful URLs.
-  const common = new Set([...after.urls].filter(url => baseline && !beforeReport.normalized_urls || before.urls.has(url)));
+  const beforeUrls = new Set([...before.urls, ...[...beforeKeys].map(findingLocation).filter(Boolean)]);
+  const beforeProfile = knownProfile(beforeReport);
+  const afterProfile = knownProfile(afterReport);
+  const distinctScope = Boolean(
+    (target(beforeReport) && target(afterReport) && normalized(target(beforeReport)) !== normalized(target(afterReport))) ||
+    (environment(beforeReport) && environment(afterReport) && environment(beforeReport) !== environment(afterReport)) ||
+    (beforeProfile && afterProfile && (
+      beforeProfile.version !== afterProfile.version ||
+      beforeProfile.method !== afterProfile.method ||
+      beforeProfile.lens !== afterProfile.lens ||
+      JSON.stringify(beforeProfile.engines) !== JSON.stringify(afterProfile.engines)
+    )),
+  );
+  const common = new Set(distinctScope ? [] : [...after.urls].filter(url => beforeUrls.has(url)));
   const comparable = groups => [...groups].filter(([, urls]) => [...urls].some(url => common.has(url))).map(([key]) => key);
   const baselineClusters = beforeReport.cluster_urls ? new Map(Object.entries(beforeReport.cluster_urls)) : null;
-  const beforeClusters = new Set(baseline ? baselineClusters ? comparable(baselineClusters) :
+  const beforeClusters = new Set(!common.size ? [] : baseline ? baselineClusters ? comparable(baselineClusters) :
     beforeReport.cluster_keys ?? [] : comparable(before.clusters));
   const afterClusters = new Set(comparable(after.clusters));
-  const newFindings = new Map([...after.findings].filter(([key, row]) => common.has(row.url) && !beforeKeys.has(key)));
+  const beforeMeasured = Array.isArray(beforeReport.comparison_measured) ? new Set(beforeReport.comparison_measured) : null;
+  const afterMeasured = Array.isArray(afterReport.comparison_measured) ? new Set(afterReport.comparison_measured) : null;
+  const sameChecks = !beforeMeasured || !afterMeasured || (beforeMeasured.size === afterMeasured.size &&
+    [...beforeMeasured].every(key => afterMeasured.has(key)));
+  const newFindings = new Map();
+  const escalations = [];
+  let unverifiedSeverity = 0;
+  for (const [key, row] of after.findings) {
+    if (!common.has(row.url)) continue;
+    if (!beforeKeys.has(key)) {
+      if (!beforeMeasured || beforeMeasured.has(key)) newFindings.set(key, row);
+      continue;
+    }
+    const prior = baseline ? beforeReport.finding_severities?.[key] : before.findings.get(key)?.severity;
+    if (!rank(prior)) unverifiedSeverity++;
+    else if (rank(row.severity) > rank(prior)) {
+      escalations.push({ url: row.url, check_id: row.check_id, before: prior, after: row.severity });
+    }
+  }
+  escalations.sort((a, b) => a.url.localeCompare(b.url) || a.check_id.localeCompare(b.check_id));
   const { p0, p1 } = counts(newFindings);
   const previous = score(beforeReport);
   const current = score(afterReport);
+  const scoreComparison = distinctScope ? 'different_scope' :
+    !hasInventory(beforeReport) || !hasInventory(afterReport) || Boolean(beforeProfile) !== Boolean(afterProfile)
+      ? 'scope_unknown' :
+    !common.size || common.size !== beforeUrls.size || common.size !== after.urls.size ? 'different_sample' :
+    beforeProfile && (beforeProfile.rendered_pages !== afterProfile.rendered_pages ||
+      beforeProfile.technical_measured !== afterProfile.technical_measured || !sameChecks)
+      ? 'different_coverage' :
+    previous == null || current == null ? 'score_unavailable' : 'comparable';
   return {
     common_urls: [...common].sort(), plane1_delta: previous == null || current == null ? null :
       Math.round((current - previous) * 10) / 10,
+    score_comparison: scoreComparison,
     resolved_clusters: [...beforeClusters].filter(key => !afterClusters.has(key)).sort(),
     new_clusters: [...afterClusters].filter(key => !beforeClusters.has(key)).sort(),
     persisting_clusters: [...afterClusters].filter(key => beforeClusters.has(key)).sort(),
     new_p0_count: p0, new_p1_count: p1,
-    regression: p0 > 0 || p1 > 0 || (previous != null && current != null && current < previous - 0.5),
+    escalations, unverified_severity_count: unverifiedSeverity,
+    regression: p0 > 0 || p1 > 0 || escalations.some(row => rank(row.after) >= rank('P1')) ||
+      (scoreComparison === 'comparable' && current < previous - 0.5),
   };
 }
 

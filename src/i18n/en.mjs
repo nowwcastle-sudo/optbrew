@@ -19,6 +19,7 @@ export const messages = {
   truncated: 'Truncated at 4000 characters.', noPages: 'No pages collected.',
   google_serp: 'Google SERP', naver_serp: 'Naver SERP', og_card: 'Kakao · OG Card',
   ai_markdown: 'AI-bot extracted Markdown', competitor: 'Competitor Benchmark', primary: 'Audit target',
+  score_comparison: 'Score comparison', comparable: 'Comparable', different_scope: 'Different scope', different_sample: 'Different URL sample', different_coverage: 'Different measured checks', scope_unknown: 'Unknown scope', score_unavailable: 'Score unavailable', escalation_count: 'Increased severity',
   page_count: 'Pages audited', plane1_delta: 'Plane 1 score change', competitorDelta: 'Competitor minus audit target',
   reason: 'Reason', common_urls: 'Common URLs', resolved_clusters: 'Resolved clusters',
   new_clusters: 'New clusters', persisting_clusters: 'Persisting clusters',

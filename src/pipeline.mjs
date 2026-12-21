@@ -115,8 +115,14 @@ function previousPreviewOrigin(previous, currentOrigin) {
     url.port = new URL(currentOrigin).port;
     return url.href;
   };
-  return { ...previous, normalized_urls: previous.normalized_urls.map(rebind),
-    clusters: previous.clusters.map(cluster => ({ ...cluster, affected_urls: cluster.affected_urls.map(rebind) })) };
+  return { ...previous, target: { ...previous.target, url: rebind(previous.target.url) },
+    normalized_urls: previous.normalized_urls?.map(rebind),
+    clusters: previous.clusters?.map(cluster => ({ ...cluster, affected_urls: cluster.affected_urls.map(rebind) })),
+    comparison_findings: previous.comparison_findings?.map(row => ({ ...row, url: rebind(row.url) })),
+    comparison_measured: previous.comparison_measured?.map(key => {
+      const index = key.lastIndexOf('|');
+      return rebind(key.slice(0, index)) + key.slice(index);
+    }) };
 }
 
 export async function runAuditPipeline(options = {}) {
@@ -243,6 +249,7 @@ export async function runAuditPipeline(options = {}) {
       config: { ...config, cwd, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
     const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
+      only: config.only, method: hasProxy ? 'proxy' : 'direct',
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,

@@ -582,7 +582,7 @@ test('CI ratchet compares normalized intersections, handles thresholds and survi
   }] };
   assert.equal(evaluateCiGate({ report: regress, baseline }).diff.new_p1_count, 1);
   assert.equal(evaluateCiGate({ report: regress, baseline }).passed, false);
-  assert.equal(evaluateCiGate({ report: { ...after, planes: { plane1_technical: { score: 89.49 } } }, baseline }).passed, false);
+  assert.equal(evaluateCiGate({ report: { ...after, planes: { plane1_technical: { score: 89.49 } } }, baseline }).passed, true);
 });
 
 test('competitor benchmarking isolates origins, respects robots first, caps requests and handles 403/timeouts', async t => {

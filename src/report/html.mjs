@@ -893,6 +893,8 @@ function viewer() {
     for (const key of ['plane1_delta', 'new_p0_count', 'new_p1_count']) {
       metrics.append(metric(m[key], diff[key] ?? m.unknown));
     }
+    if (diff.score_comparison) metrics.append(metric(m.score_comparison, m[diff.score_comparison] ?? m.unknown));
+    if (diff.escalations?.length) metrics.append(metric(m.escalation_count, diff.escalations.length));
     ledger.append(banner, metrics);
     const groups = el('div', null, 'compare-details');
     for (const key of ['common_urls', 'resolved_clusters', 'new_clusters', 'persisting_clusters']) {
