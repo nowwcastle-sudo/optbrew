@@ -90,3 +90,44 @@ test('a persisted outbox replays to the same inbox receipt, never a second file'
   assert.notEqual(locked.status,0);
   assert.match(locked.stderr,/Monitor busy or interrupted/);
 });
+
+test('report monitor rejects unusable baseline and unmeasured selected checks before creating state',async()=>{
+ const {runLocalMonitor}=await import('../src/verification/local-monitor.mjs');
+ const root=await mkdtemp(join(tmpdir(),'optbrew-invalid-monitor-'));const dir=join(root,'runner'),settingsFile=join(root,'settings.json'),baselineFile=join(root,'baseline.json');
+ const site_url='https://fixture.example/';
+ const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['cta','missing'],site_url};
+ const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{rendered_pages:0},comparison_findings:[],comparison_measured:[site_url+'|cta']};
+ await writeFile(settingsFile,JSON.stringify(settings));await writeFile(baselineFile,JSON.stringify(baseline));
+ await assert.rejects(runLocalMonitor({action:'init',dir,settingsFile,baselineFile}),/baseline/i);
+ assert.deepEqual((await readdir(root)).sort(),['baseline.json','settings.json']);
+ await writeFile(settingsFile,JSON.stringify({...settings,checks:['cta']}));await writeFile(baselineFile,JSON.stringify({...baseline,normalized_urls:[]}));
+ await assert.rejects(runLocalMonitor({action:'init',dir,settingsFile,baselineFile}),/baseline/i);
+ assert.deepEqual((await readdir(root)).sort(),['baseline.json','settings.json']);
+});
+test('an in-flight audit cannot deliver after pause/resume even with identical wall-clock boundary',async()=>{
+ const {runLocalMonitor}=await import('../src/verification/local-monitor.mjs');
+ const root=await mkdtemp(join(tmpdir(),'optbrew-monitor-epoch-'));const dir=join(root,'runner'),settingsFile=join(root,'settings.json'),baselineFile=join(root,'baseline.json');
+ const site_url='https://fixture.example/';
+ const settings={opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['cta'],site_url};
+ const baseline={target:{url:site_url,class:'preview'},normalized_urls:[site_url],run_id:'baseline',created_at:'2026-12-01T00:00:00Z',comparison_profile:{rendered_pages:0},comparison_findings:[],comparison_measured:[site_url+'|cta']};
+ await writeFile(settingsFile,JSON.stringify(settings));await writeFile(baselineFile,JSON.stringify(baseline));await runLocalMonitor({action:'init',dir,settingsFile,baselineFile});
+ const pre=await runLocalMonitor({action:'prepare_run',dir,baselineFile});await runLocalMonitor({action:'pause',dir});await runLocalMonitor({action:'resume',dir});
+ const state=join(dir,'state.json');const row=JSON.parse(await readFile(state,'utf8'));row.resume_at=pre.resume_at;await writeFile(state,JSON.stringify(row));
+ assert.notEqual(row.resume_epoch,pre.resume_epoch);
+ assert.equal((await runLocalMonitor({action:'observe',dir,expectedEpoch:pre.resume_epoch})).health,'stale');
+ assert.equal((await readdir(join(dir,'inbox'))).length,0);
+});
+test('outbox persists each acknowledged receipt before a later conflict and pause discards only pending entries',async()=>{
+ const {runLocalMonitor}=await import('../src/verification/local-monitor.mjs');const {createHash}=await import('node:crypto');
+ const root=await mkdtemp(join(tmpdir(),'optbrew-monitor-partial-'));const dir=join(root,'runner'),settingsFile=join(root,'settings.json');
+ await writeFile(settingsFile,JSON.stringify({opted_in:true,target:'fixture',environment:'preview',runner_id:'local-runner',destination:'local-inbox',checks:['cta']}));
+ await runLocalMonitor({action:'init',dir,settingsFile});
+ const statePath=join(dir,'state.json'),row=JSON.parse(await readFile(statePath,'utf8'));
+ const event1={id:'event-one',type:'regression',destination:'local-inbox',check_id:'cta',finding_key:'first'};
+ const event2={...event1,id:'event-two',finding_key:'second'};row.outbox=[event1,event2];
+ await writeFile(statePath,JSON.stringify(row));const hash=v=>createHash('sha256').update(v).digest('hex');
+ await writeFile(join(dir,'inbox',hash(event2.id)+'.json'),'conflicting receipt');
+ await assert.rejects(runLocalMonitor({action:'tick',dir}),/receipt conflict/);
+ const persisted=JSON.parse(await readFile(statePath,'utf8'));assert.deepEqual(persisted.outbox,[event2]);assert.equal(await readFile(join(dir,'inbox',hash(event1.id)+'.json'),'utf8'),JSON.stringify(event1)+'\n');
+ const paused=await runLocalMonitor({action:'pause',dir});assert.equal(paused.discarded,1);assert.equal(paused.pending,0);
+});

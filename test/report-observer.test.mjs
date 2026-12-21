@@ -95,3 +95,10 @@ test('one-shot run collects a local preview audit itself and stops collecting wh
    assert.equal(requests,pausedRequests);
  } finally {await new Promise(resolve=>server.close(resolve));}
 });
+
+test('new P2 failure is not reported as a healthy or recovered observation',()=>{
+ const before=report('base','2026-12-19T00:00:00Z',null), after=report('one','2026-12-19T01:00:00Z','P2');
+ const observation=observer.reportObservations({settings,before,after})[0];
+ assert.equal(observation.verdict,'regression');assert.equal(observation.severity,'P2');
+ assert.throws(()=>observer.reportObservations({settings,before,after:{...after,comparison_findings:[null]}}),/inventory/i);
+});

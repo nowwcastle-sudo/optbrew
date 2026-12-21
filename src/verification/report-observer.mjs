@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto';
 import { compareReports } from '../diff.mjs';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const rank = severity => ({P0:3,P1:2,P2:1})[severity] ?? 0;
+const ranks=new Map([['P0',3],['P1',2],['P2',1]]);
+const rank = severity => ranks.get(severity) ?? 0;
 const measured = report => Array.isArray(report?.comparison_measured) ? new Set(report.comparison_measured) : null;
 function findings(report) {
   const rows = report?.comparison_findings;
   if (!Array.isArray(rows)) throw new Error('Report has no verified finding inventory');
   const map = new Map();
   for (const row of rows) {
+    if(!row||typeof row!=='object')throw new Error('Invalid verified finding inventory');
     if (row.status !== 'fail' || !rank(row.severity) || typeof row.url !== 'string' || typeof row.check_id !== 'string') continue;
     const key = row.url+'|'+row.check_id;
     if (rank(row.severity) > rank(map.get(key))) map.set(key,row.severity);
@@ -42,7 +44,7 @@ export function reportObservations({settings,before,after}) {
       check_id,finding_key:hash(key),scope,id:hash([after.run_id,key]),observed_at:new Date(observed).toISOString()};
     if (!same || !nextMeasured.has(key)) return {...common,measurement:'different_scope'};
     const severity=current.get(key);
-    return rank(severity)>=2 && rank(severity)>rank(old.get(key))
+    return rank(severity)>0 && rank(severity)>rank(old.get(key))
       ? {...common,measurement:'comparable',verdict:'regression',severity}
       : {...common,measurement:'comparable',verdict:'healthy'};
   });
