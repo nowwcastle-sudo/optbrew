@@ -71,7 +71,7 @@ export async function desktopGoogleGrant({binding,client,announce,fetcher=global
  const redirect='http://127.0.0.1:'+server.address().port+'/oauth2/callback';host=new URL(redirect).host;
  const link=new URL(auth);
  link.search=new URLSearchParams({client_id:config.id,redirect_uri:redirect,response_type:'code',scope,state,
-    code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'consent',include_granted_scopes:'false'}).toString();
+    code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'select_account consent',include_granted_scopes:'false'}).toString();
  const timer=setTimeout(()=>rejectCode(new Error('Google authorization timed out')),timeoutMs);
  let code;
  try {

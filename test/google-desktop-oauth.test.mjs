@@ -10,7 +10,7 @@ test('desktop consent uses loopback and PKCE, rejects wrong state, exchanges one
  let redirected, endpointCalls=0;
  const grant=await desktopGoogleGrant({binding,client,announce:async link=>{
    const u=new URL(link);assert.equal(u.origin,'https://accounts.google.com');
-   assert.equal(u.searchParams.get('scope'),scope);assert.equal(u.searchParams.get('code_challenge_method'),'S256');
+   assert.equal(u.searchParams.get('scope'),scope);assert.equal(u.searchParams.get('prompt'),'select_account consent');assert.equal(u.searchParams.get('code_challenge_method'),'S256');
    assert(!link.includes('fixture-client-secret'));
    redirected=new URL(u.searchParams.get('redirect_uri'));assert.equal(redirected.hostname,'127.0.0.1');
    const bad=new URL(redirected);bad.searchParams.set('state','wrong');bad.searchParams.set('code','wrong');
