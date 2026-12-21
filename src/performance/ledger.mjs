@@ -105,10 +105,14 @@ export function buildMetricLedger(rows) {
   });
 }
 
+/** A GA4 total does not establish the historical event set or counting method. */
+export const metricIsReferenceOnly = metric => metric === 'analytics_key_events';
+
 export function comparableMetricWindows(before, after) {
   try {
     const a = normalizeMetricRow(before);
     const b = normalizeMetricRow(after);
+    if (metricIsReferenceOnly(a.metric)) return false;
     if (a.state !== 'complete' || b.state !== 'complete' || identity(a, false) !== identity(b, false)) return false;
     return date(b.start) - date(a.end) === DAY && date(b.end) - date(b.start) === date(a.end) - date(a.start);
   } catch { return false; }
