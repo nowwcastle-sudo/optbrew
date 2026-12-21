@@ -1,0 +1,25 @@
+# Optbrew performance evidence implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans and verify every stage from synthetic fixtures first.
+
+**Goal:** Accept comparable read-only API receipts and official aggregate exports without double-counting, hiding missing data or treating clicks as real conversions.
+**Architecture:** Normalize field-level receipts into metric identities; keep provenance and collection time separate; separate dashboards from source account permissions and from touchpoint attribution. Reject malformed or row-level inputs.
+**Tech Stack:** Node ESM, node:test, endpoint-specific adapters and a bounded JSON/file import.
+**Spec:** Approved 2026-12-19 Optbrew design sections 4 and 7; PR4 in section 8.
+
+## Tasks
+1. Test a common evidence ledger: strict UTC collection timestamps and IANA property timezone, days/windows, definition, units, separated metric classes; identical API/export value is one metric with two proofs, conflicting contributions never sum.
+2. Add bounded aggregate import and read-only direct adapter contracts. GSC returns a limited set, omits dates without data and uses Pacific dates. Do not treat absent data as confirmed zero. GA4's response timezone, thresholds and sampling need to be preserved. Validate with a real consented property only once credentials for least-privilege access are already configured; do not request secrets.
+3. Add a site/marketing comparison view with clearly separate visits, actual consultation/visit/order metrics, platform attribution, advertising clicks and costs. Do not infer effectiveness from incomparable windows or thresholds.
+4. Regression fixtures: duplicates, conflicts, unknown versus zero, timezone windows, missing data delays, currency and refunds, public-output redaction; actual provider verification before general release.
+
+## Primary interface references
+- [Google Search Console Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
+- [GA4 Data API runReport](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport)
+- [GA4 reporting metadata](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData)
+
+## Draft interface
+- Run `optbrew performance --import aggregate.json --out new-report --lang ko`. A new output directory is required, so files are not overwritten. It writes a local, standalone dashboard. The input JSON is an envelope `{"version":1,"rows":[...]}`; the source is assigned by the importer, not supplied by the file. The aggregate row cannot contain raw customer fields. The HTML uses anonymous data-set and cohort numbers.
+- Native GSC CSV/ZIP and Search Advisor exports reuse the existing bounded official-export parser. Missing or mismatched export windows are unknown. A file whose format cannot prove exhaustive collection is partial, never proof of zero.
+- The GSC/GA4 code only builds the two approved report-reading API requests under read-only scopes. Adapter tests use synthetic response fixtures, not live accounts. OAuth and real property verification remain a release gate. The approved fallback is another verified analytics integration, not file-only general release.
+- Independent sources are retained as evidence without adding their metrics together. Date windows can be compared only if keys match and the ranges are equal length and adjacent. These reports do not infer consultation or conversion from search, web or ad clicks.
