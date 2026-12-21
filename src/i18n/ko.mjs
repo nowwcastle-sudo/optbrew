@@ -33,7 +33,7 @@ export const messages = {
   glossaryTitle: '용어 · 지표 가이드 (왜 필요한가 · 좋은 기준 · 참고 범위)',
   glossaryWhat: '무슨 뜻', glossaryWhy: '왜 중요한가', glossaryGood: '좋은 기준', glossaryTypical: '참고 범위',
   learnMore: '설명 보기', close: '닫기', prev: '이전', next: '다음', finish: '완료',
-  startTour: '가이드 투어', tourCta: '처음 보시나요? 30초 화면 가이드 시작 →',
+  startTour: '가이드 투어', tourCta: '처음 보시나요? 화면 가이드 시작 →',
   tourNudgeTitle: '처음이신가요?',
   tourNudgeBody: '30초 만에 결과 핵심 보는 법을 순서대로 짚어드릴게요.',
   tourNudgeStart: '가이드 시작',
@@ -51,7 +51,7 @@ export const messages = {
     judge_disabled: '의미 평가(--judge) 미실행',
     chrome_not_found: 'Chrome/Edge 미설치로 렌더링 생략' },
   grades: {
-    good: '양호', warn: '주의', poor: '느림 · 개선 필요', blocker: '즉시 확인', clean: '이상 없음',
+    good: '양호', warn: '주의', poor: '느림 · 개선 필요', blocker: '즉시 확인', clean: '발견 없음',
     lcpGood: '≤2.5초 양호', lcpWarn: '2.5~4초 주의', lcpPoor: '>4초 기준 초과',
     clsGood: '≤0.10 양호', clsWarn: '0.10~0.25 주의', clsPoor: '>0.25 나쁨',
   },
@@ -152,8 +152,8 @@ export const messages = {
         'Plane 2: 방문자와 AI가 답을 바로 찾는지 (실제 본문 인용 검증)',
         '각 칸 맨 아래 줄: 실패·미확인 이유와 세부 탭 바로가기',
       ] },
-    { id: 'fix-row', target: '.fix-row', tab: 'clusters', title: '지금 가장 먼저 고칠 1순위 항목',
-      lead: '똑같은 오류가 여러 페이지에서 터져도 원인 1개로 묶어 위에서부터 효과가 큰 순(ROI)으로 세웠어요.',
+    { id: 'fix-row', target: '.fix-row', tab: 'clusters', title: '가장 시급한 확인 문제부터 검토',
+      lead: '먼저 시급한 문제를 확인하고, 같은 시급도 안에서는 영향받는 페이지 수를 검토합니다. 우선순위 점수는 매출 예측값이 아닙니다.',
       points: [
         '맨 위 행부터 고치면 1번 수정으로 여러 페이지를 동시에 해결',
         '우측 "에이전트 수정 프롬프트 복사": AI 코딩 도구에 바로 붙여넣어 수정',
@@ -173,6 +173,14 @@ export const messages = {
         '본문의 ? 버튼으로도 이 사전의 해당 항목이 즉시 열립니다',
         '구글·네이버 실제 클릭 원본은 상단 "판정 근거" 탭에서 확인하세요',
       ] },
+    { id: 'next-action', target: '.panel', tab: 'clusters', title: '승인부터 배포 후 재검사까지',
+      lead: '감사 결과만으로 자동 수정이 시작되지는 않습니다. 어떤 문제가 먼저인지 근거를 확인해 수정 범위를 정하세요.',
+      points: [
+        '연결 가능한 원본 코드 저장소가 있으면 승인한 변경만 수정하고 테스트한 뒤 초안 PR로 검토합니다.',
+        '저장소를 연결할 수 없다면 근거와 권장 조치만 제공합니다. 실제 운영 결과의 변경은 단정하지 않습니다.',
+        '배포 후 같은 조건으로 다시 감사하세요. 실제 문의·방문·주문 증가와 기술적 개선은 별개입니다.',
+      ] },
+
   ],
   severities: { P0: 'P0 · 출시 차단', P1: 'P1 · 중요', P2: 'P2 · 개선', info: '참고' },
   layers: { global: '사이트 전체', template: '템플릿', page: '페이지', edge_or_external: '엣지 또는 외부' },

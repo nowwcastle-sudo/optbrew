@@ -240,7 +240,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   ]), [
     ['Crawled pages', '1', null], ['Template clusters', '1', null], ['Chrome rendered', '1', null],
     ['Lab LCP', '1235 ms', '≤2.5s Good'], ['Lab CLS', '0.13', '0.10–0.25 Needs work'],
-    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'Clear'],
+    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'None found'],
   ]);
   const helpDots = dashboard.nodes().filter(node => node.className === 'help-dot');
   assert.ok(helpDots.length >= 10);
@@ -253,10 +253,11 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   const tourBtn = dashboard.nodes().find(node => node.tag === 'button' && node.textContent === en.startTour);
   const tourNudge = dashboard.nodes().find(node => node.className === 'tour-nudge');
   const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
-  assert.equal(tourBtn.className, 'tour-button has-beacon');
-  assert.equal(tourNudge.hasAttribute('hidden'), false);
-  assert.ok(dashboard.find('span', en.tourNudgeTitle));
-  dashboard.click(en.tourNudgeStart);
+  assert.equal(tourBtn.className, 'tour-button');
+  assert.equal(tourNudge.hasAttribute('hidden'), true);
+  assert.ok(dashboard.find('h2','Start here if this is your first report'));
+  assert.equal(dashboard.nodes().filter(node=>node.className==='operator-start-action').length,3);
+  dashboard.click(en.startTour);
   assert.equal(tourBtn.className, 'tour-button');
   assert.equal(tourNudge.hasAttribute('hidden'), true);
   assert.equal(tourLayer.hasAttribute('hidden'), false);
@@ -265,7 +266,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(dashboard.nodes().some(node => node.className === 'tour-live'));
   const tourPoints = dashboard.nodes().find(node => node.className === 'tour-points');
   assert.equal(tourPoints.children.length, 3);
-  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 5);
+  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 6);
   dashboard.click(en.next);
   assert.ok(dashboard.find('h3', en.tourSteps[1].title));
   dashboard.click(en.next);
@@ -275,6 +276,8 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   dashboard.click(en.next);
   assert.ok(dashboard.find('h3', en.tourSteps[4].title));
   assert.equal(dashboard.nodes().find(node => node.id === 'glossary-section').open, true);
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3',en.tourSteps[5].title));
   dashboard.click(en.finish);
   assert.equal(tourLayer.hasAttribute('hidden'), true);
   dashboard.click(en.startTour);

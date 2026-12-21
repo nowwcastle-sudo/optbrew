@@ -82,13 +82,15 @@ test('GA4 discovery reads only metadata, filters to exact host web streams, and 
   else if(parsed.pathname.endsWith('/123/dataStreams'))data={dataStreams:[
    {name:'properties/123/dataStreams/321',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://www.example.com'}},
    {name:'properties/123/dataStreams/322',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://private.test'}},
+   {name:'properties/123/dataStreams/323',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://www.example.com:8443'}},
+   {name:'properties/123/dataStreams/324',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://www.example.com/staging/'}},
   ]};
   else if(parsed.pathname.endsWith('/456/dataStreams'))data={dataStreams:[{name:'properties/456/dataStreams/789',type:'ANDROID_APP_DATA_STREAM'}]};
   else if(parsed.pathname.endsWith('/123'))data={name:'properties/123',timeZone:'Asia/Seoul'};
   else assert.fail('unrelated reporting or metadata request');
   return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
  };
- const list=await readMatchingAnalyticsStreams({grant,target:'https://www.example.com/path',fetcher});
+ const list=await readMatchingAnalyticsStreams({grant,target:'https://www.example.com/',fetcher});
  assert.deepEqual(list,[{property:'properties/123',streamId:'321',host:'www.example.com',timezone:'Asia/Seoul'}]);
  assert.ok(calls.every(([,method])=>method==='GET'));
  assert.equal(calls.length,4);
@@ -113,4 +115,18 @@ test('GA4 requires operator-selected stream and exact filtered reporting; no man
  const receipt=await runAnalyticsSelection(opts);assert.equal(receipt.count,2);
  assert.equal(calls.filter(x=>x[1]==='POST').length,1);
  await assert.rejects(runGooglePerformanceReport({...opts,binding:{provider:'google-analytics',property:'properties/123',account:'fixture',asset:'fixture',host:'www.example.com',streamId:'321',timezone:'Asia/Seoul'},outDir:join(root,'unverified')}),/binding/i);
+});
+test('site matching refuses ambiguous prefix path and Analytics cannot label a subpath as whole-host measurement',async()=>{
+ const response={siteEntry:[{siteUrl:'https://example.com/app',permissionLevel:'siteOwner'},{siteUrl:'https://example.com/app/',permissionLevel:'siteOwner'}]};
+ assert.deepEqual(matchingSearchConsoleProperties('https://example.com/apple',response),[]);
+ assert.deepEqual(matchingSearchConsoleProperties('https://example.com/app/settings',response).map(x=>x.property),['https://example.com/app/','https://example.com/app']);
+ const {runAnalyticsSelection}=await import('../src/performance/google-operator.mjs');
+ const client={installed:{client_id:'fixture.apps.googleusercontent.com',client_secret:'fixture-secret'}};
+ await assert.rejects(runAnalyticsSelection({target:'https://example.com/customer/',client,confirmListing:async()=>assert.fail('subpath must not list properties'),confirm:async()=>true,choose:async()=>null}),/root|host/i);
+});
+test('valid empty provider response is distinct from malformed; public website hostname is validated',async()=>{
+ const {validPublicHost}=await import('../src/performance/google-property-selection.mjs');
+ assert.deepEqual(matchingSearchConsoleProperties('https://example.com/',{}),[]);
+ for(const host of ['localhost','example.com.','-a.example.com','a-.example.com','127.0.0.1','a'.repeat(64)+'.com'])assert.equal(validPublicHost(host),false,host);
+ assert.equal(validPublicHost('www.example.com'),true);
 });

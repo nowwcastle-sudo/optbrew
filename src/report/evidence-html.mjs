@@ -1,3 +1,4 @@
+import {onboardingCss,renderStartGuide} from './report-onboarding.mjs';
 import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -197,18 +198,18 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
 
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + '</style></head><body>' +
+    '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + onboardingCss + '</style></head><body>' +
     '<a class="skip" href="#evidence">' + esc(m.jump) + '</a><header class="mast"><div class="wrap">' +
     '<div class="utility"><span class="brand"><span class="mark" aria-hidden="true">O</span>Optbrew</span>' +
     '<span class="tag ' + (sample ? 'sample' : 'private') + '">' + esc(sample ? b.sample : b.actual) + '</span></div>' +
     '<div class="hero"><div><p class="eyebrow">Website audit briefing</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
     esc(b.sub) + '</p></div><dl class="scope">' + info(b.scope, scope) + info(b.pages, Array.isArray(pages) ? pages.length : b.unknown) +
     info(b.date, stamp) + '</dl></div></div></header>' +
-    '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul><div class="decision-grid">' +
-    '<section class="panel"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
+    '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +
+    '<section class="panel" id="fix-first"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
     '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
     (issues.length > 5 ? '<p class="sub">' + esc(b.more) + '</p>' : '') + '</section>' +
-    '<section class="panel"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
+    '<section class="panel" id="verify-first"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
     esc(b.verificationHint) + '</p>' + (pending ? '<ul class="verify-list">' + pending + '</ul>' : '<p>' + esc(b.emptyUnknown) + '</p>') +
     (notRun.length ? '<p class="coverage-note">' + esc(b.scopeTitle) + ' · ' + notRun.length + '</p>' : '') +
     '</section></div><section class="proof' + (issues.length ? ' has-confirmed' : '') +

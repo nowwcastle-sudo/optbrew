@@ -1,3 +1,4 @@
+import {onboardingCss,renderStartGuide} from '../report/report-onboarding.mjs';
 import { reportThemeCss } from '../report/report-theme.mjs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -40,6 +41,14 @@ const metrics = new Map([
   ['advertising_impressions', ['광고 노출', 'Advertising impressions']],
   ['advertising_spend', ['광고 지출', 'Advertising spend']],
 ]);
+const providerNames={
+ 'google-search-console':['Google Search Console','Google Search Console'],
+ 'google-analytics':['Google Analytics 4','Google Analytics 4'],
+ 'naver-search-advisor':['네이버 서치어드바이저','Naver Search Advisor'],
+ 'ads-platform':['광고 채널','Advertising channel'],
+ 'commerce-owner':['쇼핑몰 운영자 확인','Store operator records'],
+ 'service-owner':['서비스 운영자 확인','Service operator records'],
+};
 const rank = [...metrics.keys()];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -57,7 +66,7 @@ export function renderPerformanceHtml(rows, lang = 'en') {
     groups.get(group).push(row);
   }
   const content = [...groups.values()].map((group, i) => '<section aria-labelledby="group-' + i + '"><h2 id="group-' + i + '">' +
-    esc(labels.source) + ' ' + (i + 1) + ' · ' + esc(group[0].dimensions.provider) + '</h2><ul>' +
+    esc(labels.source) + ' ' + (i + 1) + ' · ' + esc(providerNames[group[0].dimensions.provider]?.[lang==='ko'?0:1]??group[0].dimensions.provider) + '</h2><ul>' +
     group.slice().sort((a, b) => rank.indexOf(a.dimensions.metric) - rank.indexOf(b.dimensions.metric)).map(row => {
       const d = row.dimensions;
       const fmt = d.currency ? new Intl.NumberFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { style: 'currency', currency: d.currency }) : number;
@@ -74,7 +83,7 @@ export function renderPerformanceHtml(rows, lang = 'en') {
       const provisional = !['complete', 'confirmed_zero'].includes(row.state);
       const status = [labels[row.state] ?? labels.unknown, (provisional || referenceOnly) ? labels.skipCompare : null].filter(Boolean).join(' · ');
       const propertyScope=d.filters.segment_code==='gsc-domain'?(lang==='ko'?'도메인 전체 집계':'Domain property total'):d.filters.segment_code==='gsc-url-prefix'?(lang==='ko'?'URL 접두어 집계':'URL-prefix property total'):labels.propertyTotal;
-      const gaScope=d.definition==='core-web-stream-host-calendar-v1'?(lang==='ko'?'선택 웹 스트림·호스트 활동 기준 (방문자 수 아님)':'Selected web stream and host activity (not unique visitors)'):(lang==='ko'?'GA4 속성 전체 집계':'GA4 property total');
+      const gaScope=d.definition==='core-web-stream-host-calendar-v1'?(lang==='ko'?'선택 웹 스트림·전체 호스트 활동 기준 (개별 경로·방문자 수 아님)':'Selected web stream and entire host activity (not path-specific or unique visitors)'):(lang==='ko'?'GA4 속성 전체 집계':'GA4 property total');
       const method = d.provider === 'google-search-console' ? propertyScope + ' · ' + cohort : d.provider==='google-analytics'?gaScope+' · '+cohort:cohort;
       const proofRows = row.proofs.map(proof => {
         const stamp = typeof proof.collected_at === 'string' &&
@@ -99,8 +108,8 @@ export function renderPerformanceHtml(rows, lang = 'en') {
     }).join('') + '</ul></section>').join('');
   return '<!doctype html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
-    (content || '<p>' + esc(labels.no_data) + '</p>') + '</main></html>\n';
+    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + onboardingCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
+    renderStartGuide({lang,kind:'performance'}) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + '</div></main></html>\n';
 }
 
 export async function readAggregateFile(file) {

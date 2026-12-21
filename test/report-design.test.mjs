@@ -42,3 +42,21 @@ test('evidence and performance use the original report theme token values',async
   assert.match(html,/var\(--font-sans\)/);assert.match(html,/var\(--font-display\)/);
  }
 });
+
+test('first-use guide has concrete anchored navigation and never claims that unverified passed',async()=>{
+ const html=renderEvidenceHtml(result,{lang:'ko'});
+ assert.match(html,/id="start-guide"/);
+ assert.match(html,/href="#fix-first"/);
+ assert.match(html,/href="#verify-first"/);
+ assert.match(html,/href="#proof-http-status-ok"/);
+ assert.match(html,/수정 범위를 승인한 뒤/);
+ const zero=renderEvidenceHtml({diagnostic_evidence:{observations:[{check_id:'sitemap-url-coverage',status:'unknown'}]}},{lang:'ko'});
+ assert.match(zero,/먼저 확인할 것/);
+ assert.match(zero,/href="#verify-first"/);
+ assert.doesNotMatch(zero,/href="#proof-http-status-ok"/);
+ const {renderPerformanceHtml}=await import('../src/performance/report.mjs');
+ const perf=renderPerformanceHtml([],'ko');
+ assert.match(perf,/id="start-guide"/);
+ assert.match(perf,/확인되지 않은 값은 0이 아닙니다/);
+ assert.match(perf,/href="#performance-data"/);
+});

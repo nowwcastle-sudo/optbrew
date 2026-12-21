@@ -11,9 +11,10 @@ function viewer() {
   const { report, translations, initialLang, version } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
-  const fixes = [...report.clusters].sort((a, b) => b.roi_score - a.roi_score);
+  const priorityRank={P0:0,P1:1,P2:2,info:3};
+  const fixes = [...report.clusters].sort((a,b)=>(priorityRank[a.severity]??3)-(priorityRank[b.severity]??3)||b.roi_score-a.roi_score);
   const dashboardLabels = {
     en: {
       eyebrow: 'Site diagnostic monograph', light: 'Light', dark: 'Dark', theme: 'Color theme',
@@ -34,7 +35,7 @@ function viewer() {
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, tourStep = -1, nudgeDismissed = false, showPanel = null;
+  let activeTerm = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert=[];
   let m = translations[lang], ui = dashboardLabels[lang], refs = {};
 
   function el(tag, value, className) {
@@ -174,8 +175,8 @@ function viewer() {
       if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
       const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
       return isKo ?
-        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ROI ' + topFix.roi_score + ')' :
-        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ROI ' + topFix.roi_score + ')';
+        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
+        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
     }
     if (stepId === 'preview') {
       const activePage = report.pages?.[page] ?? report.pages?.[0];
@@ -226,9 +227,10 @@ function viewer() {
     refs.tourNudge.removeAttribute?.('hidden');
     positionNudge();
   }
-  function startGuidedTour() {
+  function startGuidedTour(stepIndex=0) {
+    tourReturnFocus = document.activeElement ?? refs.tourBtn;
     nudgeDismissed = true;
-    tourStep = 0;
+    tourStep = Math.max(0,Math.min(m.tourSteps.length-1,stepIndex));
     syncNudge();
     syncTour();
   }
@@ -237,6 +239,10 @@ function viewer() {
     if (tourStep < 0 || !m.tourSteps?.length) {
       refs.tourLayer.setAttribute('hidden', '');
       refs.tourPop?.replaceChildren?.();
+      for(const node of tourInert)node.removeAttribute?.('inert');
+      tourInert=[];
+      tourReturnFocus?.focus?.();
+      tourReturnFocus=null;
       syncNudge();
       return;
     }
@@ -301,6 +307,9 @@ function viewer() {
     children.push(footer);
     refs.tourPop.replaceChildren(...children);
     refs.tourLayer.removeAttribute?.('hidden');
+    if(!tourInert.length){for(const node of root.children??[]){if(node!==refs.tourLayer&&!node.hasAttribute?.('inert')){node.setAttribute?.('inert','');tourInert.push(node);}}}
+    refs.tourPop.setAttribute('tabindex','-1');
+    refs.tourPop.focus?.();
     positionTour(targetNode);
     globalThis.requestAnimationFrame?.(() => {
       if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
@@ -400,6 +409,32 @@ function viewer() {
     header.append(frame);
     return header;
   }
+  function operatorStartGuide() {
+    const ko=lang==='ko';
+    const box=el('section',null,'operator-start-guide');
+    box.setAttribute('aria-labelledby','operator-start-title');
+    const heading=el('h2',ko?'처음 읽는다면, 여기부터':'Start here if this is your first report');
+    heading.id='operator-start-title';
+    box.append(heading,el('p',ko?'점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.':'Before reviewing the scores, distinguish what to fix from what still needs evidence.','guide-lead'));
+    const list=el('ol',null,'operator-start-steps');
+    const confirmed=(report.diagnostic_evidence?.observations??[]).some(row=>row.status==='confirmed_issue');
+    const select=(target)=>{if(!tabs.includes(target))target='preview';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
+    const items=ko?[
+      [confirmed?'1. 먼저 고칠 문제':'1. 확인된 근거부터 보기',confirmed?'실제로 확인한 문제를 우선순위대로 검토합니다.':'문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.',()=>select(confirmed?'clusters':'evidence')],
+      ['2. 결과가 나온 이유 확인','간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.',()=>select('evidence')],
+      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>startGuidedTour(m.tourSteps.length-1)],
+    ]:[
+      [confirmed?'1. Fix first':'1. Review evidence first',confirmed?'Review confirmed issues in priority order.':'No confirmed issue is not proof of a healthy site. Review unverified items.',()=>select(confirmed?'clusters':'evidence')],
+      ['2. See why a result appears','Review the explanation, measured evidence and observed page. Not measured does not mean passed.',()=>select('evidence')],
+      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>startGuidedTour(m.tourSteps.length-1)],
+    ];
+    for(const [name,description,action] of items){
+      const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
+    }
+    box.append(list);
+    return box;
+  }
+
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
@@ -479,8 +514,8 @@ function viewer() {
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
       metric('Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
       metric('Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
-      metric(ui.p0, p0Count, 'sev-P0', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'passed']),
-      metric(ui.p1, p1Count, 'sev-P1', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'passed']),
+      metric(ui.p0, p0Count, p0Count?'sev-P0':'', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'neutral']),
+      metric(ui.p1, p1Count, p1Count?'sev-P1':'', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'neutral']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
@@ -492,7 +527,7 @@ function viewer() {
       refs.mainTabs?.querySelectorAll?.('button').forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
       showPanel?.();
     }
-    node?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    node?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
   }
   function planeNoteNode(key, plane) {
     const box = el('div', null, 'plane-note');
@@ -1015,12 +1050,13 @@ function viewer() {
     const tourSpot = el('div', null, 'tour-spotlight');
     const tourPop = el('aside', null, 'tour-popover');
     tourPop.setAttribute('role', 'dialog');
+    tourPop.setAttribute('aria-modal','true');
     tourPop.setAttribute('aria-label', m.startTour);
     tourLayer.append(tourSpot, tourPop);
     refs.tourLayer = tourLayer;
     refs.tourSpot = tourSpot;
     refs.tourPop = tourPop;
-    workspace.append(masthead(), scoreboard(), panel, glossarySection());
+    workspace.append(masthead(), operatorStartGuide(), scoreboard(), panel, glossarySection());
     root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
     syncNudge();
     globalThis.requestAnimationFrame?.(() => positionNudge());
@@ -1036,6 +1072,9 @@ function viewer() {
       if (activeTerm) closeTerm();
       else if (tourStep >= 0) { tourStep = -1; syncTour(); }
       else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
+    } else if(tourStep>=0 && event.key==='Tab'){
+      const items=[...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]')??[])];
+      if(items.length){const i=items.indexOf(document.activeElement);event.preventDefault?.();items[event.shiftKey?(i<=0?items.length-1:i-1):(i<0||i===items.length-1?0:i+1)].focus?.();}
     } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
       tourStep++; syncTour();
     } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
@@ -1213,6 +1252,21 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .eyebrow time { display: inline-block; }
 .hero h1 { font-size: clamp(2.1rem, 4.2vw, 3.35rem); letter-spacing: -0.025em; line-height: 1.12; word-break: keep-all; }
 .hero-target { display: block; width: fit-content; margin-top: .85rem; color: var(--primary); font: .875rem/1.6 var(--font-mono); }
+
+.metric-grade.neutral{color:var(--muted)}
+.operator-start-guide{border:1px solid var(--rule);border-top:3px solid var(--primary);padding:clamp(.9rem,2vw,1.3rem);background:var(--surface);margin-block:1rem 1.3rem;overflow-wrap:anywhere}
+.operator-start-guide h2{font:500 clamp(1.3rem,2.5vw,1.7rem)/1.25 var(--font-display);margin:0;text-wrap:balance}
+.operator-start-guide .guide-lead{color:var(--muted);margin:.4rem 0 .7rem}
+.operator-start-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin:0;padding:0;list-style:none}
+.operator-start-steps li{min-width:0;border-top:1px solid var(--rule);padding-top:.5rem}
+.operator-start-action{min-height:2.75rem;background:transparent;color:var(--primary);padding:0;text-align:start;border:0;font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.operator-start-action:hover{color:var(--fg);background:transparent}
+.operator-start-action:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+.operator-start-steps p{margin:.3rem 0;color:var(--muted);font-size:.92rem}
+@media(max-width:700px){.operator-start-steps{grid-template-columns:1fr;gap:.35rem}}
+@media print{.metric-grade.neutral{color:var(--muted)}
+.operator-start-guide{display:none}}
+
 .hero-tour-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; margin-top: .55rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 600; }
 .hero-tour-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .25em; }
 .verdict-ledger, .score-ledger { border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
@@ -1481,7 +1535,7 @@ summary::marker { color: var(--primary); }
 [data-theme="dark"] .tour-spotlight {
   box-shadow: 0 0 0 4px oklch(0.72 0.14 263 / 0.28), 0 0 0 9999px oklch(0.04 0.02 270 / 0.78);
 }
-.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); }
+.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); max-height: min(90dvh, 42rem); overflow-y: auto; overscroll-behavior: contain; }
 .tour-popover h3 { font-size: 1rem; line-height: 1.3; }
 .tour-lead { color: var(--fg); font-size: .85rem; font-weight: 500; line-height: 1.55; }
 .tour-live {
