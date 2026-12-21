@@ -3,7 +3,7 @@ export const messages = {
   sitebrew: { heading: 'Sitebrew handoff', routes: 'Seed routes',
     sitebrew_not_ready_for_audit: 'Warning: Sitebrew marked the project as unready for audit.',
     sitebrew_truth_gate_not_passed: 'Warning: Sitebrew verification did not pass.' },
-  readiness: 'Technical risk in audited scope', ready: 'Technical criteria met', needs_work: 'Needs work', blocked: 'Urgent finding',
+  readiness: 'Technical risk in audited scope', ready: 'Technical criteria met', needs_work: 'Needs work', blocked: 'Urgent finding or insufficient evidence',
   ok: 'Available', error: 'Unavailable', unknown: 'Unknown', coverage: 'Coverage',
   plane1_technical: 'Plane 1 · Technical & structural', plane2_semantic: 'Plane 2 · Semantic & AI answerability',
   plane3_field: 'Plane 3 · Real-world telemetry', planes: '3-Plane Readiness',

@@ -3,7 +3,7 @@ export const messages = {
   sitebrew: { heading: 'Sitebrew 인계', routes: '시작 경로',
     sitebrew_not_ready_for_audit: '경고: Sitebrew에서 감사 준비가 끝나지 않았습니다.',
     sitebrew_truth_gate_not_passed: '경고: Sitebrew 사실 검증을 통과하지 못했습니다.' },
-  readiness: '검사 범위의 배포 위험', ready: '기술 기준 충족', needs_work: '개선 필요', blocked: '긴급 문제 발견',
+  readiness: '검사 범위의 배포 위험', ready: '기술 기준 충족', needs_work: '개선 필요', blocked: '긴급 문제 또는 검증 부족',
   ok: '확인 완료', error: '확인 불가', unknown: '미확인', coverage: '평가 범위',
   plane1_technical: 'Plane 1 · 기술·구조', plane2_semantic: 'Plane 2 · 의미·AI 답변',
   plane3_field: 'Plane 3 · 실제 사용자 지표', planes: '3개 평가 영역',
