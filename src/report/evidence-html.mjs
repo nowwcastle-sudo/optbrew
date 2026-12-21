@@ -1,3 +1,4 @@
+import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { approvedVisualCrop } from './visual-crops.mjs';
@@ -49,6 +50,38 @@ const labels = {
   },
 };
 
+
+const brief = {
+  ko: {
+    title:'홈페이지 감사 결과', sub:'확인된 문제와 아직 판단할 수 없는 항목을 분리했습니다. 먼저 고칠 문제부터 보세요.',
+    sample:'합성 자료 · 디자인 검토용', actual:'공유용 보고서', date:'감사 시각 (한국 시간)', pages:'검사한 페이지',
+    scope:'검사 환경', production:'운영 사이트', preview:'미리보기', unknown:'미확인',
+    fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'판정 보류 유형',
+    catalog:'검사 항목', action:'01 / 조치 순서', check:'02 / 확인 과제', evidence:'03 / 검사 근거',
+    actionHint:'지금 수정 근거가 있는 항목입니다. 우선순위가 높은 순서로 정리했습니다.',
+    verificationHint:'자료나 수집 범위가 부족합니다. 바로 수정하거나 통과로 처리하지 마세요.',
+    empty:'수집된 근거에서 확정한 문제는 없습니다.', caveat:'점검이 끝났다는 뜻은 아닙니다.',
+    emptyUnknown:'이번 결과에서 판정을 보류한 항목은 없습니다.', items:'개 페이지',
+    critical:'긴급', important:'우선', normal:'일반', confirmed:'확인',
+    appendix:'아래 근거를 펼치면 관찰한 내용과 다음 조치를 확인할 수 있습니다.',
+    more:'나머지 항목은 아래 근거에서 확인할 수 있습니다.', revision:'감사 브리핑 / Optbrew',
+  },
+  en: {
+    title:'Website audit briefing', sub:'Confirmed findings are separated from checks we could not verify. Start with the next fixes.',
+    sample:'Synthetic data · design review', actual:'Shareable briefing', date:'Audit time (UTC)', pages:'Audited pages',
+    scope:'Environment', production:'Production', preview:'Preview', unknown:'Unknown',
+    fixes:'What to fix first', verify:'What to verify first', scopeTitle:'Checks not run', type:'Finding types', typeCheck:'Unverified finding types',
+    catalog:'Check types', action:'01 / Priorities', check:'02 / Verification queue', evidence:'03 / Evidence',
+    actionHint:'Each item has a confirmed finding. Higher priorities appear first.',
+    verificationHint:'The evidence or coverage is incomplete. Do not treat these items as fixes or passes yet.',
+    empty:'No confirmed finding in the collected evidence.', caveat:'That does not mean the audit is complete.',
+    emptyUnknown:'No check was marked unverified in the collected evidence.', items:' pages',
+    critical:'Urgent', important:'High', normal:'Normal', confirmed:'Confirmed',
+    appendix:'Expand a check to see the observed evidence and the next step.',
+    more:'See the remaining checks in the evidence below.', revision:'Audit briefing / Optbrew',
+  },
+};
+
 const guides = {
   http: ['HTTP response', 'Check the status code and redirect destination.', 'HTTP 응답', '상태 코드와 최종 이동 주소를 확인하세요.'],
   crawl_policy: ['Crawler policy', 'Check the rules for the named crawler.', '크롤러 정책', '해당 검색 로봇의 접근 규칙을 확인하세요.'],
@@ -66,7 +99,7 @@ const guides = {
 };
 const esc = raw => String(raw ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target }, { lang = 'en', visuals = [] } = {}) {
+export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, pages, created_at }, { lang = 'en', visuals = [], sample = false } = {}) {
   lang = lang === 'ko' ? 'ko' : 'en';
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
@@ -86,15 +119,58 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target },
     if (!grouped.has(row.check_id)) grouped.set(row.check_id, []);
     grouped.get(row.check_id).push(row);
   }
-  const order = [...new Set([...grouped.keys(), ...catalog.map(row => row.check_id)])].filter(code);
-  const filters = ['confirmed_issue', 'unknown', 'not_run'];
-  const totals = filters.map(key => key === 'not_run' ? catalog.filter(row => row.coverage === key).length :
-    observations.filter(row => row.status === key).length);
+
+  const b = brief[lang];
+  const guideFor = id => guides[visibleSources.get(id)] ?? (id === 'sitemap-url-coverage' ? guides['sitemap-xml'] :
+    id === 'engine-index-status' ? guides.engine : null);
+  const priority = value => value === 'P0' ? 0 : value === 'P1' ? 1 : value === 'P2' ? 2 : 3;
+  const relevant = status => [...grouped.entries()].filter(([, rows]) => rows.some(row => status.includes(row.status)))
+    .map(([id, rows]) => [id, rows.filter(row => status.includes(row.status))]).filter(([id]) => code(id));
+  const issues = relevant(['confirmed_issue']).sort(([aid, a], [bid, bb]) =>
+    Math.min(...a.map(row => priority(row.severity))) - Math.min(...bb.map(row => priority(row.severity))) ||
+    bb.length - a.length || aid.localeCompare(bid));
+  const unknown = relevant(['unknown','partial']);
+  const notRun = catalog.filter(row => row.coverage === 'not_run');
+  const headline = (id, rows) => {
+    if (id === 'http-status-ok' && rows.length && rows.every(row => row.measured?.status === 404)) {
+      return lang === 'ko' ? '열리지 않는 페이지' : 'Pages that return 404';
+    }
+    if (id === 'render-content-loss') return lang === 'ko' ? '화면에서 빠진 주요 내용' : 'Important content missing from the rendered page';
+    return title(id);
+  };
+  const order = [...new Set([...issues.map(([id]) => id), ...unknown.map(([id]) => id),
+    ...grouped.keys(), ...catalog.map(row => row.check_id)])].filter(code);
+  const metrics = [[b.type, issues.length, b.fixes, 'fix'], [b.typeCheck, unknown.length, b.verify, 'check'],
+    [b.scopeTitle, notRun.length, b.catalog, 'scope']].map(([label, value, explanation, kind]) =>
+      '<li class="metric metric--' + kind + '"><strong>' + value + '</strong><span>' + esc(label) +
+      '</span><small>' + esc(explanation) + '</small></li>').join('');
+  const priorityItems = issues.slice(0, 5).map(([id, rows], index) => {
+    const count = new Set(rows.map(row => row.page_index).filter(value => Number.isInteger(value) && value >= 0)).size;
+    const rank = Math.min(...rows.map(row => priority(row.severity)));
+    const tier = [b.critical, b.important, b.normal, b.confirmed][rank];
+    return '<li><span class="num" aria-hidden="true">' + String(index + 1).padStart(2,'0') +
+      '</span><div><h3><a href="#proof-' + code(id) + '">' + esc(headline(id, rows)) + '</a></h3>' +
+      '<span class="tag priority p' + rank + '">' + esc(tier + (count ? ' · ' + count + b.items : '')) + '</span>' +
+      '<p>' + esc(id === 'http-status-ok' && rows.every(row => row.measured?.status === 404)
+        ? (lang === 'ko' ? '404 응답을 확인했습니다. 해당 페이지를 복구하거나 올바른 주소로 연결하세요.' :
+          'The affected pages returned 404. Restore the pages or point the links to the right destination.')
+        : (guideFor(id)?.[pair + 1] ?? b.appendix)) + '</p></div></li>';
+  }).join('');
+  const pending = unknown.slice(0, 4).map(([id, rows]) => {
+    const note = rows.map(row => labelsFor(row.reason) || (row.gaps ?? []).map(labelsFor).filter(Boolean).join(' · ')).filter(Boolean)[0];
+    return '<li><h3><a href="#proof-' + code(id) + '">' + esc(title(id)) + '</a></h3><p>' +
+      esc(note ?? (guideFor(id)?.[pair + 1] || b.verificationHint)) + '</p></li>';
+  }).join('');
+  const scope = target?.class === 'production' ? b.production : target?.class === 'preview' ? b.preview : b.unknown;
+  const stamp = typeof created_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(created_at) &&
+    Number.isFinite(Date.parse(created_at)) ? (lang === 'ko' ?
+      new Date(Date.parse(created_at) + 9 * 3600000).toISOString().slice(0,16).replace('T',' ') :
+      created_at.slice(0,16).replace('T',' ')) : b.unknown;
+  const info = (label, value) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
   const content = order.map(id => {
     const rows = grouped.get(id) ?? [];
     const urgent = rows.some(row => row.status === 'confirmed_issue');
-    const guide = guides[visibleSources.get(id)] ?? (id === 'sitemap-url-coverage' ? guides['sitemap-xml'] :
-      id === 'engine-index-status' ? guides.engine : null);
+    const guide = guideFor(id);
     const catalogStatus = catalog.find(row => row.check_id === id)?.coverage;
     const list = rows.map(row => {
       const at = Number.isInteger(row.page_index) && row.page_index >= 0 ? m.page + ' ' + (row.page_index + 1) : m.site;
@@ -107,29 +183,38 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target },
       const figures = crops.filter(crop => crop.check_id === id && crop.page_index === row.page_index &&
         (crop.phase === 'before' ? row.status === 'confirmed_issue' : row.status === 'pass')).map(crop => {
         const label = crop.phase === 'before' ? m.beforeCrop : m.afterCrop;
-        return '<figure><img alt="' + esc(label + ' · ' + at) + '" width="' + crop.width + '" height="' +
+        return '<figure><img class="evidence-img" alt="' + esc(label + ' · ' + at) + '" width="' + crop.width + '" height="' +
           crop.height + '" src="data:image/png;base64,' + crop.png + '"><figcaption>' + esc(label) + '</figcaption></figure>';
       }).join('');
       return '<li><strong>' + esc(at + (engine ? ' · ' + engine : '') + ' · ' + (labelsFor(row.status) || m.unknown)) +
         '</strong><dl>' + text('why', reason) + text('measurement', measured) + text('collected', collected) + '</dl>' + figures + '</li>';
     }).join('');
-    return '<details' + (urgent ? ' open' : '') + '><summary>' + esc(title(id)) + ' <span>' +
+    return '<details id="proof-' + code(id) + '"' + (urgent ? ' class="alert" open' : '') + '><summary>' + esc(title(id)) + ' <span class="total">' +
       esc(rows.length ? rows.length : labelsFor(catalogStatus) || m.not_run) + '</span></summary>' +
-      '<dl>' + text('source', guide?.[pair]) + text('next', guide?.[pair + 1]) + '</dl>' +
-      (list ? '<ol>' + list + '</ol>' : '<p>' + esc(m.noChecks) + '</p>') + '</details>';
+      '<dl class="facts">' + text('source', guide?.[pair]) + text('next', guide?.[pair + 1]) + '</dl>' +
+      (list ? '<ol class="proof-list">' + list + '</ol>' : '<p>' + esc(m.noChecks) + '</p>') + '</details>';
   }).join('');
+
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(m.title) + '</title><style>' +
-    'body{margin:0;background:#f5f3eb;color:#152b28;font:1rem/1.6 system-ui,sans-serif}main,header{max-inline-size:55rem;margin:auto;padding:1rem;box-sizing:border-box}' +
-    'header{padding-block-start:2rem}h1,h2{line-height:1.25}a{color:#164846}a:focus-visible,summary:focus-visible{outline:3px solid #af4025;outline-offset:4px}' +
-    'ol{padding-inline-start:1.5rem}dl{margin:.6rem 0}dd{margin:0 0 .35rem}dt{font-weight:700}details{border:1px solid #9ba8a2;background:#fcfaf5;padding:.7rem;margin-block:.7rem;border-radius:.5rem;overflow-wrap:anywhere}' +
-    'figure{margin:.5rem 0}img{max-inline-size:100%;height:auto}summary{cursor:pointer;font-weight:750}summary span{font-weight:450;margin-inline-start:.4rem}ul{padding-inline-start:1.4rem}.metrics{display:flex;gap:.5rem 1.5rem;flex-wrap:wrap}' +
-    '@media print{body,details{background:white;color:black}header,main{max-inline-size:none;padding:.3rem}summary{break-after:avoid}li{break-inside:avoid}}' +
-    '</style></head><body><header><a href="#evidence">' + esc(m.jump) + '</a><h1>' + esc(m.title) + '</h1><p>' +
-    esc(m.intro) + '</p><p>' + esc(m.privacy) + '</p><ul class="metrics">' +
-    filters.map((key, i) => '<li>' + esc(m[key]) + ': <strong>' + totals[i] + '</strong></li>').join('') +
-    '</ul></header><main id="evidence" tabindex="-1"><h2>' + esc(m.details) + '</h2>' + content + '</main></body></html>\n';
+    '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + '</style></head><body>' +
+    '<a class="skip" href="#evidence">' + esc(m.jump) + '</a><header class="mast"><div class="wrap">' +
+    '<div class="utility"><span class="brand"><span class="mark" aria-hidden="true">O</span>Optbrew</span>' +
+    '<span class="tag ' + (sample ? 'sample' : 'private') + '">' + esc(sample ? b.sample : b.actual) + '</span></div>' +
+    '<div class="hero"><div><p class="eyebrow">Website audit briefing</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
+    esc(b.sub) + '</p></div><dl class="scope">' + info(b.scope, scope) + info(b.pages, Array.isArray(pages) ? pages.length : b.unknown) +
+    info(b.date, stamp) + '</dl></div></div></header>' +
+    '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul><div class="decision-grid">' +
+    '<section class="panel"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
+    '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
+    (issues.length > 5 ? '<p class="sub">' + esc(b.more) + '</p>' : '') + '</section>' +
+    '<section class="panel"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
+    esc(b.verificationHint) + '</p>' + (pending ? '<ul class="verify-list">' + pending + '</ul>' : '<p>' + esc(b.emptyUnknown) + '</p>') +
+    (notRun.length ? '<p class="coverage-note">' + esc(b.scopeTitle) + ' · ' + notRun.length + '</p>' : '') +
+    '</section></div><section class="proof' + (issues.length ? ' has-confirmed' : '') +
+    '" id="proof-section"><p class="print-edition">Optbrew · ' + esc(b.title) + '</p><p class="section-cap">' + esc(b.evidence) +
+    '</p><h2>' + esc(m.details) + '</h2><p class="sub">' + esc(b.appendix) + '</p>' + content +
+    '</section></main><footer class="wrap"><strong>' + esc(b.revision) + '</strong><br>' + esc(m.privacy) + '</footer></body></html>\n';
 }
 
 export async function writeEvidenceHtml(outDir, report, options) {
