@@ -8,6 +8,32 @@ const GOOGLE = {
     metrics: ['analytics_sessions', 'analytics_key_events'] },
 };
 const DAY = 86_400_000;
+const pacific = new Intl.DateTimeFormat('en', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });
+function pacificCalendarDay(value) {
+  const parts = Object.fromEntries(pacific.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+  return Date.parse(parts.year + '-' + parts.month + '-' + parts.day);
+}
+function searchConsoleDays(response, start, end) {
+  const requested_days = (Date.parse(end) - Date.parse(start)) / DAY + 1;
+  const days = new Set();
+  let clicks = 0, impressions = 0;
+  const seen = () => ({ observed_days: days.size, requested_days });
+  if (response?.responseAggregationType !== 'byProperty' ||
+    (response.rows != null && !Array.isArray(response.rows)) || response.rows?.length > requested_days) {
+    return { coverage: seen(), values: null, trustworthy: false };
+  }
+  for (const row of response.rows ?? []) {
+    const day = Array.isArray(row?.keys) && row.keys.length === 1 ? row.keys[0] : null;
+    const valid = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) &&
+      new Date(day).toISOString().slice(0, 10) === day && day >= start && day <= end && !days.has(day);
+    const c = analyticsCount(row?.clicks), i = analyticsCount(row?.impressions);
+    if (!valid || c === null || i === null || c > i || !Number.isSafeInteger(clicks + c) ||
+        !Number.isSafeInteger(impressions + i)) return { coverage: { observed_days: 0, requested_days }, values: null, trustworthy: false };
+    days.add(day);
+    clicks += c; impressions += i;
+  }
+  return { coverage: seen(), values: days.size === requested_days ? [clicks, impressions] : null, trustworthy: true };
+}
 
 function gscProperty(property) {
   if (typeof property !== 'string' || property.length > 240) return null;
@@ -53,31 +79,32 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
     throw new TypeError('Invalid bound property or timezone');
   }
   const template = {
-    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-v1' : 'core-property-v1',
+    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-property-v1',
     grain: 'window', filters: { surface: gsc ? 'web' : 'core' }, attribution: gsc ? 'platform' : 'provider_session',
     start, end, timezone: binding.timezone, unit: 'count', currency: null, source: 'api', collected_at,
   };
-  const make = (values, state) => type.metrics.map((metric, index) => normalizeMetricRow({
-    ...template, metric, value: values[index] ?? null, state: values[index] == null && state === 'complete' ? 'unknown' : state,
+  const make = (values, state, coverage) => type.metrics.map((metric, index) => normalizeMetricRow({
+    ...template, ...(coverage && { coverage }), metric, value: values[index] ?? null, state: values[index] == null && state === 'complete' ? 'unknown' : state,
   }));
   // Validate all metadata and keep provider calls bounded before consulting the network adapter.
   make([], 'unknown');
-  if (Date.parse(end) > Date.parse(collected_at) || Date.parse(end) - Date.parse(start) > 92 * DAY) {
+  if (Date.parse(end) > (gsc ? pacificCalendarDay(collected_at) : Date.parse(collected_at)) || Date.parse(end) - Date.parse(start) > 92 * DAY) {
     throw new TypeError('Report date range exceeds limits');
   }
   const endpoint = gsc ? 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query' :
     'https://analyticsdata.googleapis.com/v1beta/' + property + ':runReport';
-  const body = gsc ? { startDate: start, endDate: end, dimensions: [], type: 'web', dataState: 'final', rowLimit: 1 } :
+  const body = gsc ? { startDate: start, endDate: end, dimensions: ['date'], type: 'web', aggregationType: 'byProperty', dataState: 'final', rowLimit: 93 } :
     { dateRanges: [{ startDate: start, endDate: end }], metrics: [{ name: 'sessions' }, { name: 'keyEvents' }], limit: '1' };
   const response = await readBoundJson({ endpoint, method: 'POST', body, scope: type.scope, property });
-  if (!Array.isArray(response?.rows) || response.rows.length !== 1) return make([], 'unknown');
   if (gsc) {
-    const aggregate = response.rows[0];
-    const clicks = analyticsCount(aggregate?.clicks);
-    const impressions = analyticsCount(aggregate?.impressions);
-    return clicks !== null && impressions !== null && clicks <= impressions ? make([clicks, impressions], 'complete') :
-      make([], 'unknown');
+    const { values, coverage, trustworthy } = searchConsoleDays(response, start, end);
+    // 'final' qualifies returned rows, not absent dates. Recent gaps may be delayed;
+    // older gaps are unverified, never zero. Four Pacific calendar days is a local guard,
+    // not a promise about the provider's collection deadline.
+    const recent = pacificCalendarDay(collected_at) - Date.parse(end) < 4 * DAY;
+    return values ? make(values, 'complete', coverage) : make([], recent && trustworthy ? 'delayed' : 'unknown', coverage);
   }
+  if (!Array.isArray(response?.rows) || response.rows.length !== 1) return make([], 'unknown');
   if (response.rowCount !== 1 || response.metadata?.timeZone !== binding.timezone) return make([], 'unknown');
   const names = Array.isArray(response.metricHeaders) ? response.metricHeaders.map(item => item?.name) : [];
   const values = ['sessions', 'keyEvents'].map(metric => analyticsCount(response.rows[0]?.metricValues?.[names.indexOf(metric)]?.value));

@@ -22,9 +22,9 @@ function aggregateOnly(body, ga) {
         body.limit !== '1') return false;
     return boundedWindow(body.dateRanges[0].startDate, body.dateRanges[0].endDate);
   }
-  return keys(body, ['startDate', 'endDate', 'dimensions', 'type', 'dataState', 'rowLimit']) &&
-    boundedWindow(body.startDate, body.endDate) && Array.isArray(body.dimensions) && body.dimensions.length === 0 &&
-    body.type === 'web' && body.dataState === 'final' && body.rowLimit === 1;
+  return keys(body, ['startDate', 'endDate', 'dimensions', 'type', 'aggregationType', 'dataState', 'rowLimit']) &&
+    boundedWindow(body.startDate, body.endDate) && Array.isArray(body.dimensions) && body.dimensions.length === 1 && body.dimensions[0] === 'date' &&
+    body.type === 'web' && body.aggregationType === 'byProperty' && body.dataState === 'final' && body.rowLimit === 93;
 }
 
 async function parseJson(response) {
