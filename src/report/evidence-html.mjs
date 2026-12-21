@@ -105,10 +105,13 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
   const pair = lang === 'ko' ? 2 : 0;
-  const catalog = diagnostic_evidence.catalog ?? [];
-  const observations = diagnostic_evidence.observations ?? [];
+  const rawCatalog = diagnostic_evidence?.catalog;
+  const rawObservations = diagnostic_evidence?.observations;
+  const rows = value => Array.isArray(value) ? value.filter(row => row !== null && typeof row === 'object' && !Array.isArray(row)) : [];
+  const catalog = rows(rawCatalog);
+  const observations = rows(rawObservations);
   const crops = Array.isArray(visuals) ? visuals.slice(0, 4).map(item => approvedVisualCrop(item, {
-    run_id, environment: target?.class, observations,
+    run_id, environment: target?.class, observations: rawObservations,
   })).filter(Boolean) : [];
   const code = value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value) ? value : '';
   const title = id => m[code(id)] ?? original.checks[code(id)]?.[0] ?? code(id);

@@ -12,6 +12,7 @@ Use optbrew to diagnose a service business, store or hybrid site. Treat discover
 1. Ask for the public site or local preview and what visitors need to accomplish: an inquiry, visit booking, checkout or another confirmed outcome. If the goal is already known, do not ask again.
 2. Run the audit with the appropriate mode. Save the first report.json, read its evidence and rank issues by proven impact and urgency. Distinguish visible friction, hidden technical evidence and missing data.
 3. Show evidence from observed URL, viewport and measurement scope. Prefer an understandable reproduction or before/after view when the visual evidence is reviewed. Never claim a hypothetical conversion lift as a result.
+   - Embed only the approved crop paired with its exact audit run and finding. Use an opaque 8-bit RGB PNG without color profiles, alpha, or other rendering metadata. If an image is refused, re-export it to that format and review the resulting bytes again for private pixels; never reuse the previous approval or include the original image.
 
 ## Modes and options
 
