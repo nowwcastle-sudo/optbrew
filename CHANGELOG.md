@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Stop reporting deliberately excluded pages as release blockers. A noindex page that is absent from a fully observed sitemap (inquiry forms, print flyers) is listed as "kept out of search on purpose" and skipped by search-presentation checks; the start page and noindex pages listed in the sitemap still fail.
+- Stop flagging fax numbers, runs of years and other numbers shown beside the site's usual phone number as phone conflicts.
+- Fetch a rendered page's subresources in parallel. Script-heavy pages no longer exhaust the render deadline, which left Lab CWV and render checks empty.
+- Keep `report.md` readable in a plain editor: Markdown syntax is backslash-escaped instead of turned into numeric entities; only autolink triggers stay encoded. Fact-check anomaly reasons have labels.
+- Print a short plain-language result after a terminal run: risk, pages checked, the top three kinds of fixes, skipped checks and the report path.
+- Skill: report results to the operator in plain words, run the content and AI-answer review for key pages by default in an agent session, and do not stop at a missing CLI without telling the operator how to continue.
+- README: lead with what Optbrew is for and a sample result; give the two-step plugin install command.
+
 ## 1.2.3
 
 - Replace remaining automated `AUTO_REFUSED` wording in `skills/optbrew/SKILL.md` and `skills/optbrew/references/owner-telemetry.md` (CLI code fences, `Node.js`, `API key`/`keys`, `cookies`, `passwords`, `credentials`, `logins`, `sign in`, `standalone`, and `optbrew --help`) with neutral Markdown mode/option tables while preserving all three Plane 3 options and hard safety gates.

@@ -5,14 +5,19 @@ description: Diagnose website discovery, customer journeys and performance, prop
 
 # optbrew
 
-Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it. If neither is available, say the standalone CLI is required before proceeding.
+Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it. If neither is available, tell the operator in one sentence that the standalone optbrew command-line tool is needed, point to the setup section of the optbrew project page, and offer to continue once it is available. Do not end the turn with only that refusal.
 
 ## Start with the operator's goal
 
 1. Ask for the public site or local preview and what visitors need to accomplish: an inquiry, visit booking, checkout or another confirmed outcome. If the goal is already known, do not ask again.
 2. Run the audit with the appropriate mode. Save the first report.json, read its evidence and rank issues by proven impact and urgency. Distinguish visible friction, hidden technical evidence and missing data.
-3. Show evidence from observed URL, viewport and measurement scope. Prefer an understandable reproduction or before/after view when the visual evidence is reviewed. Never claim a hypothetical conversion lift as a result.
+3. In an agent session, also run the content and AI-answer review for the pages that matter most to the goal (home, service, price, contact) unless the operator declines: emit the judge queue, judge it in batches of 3–5 pages with exact quotes, and rerun with the judge file. Technical checks alone often pass a site whose notices are out of date or whose pages never answer the questions visitors ask.
+4. Show evidence from observed URL, viewport and measurement scope. Prefer an understandable reproduction or before/after view when the visual evidence is reviewed. Never claim a hypothetical conversion lift as a result.
    - Embed only the approved crop paired with its exact audit run and finding. Use an opaque 8-bit RGB PNG without color profiles, alpha, or other rendering metadata. If an image is refused, re-export it to that format and review the resulting bytes again for private pixels; never reuse the previous approval or include the original image.
+
+## Tell the operator the result in plain words
+
+Lead with one sentence: what most needs fixing, or that nothing in the checked scope needs fixing. Then list at most three fixes, each with the page, what a visitor or search engine experiences now and why it matters for being found or for inquiries. Name what was not checked and how to add it. Use everyday words; when a term such as noindex or canonical is unavoidable, explain it once in a short clause. Mention pages that appear deliberately kept out of search and ask the operator to confirm them. Give the report.html path last.
 
 ## Modes and options
 
