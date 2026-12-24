@@ -59,7 +59,7 @@ function labels(html) {
 }
 
 export function visibleFacts(html) {
-  const facts = { name: [], phone: [], address: [], founded: [], type: [], price: [], product: [] };
+  const facts = { name: [], phone: [], address: [], founded: [], type: [], price: [], product: [], fax: [] };
   const names = [
     ['name', /^(?:company(?: name)?|business name|organization(?: name)?|brand(?: name)?|상호(?:명)?|기관명|회사명)\s*[:：]\s*(.+)/i],
     ['phone', /^(?:phone|tel(?:ephone)?|전화(?:번호)?|연락처)\s*[:：]\s*(.+)/i],
@@ -73,8 +73,13 @@ export function visibleFacts(html) {
     const match = pattern.exec(line);
     if (match && match[1].length <= 300) facts[key].push(match[1]);
   }
-  facts.phone.push(...(visibleText(html).match(phonePattern) ?? []));
-  const found = visibleText(html).match(/(?:\bfounded(?: in)?|\bestablished(?: in)?|설립(?:일|연도)?)\s*[:：]?\s*((?:19|20)\d{2})\b/i);
+  const text = visibleText(html);
+  // Year runs such as "2019 2020 2021" fit the digit shape of a phone number.
+  facts.phone.push(...(text.match(phonePattern) ?? []).filter(value => !/^(?:(?:19|20)\d{2}[ .-]?){3}$/.test(value.trim())));
+  // A labelled fax number is a second line, not a conflicting phone number.
+  facts.fax = [...text.matchAll(new RegExp('(?:fax|팩스|팩시밀리)\\s*[:：.]?\\s*(' + phonePattern.source + ')', 'giu'))]
+    .map(match => match[1]);
+  const found = text.match(/(?:\bfounded(?: in)?|\bestablished(?: in)?|설립(?:일|연도)?)\s*[:：]?\s*((?:19|20)\d{2})\b/i);
   if (found) facts.founded.push(found[1]);
   return facts;
 }
@@ -85,6 +90,7 @@ function extractedFacts(page) {
     let nodes;
     try { nodes = schemaNodes(JSON.parse(block)); } catch { continue; }
     for (const node of nodes) {
+      for (const fax of [node.faxNumber].flat()) if (typeof fax === 'string' && fax.trim()) found.fax.push(fax.trim());
       if (![node['@type']].flat().some(type => entityType.test(type ?? ''))) continue;
       const raw = { name: node.name, phone: node.telephone, address: addressText(node.address), founded: node.foundingDate };
       for (const key of factKeys) if (typeof raw[key] === 'string' && raw[key].trim()) found[key].push(raw[key].trim());
@@ -92,8 +98,9 @@ function extractedFacts(page) {
   }
   const siteName = metaTags(page.html)['og:site_name']?.[0];
   if (siteName) found.name.push(siteName);
+  const faxes = new Set(found.fax.map(value => normalizeFact('phone', value)));
   return Object.fromEntries(factKeys.map(key => [key, new Map(found[key].map(value => [normalizeFact(key, value), value])
-    .filter(([value]) => value))]));
+    .filter(([value]) => value && !(key === 'phone' && faxes.has(value))))]));
 }
 
 function inferredFacts(facts) {
@@ -153,8 +160,10 @@ export function runFactsSieve({ pages, config = {} }) {
       for (const [reason, expected] of [['confirmed_conflict', confirmed[key]], ['inferred_conflict', inferred_summary[key]]]) {
         if (!expected) continue;
         const expectedNorm = normalizeFact(key, expected);
-        const compatible = reason === 'inferred_conflict' && key === 'name' ?
-          nameCompatible(observed, expectedNorm) : observed === expectedNorm;
+        // A page that also shows the site's usual number lists another number beside it (a partner,
+        // a public helpline), which is not a conflicting fact.
+        const compatible = reason === 'inferred_conflict' && key === 'name' ? nameCompatible(observed, expectedNorm) :
+          observed === expectedNorm || (reason === 'inferred_conflict' && key === 'phone' && facts[i].phone.has(expectedNorm));
         if (!compatible) conflicts.push({ reason, field: key, observed: value, expected });
       }
     }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { INTENTIONAL_NOINDEX } from '../checks/crawl-index.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CHECK_CATALOG } from '../checks/index.mjs';
@@ -136,6 +137,7 @@ export function buildReportJson({
     suggested_config, competitor, diff,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
     normalized_urls: knownUrls,
+    search_exclusions: [...new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.url))].sort(),
     private_broken_links: buildPrivateBrokenLinks(pages, checks),
     diagnostic_evidence: buildDiagnosticEvidence({ pages, checks, judgeResults, sitemapCoverage, seedPaths, target }),
     ...buildComparisonEvidence({ checks, target, knownUrls, renderedPages: renderedByUrl.size, method, only }),

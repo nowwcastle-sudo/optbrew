@@ -272,6 +272,50 @@ test('inferred fact conflicts are advisory and compatible Korean brand names agr
   assert.equal(find(confirmed, 'facts-consistency', '/facility').reason, 'confirmed_conflict');
 });
 
+test('fax lines, year runs and helplines beside the usual number are not phone conflicts', async () => {
+  const usual = '<p>전화: 031-553-1288</p><p>팩스 031-553-1287</p>';
+  const pages = [
+    page('/a', usual), page('/b', usual), page('/c', usual + '<p>2019 2020 2021</p><p>분쟁조정 1833-6972</p>'),
+    page('/ld', '<script type="application/ld+json">{"@type":"LocalBusiness","telephone":"+82-31-553-1288",' +
+      '"faxNumber":"+82-31-553-1287"}</script><p>031-553-1287</p>'),
+    page('/moved', '<p>전화: 031-000-0000</p>'),
+  ];
+  const audit = await runAllChecks({ pages, config: { ...defaults, only: 'facts' } });
+  const conflicts = audit.anomalies.filter(row => row.reason === 'inferred_conflict');
+  assert.deepEqual(conflicts.map(row => [row.url, row.evidence.observed]), [[absolute('/moved'), '031-000-0000']]);
+});
+
+test('a noindex page left out of a complete sitemap is a deliberate exclusion, not a blocker', async () => {
+  const listed = ['/', '/listed-noindex', '/services'].map(absolute);
+  const pages = [
+    page('/', '<title>Home</title><link rel=canonical href="' + absolute('/') + '">'),
+    page('/services', '<title>Services</title><link rel=canonical href="' + absolute('/services') + '">'),
+    page('/inquiry', '<title>Ask</title><meta name=robots content="noindex, nofollow"><a href="/gone">x</a>'),
+    page('/inquiry?about=a', '<title>Ask</title><meta name=robots content="noindex, nofollow">'),
+    page('/listed-noindex', '<title>Listed</title><meta name=robots content=noindex>'),
+    page('/gone', '', { status: 404 }),
+  ];
+  const run = coverage => runAllChecks({ pages, robots: robots('User-agent: *\nDisallow: /inquiry'), sitemapCoverage: coverage,
+    config: { ...defaults, goals: [] } });
+  const audit = await run({ complete: true, urls: listed });
+  for (const path of ['/inquiry', '/inquiry?about=a']) {
+    assert.equal(find(audit, 'index-meta-noindex', path).reason, 'noindex_not_in_sitemap');
+    for (const id of ['canonical-consistent', 'robots-allow-ai-search', 'title-present-unique']) {
+      const row = find(audit, id, path);
+      assert.equal(row.applicable, false, id);
+    }
+  }
+  // Link health still applies to an excluded page; a listed noindex page still blocks.
+  assert.equal(find(audit, 'internal-links-healthy', '/inquiry').status, 'fail');
+  assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').status, 'fail');
+  // Without a complete sitemap the intent cannot be shown.
+  const partial = await run({ complete: false, urls: listed });
+  assert.equal(find(partial, 'index-meta-noindex', '/inquiry').status, 'fail');
+  const home = await runAllChecks({ pages: [page('/', '<meta name=robots content=noindex>')],
+    sitemapCoverage: { complete: true, urls: [absolute('/other')] }, config: { ...defaults, goals: [] } });
+  assert.equal(find(home, 'index-meta-noindex', '/').status, 'fail');
+});
+
 function zipFile(name, content) {
   const filename = Buffer.from(name);
   const data = Buffer.from(content);

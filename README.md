@@ -2,23 +2,42 @@
 
 [Product website](https://nowwcastle-sudo.github.io/optbrew/) · [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [Terms](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [Offline privacy](PRIVACY.md) · [Offline terms](TERMS.md)
 
-Optbrew diagnoses website discovery, customer journeys and measured performance, preserving its Google, Naver and AI-answer readiness audits.
-It can map findings from a public or local preview surface back to candidate files in a local checkout.
+**Find out why people cannot find your website on Google, Naver or in AI answers, and what to fix first.**
+
+Optbrew is a free, open-source website check for small business and service sites. Give it a web address; in about a minute it checks every page it can reach, and tells you in plain words what blocks search engines and AI assistants, which pages to fix first, and how to confirm a fix worked. It runs on your own computer. No sign-up, no Google login and no paid account.
+
+What you see in the terminal after a check:
+
+```text
+Technical risk in audited scope: Urgent finding or insufficient evidence · 50 pages checked
+Look at these first:
+  1. [P0] Indexing directives — Remove conflicting noindex rules from pages intended for indexing. (2 pages)
+  2. [P1] Page title — Give each page a unique title that describes its content. (5 pages)
+Content and AI-answer checks did not run. Run $optbrew in an agent to include them.
+Full report: ./audit/report.html
+```
+
+Inside Claude Code, Codex or another agent, `$optbrew` also reads your key pages for out-of-date notices and unanswered visitor questions, explains each fix, and can apply the fixes you approve in your own site's source and check again.
 
 ## Install as a Claude plugin
 
 ```sh
-/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+/plugin marketplace add nowwcastle-sudo/optbrew
+/plugin install optbrew@optbrew
 ```
+
+On Claude Code 2.1.275 or later, `/plugin install optbrew --marketplace nowwcastle-sudo/optbrew` does both steps.
+The plugin needs the standalone CLI below; see the [agent installation guide](AGENT_INSTALL.md).
 
 ## Run an audit
 
-Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements. No Google login, paid analytics or repository connection is required for a public-site first audit. A marketplace skill needs the standalone CLI; see the agent installation guide for managed setup.
+Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
 ```sh
-npx --yes --package optbrew@1.2.3 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --out audit
 ```
+
+`pulse` checks a small sample of pages in a few seconds; `audit --repo .` also maps findings to files in your checkout.
 
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation
 and `report.md` for the summary. Open the single-file `report.html` for the **KO/EN toggle**,

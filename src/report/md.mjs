@@ -4,9 +4,11 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
 const dictionary = lang => lang === 'ko' ? ko : en;
-// Entity syntax prevents Markdown parsing, including GFM autolinks and raw HTML.
+// Backslash escapes keep Markdown syntax and raw HTML inert while the text stays readable in a plain
+// editor. Entities remain only where a GFM autolink (scheme, www., e-mail) would otherwise form.
 const literal = value => String(value ?? '').replace(/\s+/gu, ' ')
-  .replace(/[!-/:-@[-`{-~]/g, char => '&#' + char.charCodeAt(0) + ';');
+  .replace(/[\\`*_{}\[\]()<>#+!|~&"]/g, char => '\\' + char)
+  .replace(/:(?=\/\/)/g, '&#58;').replace(/(^|[^\p{L}\p{N}])(www)\./giu, '$1$2&#46;').replace(/@/g, '&#64;');
 function code(value) {
   const text = String(value ?? '').replace(/\s+/gu, ' ');
   const fence = '`'.repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length)));
@@ -165,6 +167,11 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       lines.push((group.length>1?'  - ':'- **'+m.severities[fix.severity]+'** · ') + code(fix.id) + ' · ' + code(fix.check_id) +
         (group.length>1?'':' · '+checkSummary(fix,m,lang)) + ' (' + urls.length + ' ' + m.affected + samples + ')');
     }
+  }
+  const exclusions = report.search_exclusions ?? [];
+  if (exclusions.length) {
+    lines.push('', '## ' + m.searchExclusions + ' (' + exclusions.length + ')', '', m.searchExclusionsIntro, '',
+      ...exclusions.slice(0, 10).map(url => '- ' + route(url, report)), ...(exclusions.length > 10 ? ['- ... (+' + (exclusions.length - 10) + ')'] : []));
   }
   lines.push('', ...pageMap(report,lang));
   if (report.sieve_anomalies.length) {

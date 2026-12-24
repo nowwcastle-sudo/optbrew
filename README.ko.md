@@ -2,23 +2,42 @@
 
 [제품 소개](https://nowwcastle-sudo.github.io/optbrew/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [이용약관](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
 
-Optbrew는 홈페이지 검색·AI 답변 최적화, 고객 이용 흐름과 실제 성과를 종합 진단합니다. Google, 네이버 및 AI 답변 엔진의 기존 감사 기능을 유지하면서 운영자 승인 기반 개선을 지원합니다.
-공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
+**내 홈페이지가 구글·네이버·AI 답변에서 왜 안 보이는지, 무엇부터 고칠지 알려 줍니다.**
+
+Optbrew는 작은 사업장·기관 홈페이지를 위한 무료 오픈소스 점검 도구입니다. 주소 하나를 주면 1분 안팎으로 닿는 페이지를 모두 확인합니다. 검색엔진과 AI가 막히는 곳, 먼저 고칠 페이지, 고친 뒤 확인하는 방법을 쉬운 말로 알려 줍니다. 내 컴퓨터에서 돌며 가입·구글 로그인·유료 계정이 필요 없습니다.
+
+점검이 끝나면 터미널에 이렇게 나옵니다.
+
+```text
+검사 범위의 배포 위험: 긴급 문제 또는 검증 부족 · 확인한 페이지 50쪽
+먼저 볼 항목:
+  1. [P0] 색인 지시 — 색인할 페이지에서 충돌하는 noindex 규칙을 제거하세요. (영향 2쪽)
+  2. [P1] 페이지 제목 — 페이지마다 내용을 설명하는 고유한 제목을 설정하세요. (영향 5쪽)
+내용·AI 답변 검사는 아직 하지 않았습니다. 에이전트에서 $optbrew로 실행하면 함께 검사합니다.
+자세한 보고서: ./audit/report.html
+```
+
+Claude Code·Codex 같은 에이전트에서 `$optbrew`로 부르면 주요 페이지의 지난 공지와 방문자 질문에 대한 답이 있는지도 읽고, 고칠 점을 설명하고, 승인한 수정을 내 사이트 원본에 반영한 뒤 다시 확인합니다.
 
 ## Claude 플러그인 설치
 
 ```text
-/plugin install optbrew --marketplace nowwcastle-sudo/optbrew
+/plugin marketplace add nowwcastle-sudo/optbrew
+/plugin install optbrew@optbrew
 ```
+
+Claude Code 2.1.275 이상에서는 `/plugin install optbrew --marketplace nowwcastle-sudo/optbrew` 한 줄로 두 단계를 합니다.
+플러그인은 아래 CLI가 따로 필요합니다. [에이전트 설치 안내](AGENT_INSTALL.md)를 보세요.
 
 ## 시작
 
-Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다. 공개 홈페이지 첫 감사에는 Google 로그인, 유료 분석, 저장소 연결이 필요하지 않습니다. 마켓플레이스 스킬은 별도 CLI가 필요하니 에이전트 설치 안내를 참고하세요.
+Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 화면 표시와 실험실 성능을 측정합니다.
 
 ```powershell
-npx --yes --package optbrew@1.2.3 optbrew pulse https://example.com --out audit-pulse
-npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --repo . --out audit-full
+npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --out audit
 ```
+
+`pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,
 자동 처리에는 `report.json`을 사용합니다. `report.html` 하나에서 **한국어·영어를 전환**하고

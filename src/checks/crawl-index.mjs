@@ -60,10 +60,16 @@ function resources(html) {
   return [...scriptSources, ...links];
 }
 
+export const INTENTIONAL_NOINDEX = 'noindex_not_in_sitemap';
+// Search-presentation checks that do not apply to a page deliberately kept out of search.
+export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-allow-google', 'robots-allow-naver',
+  'robots-allow-ai-search', 'title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
+  'hreflang-valid']);
+
 const broken = page => page && (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
 
-export function crawlIndexChecks({ pages, robots, sitemaps = [], engines, startUrl, enabled }) {
+export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, engines, startUrl, enabled }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
   const htmlPages = pages.filter(isHtml);
@@ -102,6 +108,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], engines, startU
     const url = safeUrl(value, sitemap.url);
     if (url) sitemapUrls.add(normalizeUrl(url));
   }
+  // Only a fully observed sitemap can show that a page was left out on purpose.
+  const listedUrls = sitemapCoverage?.complete === true && sitemapCoverage.urls?.length ?
+    new Set(sitemapCoverage.urls.map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url))) : null;
   for (const page of pages) {
     const error = String(page.error ?? page.reason ?? '');
     const failed = broken(page);
@@ -116,7 +125,14 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], engines, startU
     const url = safeUrl(pageUrl(page));
     if (!url) continue;
     const directives = indexingDirectives(page);
-    add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
+    const key = normalizeUrl(url);
+    // A noindex page the owner also left out of an observed sitemap is a deliberate exclusion
+    // (inquiry forms, print flyers), not a release blocker. The start page is never exempt.
+    const excluded = directives.noindex && listedUrls && !listedUrls.has(key) &&
+      !(start && normalizeUrl(start) === key);
+    if (excluded) add('index-meta-noindex', page, 'pass', INTENTIONAL_NOINDEX,
+      { directive: 'noindex', source: directives.header ? 'header' : 'meta' }, { severity: 'info', applicable: false });
+    else add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
       directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null);
     if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,
       { severity: 'info', applicable: false });
