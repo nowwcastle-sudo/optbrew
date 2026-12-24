@@ -238,18 +238,18 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   );
   const reportMarkdown = renderReportMarkdown(report);
   const fixesMarkdown = renderFixesMarkdown(report);
-  const escapedSample = 'https&#58;&#47;&#47;audit&#46;example&#47;&#91;sample&#93;&#63;a&#61;1&#38;b&#61;2';
+  const escapedSample = 'https&#58;//audit.example/\\[sample\\]?a=1\\&b=2';
   for (const markdown of [reportMarkdown, fixesMarkdown]) {
     assert.ok(markdown.includes('RAW'));
     assert.doesNotMatch(markdown, /\[click\]\(|!\[image\]|```|<script>/);
-    assert.match(markdown, /&#91;click&#93;/);
+    assert.match(markdown, /\\\[click\\\]/);
     assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
     assert.ok(markdown.includes(escapedSample));
   }
   assert.match(reportMarkdown, /sample-3 ` \(\+3\)\)/);
   assert.doesNotMatch(reportMarkdown, /sample-4/);
-  assert.match(reportMarkdown, /name&#58; &#91;old&#93; &#33;&#61; &#60;new&#62;/);
-  assert.match(reportMarkdown, /600 &#45;&#62; 0/);
+  assert.ok(reportMarkdown.includes('name: \\[old\\] \\!= \\<new\\>'));
+  assert.ok(reportMarkdown.includes('600 -\\> 0'));
   assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
   assert.match(fixesMarkdown, /sample-5 `\n  - \.\.\. \(\+1\)/);
   assert.doesNotMatch(fixesMarkdown, /sample-6/);
@@ -354,7 +354,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(dashboard.find('td', '2026-11-01 ~ 2026-11-28'));
   assert.ok(dashboard.find('td', payload));
   const dashboardMd = renderReportMarkdown(dashboardReport);
-  assert.match(dashboardMd, /GSC · 2026&#45;11&#45;01 &#126; 2026&#45;11&#45;28 · Clicks 37 · Impressions 434/);
+  assert.match(dashboardMd, /GSC · 2026-11-01 \\~ 2026-11-28 · Clicks 37 · Impressions 434/);
   assert.match(dashboardMd, /Suggested optbrew\.config\.json/);
   assert.doesNotMatch(dashboardMd, /<script>/);
 
@@ -470,7 +470,7 @@ test('preview CLI uses an explicit Sitebrew directory or file and discovers it f
     assert.ok(md.includes(en.sitebrew[warning.code]));
     assert.ok(html.match(/<noscript>.*?<\/noscript>/s)[0].includes(en.sitebrew[warning.code]));
   }
-  assert.ok(md.includes('Example &#60;Clinic&#62;'));
+  assert.ok(md.includes('Example \\<Clinic\\>'));
   assert.ok(html.includes('Example &lt;Clinic&gt;'));
   const previous = join(cwd, 'legacy-report.json');
   await writeFile(previous, JSON.stringify({ ...report, schema_version: '1.0.0' }));

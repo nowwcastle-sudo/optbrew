@@ -1,7 +1,7 @@
 import { detectLocale } from '../config.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { contentMetaChecks } from './content-meta.mjs';
-import { crawlIndexChecks, pageUrl } from './crawl-index.mjs';
+import { crawlIndexChecks, INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, pageUrl } from './crawl-index.mjs';
 import { runFactsSieve } from './facts-sieve.mjs';
 import { fieldCwvCheck, ownerExportChecks, renderChecks } from './render-perf.mjs';
 
@@ -35,7 +35,7 @@ export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(def
   })])));
 
 export async function runAllChecks({
-  pages = [], robots, sitemaps = [], rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
+  pages = [], robots, sitemaps = [], sitemapCoverage, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
 } = {}) {
   const first = pages[0];
   const startUrl = config.url ?? (first && pageUrl(first));
@@ -62,12 +62,19 @@ export async function runAllChecks({
     enabled('owner-export-signal') ? ownerExportChecks({ page: first, ownerExports }) : [],
   ]);
   const checks = [
-    ...crawlIndexChecks({ pages: allPages, robots, sitemaps, engines, startUrl, enabled }),
+    ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, engines, startUrl, enabled }),
     ...contentMetaChecks({ pages: allPages, engines, goals, enabled, only, startUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),
     ...render.checks.filter(row => enabled(row.check_id)),
     ...[field[0], ...field[1]].filter(Boolean),
   ].map(row => ({ ...CHECK_CATALOG[row.check_id], applicable: true, ...row }));
+  const excluded = new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.normalized_url));
+  for (const [i, row] of checks.entries()) {
+    if (excluded.has(row.normalized_url) && INDEX_ONLY_CHECKS.includes(row.check_id) && row.status !== 'pass') {
+      checks[i] = { ...row, status: 'pass', reason: 'excluded_from_search', severity: 'info', applicable: false,
+        excluded_status: row.status, excluded_reason: row.reason ?? null };
+    }
+  }
   return { checks, anomalies: [...stored.anomalies, ...render.anomalies], siteChrome: stored.chromeLines,
     site_chrome_hash: stored.site_chrome_hash, inferredFacts: stored.inferred_summary };
 }

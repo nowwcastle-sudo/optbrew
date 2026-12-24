@@ -861,6 +861,13 @@ function viewer() {
       sieve.append(el('summary', m.sieve + ' (' + anomalies.length + ')'), table([m.reason, ui.url, ui.evidence], rows));
       panel.append(sieve);
     }
+    const exclusions = report.search_exclusions ?? [];
+    if (exclusions.length) {
+      const box = el('details', null, 'sieve-panel');
+      box.append(el('summary', m.searchExclusions + ' (' + exclusions.length + ')'), el('p', m.searchExclusionsIntro, 'plane-description'),
+        table([ui.url], exclusions.map(url => [link(url)])));
+      panel.append(box);
+    }
     if (report.suggested_config) {
       const box = el('details', null, 'sieve-panel');
       box.append(el('summary', m.suggestedConfig), el('pre', JSON.stringify(report.suggested_config, null, 2), 'config-preview'));
