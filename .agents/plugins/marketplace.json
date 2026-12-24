@@ -2,7 +2,7 @@
   "name": "optbrew",
   "interface": {
     "displayName": "optbrew",
-    "description": "optbrew 1.2.3 — Website readiness, customer journeys, and performance audit CLI and skill"
+    "description": "optbrew 1.3.0 — Website readiness, customer journeys, and performance audit CLI and skill"
   },
   "plugins": [
     {

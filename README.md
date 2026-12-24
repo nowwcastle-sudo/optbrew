@@ -1,4 +1,4 @@
-# optbrew 1.2
+# optbrew 1.3
 
 [Product website](https://nowwcastle-sudo.github.io/optbrew/) · [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [Terms](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [Offline privacy](PRIVACY.md) · [Offline terms](TERMS.md)
 
@@ -19,23 +19,25 @@ Full report: ./audit/report.html
 
 Inside Claude Code, Codex or another agent, `$optbrew` also reads your key pages for out-of-date notices and unanswered visitor questions, explains each fix, and can apply the fixes you approve in your own site's source and check again.
 
-## Install as a Claude plugin
-
-```sh
-/plugin marketplace add nowwcastle-sudo/optbrew
-/plugin install optbrew@optbrew
-```
-
-On Claude Code 2.1.275 or later, `/plugin install optbrew --marketplace nowwcastle-sudo/optbrew` does both steps.
-The plugin needs the standalone CLI below; see the [agent installation guide](AGENT_INSTALL.md).
-
-## Run an audit
+## Get started
 
 Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
-```sh
-npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --out audit
-```
+1. Check a site once, with nothing to set up:
+
+   ```sh
+   npx --yes --package optbrew@1.3.0 optbrew audit https://example.com --out audit
+   ```
+
+2. Use it in your agent. This one line registers the skill **with the CLI inside it** for Claude Code and Codex, so `$optbrew` works in a new session:
+
+   ```sh
+   npx --yes --package optbrew@1.3.0 optbrew install --agents claude-code,codex --scope user
+   ```
+
+   Other hosts, `doctor` checks and uninstalling are in the [agent installation guide](AGENT_INSTALL.md).
+
+The Claude plugin (`/plugin marketplace add nowwcastle-sudo/optbrew`, then `/plugin install optbrew@optbrew`) carries the skill only, not the CLI. If you use it, also run step 2 or keep the CLI on your `PATH`; otherwise the skill stops and asks for it.
 
 `pulse` checks a small sample of pages in a few seconds; `audit --repo .` also maps findings to files in your checkout.
 
