@@ -70,9 +70,12 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
   if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
     (m[comparison.score_comparison] ?? m.unknown));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
-  for (const key of ['common_urls', 'resolved_clusters', 'new_clusters', 'persisting_clusters']) {
+  // Name each finding by its kind of problem; the page-group id stays as a code span for tracing.
+  const finding = row => { const [group, check] = String(row).split('|');
+    return check ? (m.checks?.[check]?.[0] ?? check) + ' · ' + code(group) : literal(row); };
+  for (const key of ['resolved_clusters', 'new_clusters', 'persisting_clusters', 'common_urls']) {
     const rows = comparison[key];
-    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + literal(row)));
+    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + (key === 'common_urls' ? literal(row) : finding(row))));
   }
   return finish(lines);
 }

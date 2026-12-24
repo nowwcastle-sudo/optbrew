@@ -134,13 +134,17 @@ test('crawl checks use collection records, both indexing channels, resource robo
     page('/relative', '<link rel=canonical href="/relative">'),
   ];
   const audit = await runAllChecks({ pages, skipped: [{ url: absolute('/loop'), reason: 'redirect limit exceeded' }],
-    robots: robots(text), sitemaps: [{ url: absolute('/sitemap.xml'), status: 200, valid: false }], config: defaults });
+    robots: robots(text), sitemaps: [{ url: absolute('/sitemap.xml'), status: 200, valid: false }], config: defaults,
+    discoveredCount: pages.length + 1 });
   assert.equal(find(audit, 'http-status-ok', '/gone').status, 'fail');
   assert.equal(find(audit, 'http-status-ok', '/loop').reason, 'fetch_failed');
   assert.equal(find(audit, 'redirect-chain-clean', '/loop').reason, 'redirect_loop');
   assert.equal(find(audit, 'redirect-chain-clean', '/indexed').reason, 'multiple_redirects');
   assert.equal(find(audit, 'robots-allow-google', '/indexed').status, 'fail');
   assert.deepEqual(find(audit, 'robots-allow-naver', '/indexed').evidence.blocked_resources, [absolute('/assets/site.js')]);
+  // The page stays crawlable for Yeti; only a script is disallowed, so it is not a P0 block.
+  assert.equal(find(audit, 'robots-allow-naver', '/indexed').reason, 'robots_resources_blocked');
+  assert.equal(find(audit, 'robots-allow-naver', '/indexed').severity, 'P2');
   assert.deepEqual(find(audit, 'robots-allow-ai-search', '/indexed').evidence.blocked_agents, ['claude-searchbot']);
   assert.equal(find(audit, 'robots-has-sitemap').reason, 'sitemap_invalid');
   assert.equal(find(audit, 'index-meta-noindex', '/noindex').evidence.source, 'header');
@@ -154,6 +158,9 @@ test('crawl checks use collection records, both indexing channels, resource robo
   assert.equal(find(audit, 'canonical-consistent', '/').reason, 'canonical_missing');
   assert.deepEqual(find(audit, 'internal-links-healthy', '/').evidence.issues.map(row => row.reason), ['broken_link', 'javascript_link']);
   assert.equal(find(audit, 'internal-links-healthy', '/orphan').reason, 'orphan_sitemap_page');
+  // A capped crawl sample cannot show that no page links to a sitemap page.
+  const sampled = await runAllChecks({ pages, robots: robots(text), config: defaults, discoveredCount: pages.length + 40 });
+  assert.equal(find(sampled, 'internal-links-healthy', '/orphan').status, 'pass');
   const unavailable = await runAllChecks({ pages: [pages[0]], robots: { ...robots(''), status: 503 }, config: defaults });
   assert.equal(find(unavailable, 'robots-allow-google').reason, 'robots_unreachable');
 });
@@ -620,6 +627,12 @@ test('CI ratchet compares normalized intersections, handles thresholds and survi
   const baseline = JSON.parse(JSON.stringify(createBaseline(before)));
   assert.equal(evaluateCiGate({ report: after, baseline }).passed, true);
   assert.deepEqual(compareReports(baseline, after).resolved_clusters, ['c-fix|links']);
+  const renamed = { ...after, clusters: [{ ...before.clusters[1], cluster_id: 'c-keep2' }] };
+  for (const prior of [before, baseline]) {
+    const moved = compareReports(prior, renamed);
+    assert.deepEqual([moved.new_clusters, moved.resolved_clusters, moved.persisting_clusters],
+      [[], ['c-fix|links'], ['c-keep2|links']]);
+  }
   assert.equal(evaluateCiGate({ report: after, failOn: 'blockers' }).passed, false);
   assert.equal(evaluateCiGate({ report: after, failOn: 'p1' }).passed, false);
   assert.equal(evaluateCiGate({ report: after, failOn: 'score:89.5' }).passed, true);

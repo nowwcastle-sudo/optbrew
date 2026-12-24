@@ -9,6 +9,11 @@ First run
 - Keep `report.md` readable in a plain editor: Markdown syntax is backslash-escaped instead of turned into numeric entities; only autolink triggers stay encoded. Fact-check anomaly reasons have labels.
 - Print a short plain-language result after a terminal run: risk, pages checked, the top three kinds of fixes, skipped checks and the report path.
 - Skill: report results to the operator in plain words, run the content and AI-answer review for key pages by default in an agent session, look for the CLI inside the full plugin folder too, and point a missing CLI to the setup section instead of stopping.
+- Stop calling a robots.txt rule that blocks only some scripts or styles a search-engine block: the page stays allowed and the finding drops to P2 with its own reason.
+- Stop reporting sitemap pages as broken internal links when only a sample of the site was crawled; the orphan check runs only when every discovered page was fetched. A page whose canonical points to itself no longer also counts as "canonical to a noindex page".
+- Terminal summary: say which content and AI-answer checks a CLI run skipped, and print the exact recheck and `compare` commands (same mode, page count, language, `--fresh`) to see whether fixes worked.
+- `preview` always fetches fresh pages, so a recheck right after an edit is not served from cache.
+- `compare`: print fixed / new / still open in plain words. A problem whose cluster key changed only because the page template changed after an edit is counted as still open, not as one fixed and one new.
 - README: lead with what Optbrew is for and a sample result, then a one-line first audit and a one-line agent setup that bundles the CLI with the skill; the Claude plugin is listed after it because the plugin carries no CLI.
 
 Audit and comparison (#58, #59)
