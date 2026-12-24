@@ -128,13 +128,25 @@ export function compareReports(beforeReport, afterReport) {
       beforeProfile.technical_measured !== afterProfile.technical_measured || !sameChecks)
       ? 'different_coverage' :
     previous == null || current == null ? 'score_unavailable' : 'comparable';
+  // A cluster key carries the page template, so editing a page can rename its cluster.
+  // Same check still failing on the same pages is the same problem, not a fix plus a new one.
+  const checkOf = key => key.slice(key.lastIndexOf('|') + 1);
+  const beforeGroups = baseline ? baselineClusters : before.clusters;
+  const stillFailing = (groups, key, findings) => {
+    const urls = [...(groups?.get(key) ?? [])].filter(url => common.has(url));
+    return urls.length > 0 && urls.every(url => findings.has(url + '|' + checkOf(key)));
+  };
+  const renamedNew = new Set([...afterClusters].filter(key => !beforeClusters.has(key) &&
+    stillFailing(after.clusters, key, beforeKeys)));
+  const renamedResolved = new Set([...beforeClusters].filter(key => !afterClusters.has(key) &&
+    stillFailing(beforeGroups, key, after.findings)));
   return {
     common_urls: [...common].sort(), plane1_delta: previous == null || current == null ? null :
       Math.round((current - previous) * 10) / 10,
     score_comparison: scoreComparison,
-    resolved_clusters: [...beforeClusters].filter(key => !afterClusters.has(key)).sort(),
-    new_clusters: [...afterClusters].filter(key => !beforeClusters.has(key)).sort(),
-    persisting_clusters: [...afterClusters].filter(key => beforeClusters.has(key)).sort(),
+    resolved_clusters: [...beforeClusters].filter(key => !afterClusters.has(key) && !renamedResolved.has(key)).sort(),
+    new_clusters: [...afterClusters].filter(key => !beforeClusters.has(key) && !renamedNew.has(key)).sort(),
+    persisting_clusters: [...afterClusters].filter(key => beforeClusters.has(key) || renamedNew.has(key)).sort(),
     new_p0_count: p0, new_p1_count: p1,
     escalations, unverified_severity_count: unverifiedSeverity,
     regression: p0 > 0 || p1 > 0 || escalations.some(row => rank(row.after) >= rank('P1')) ||

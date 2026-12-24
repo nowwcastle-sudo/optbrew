@@ -45,7 +45,7 @@ export const messages = {
     confirmed_conflict: '확인된 사실과 다름',
     stale_date_candidate: '오래된 날짜 표시 후보',
     rendered_content_collapsed: '화면 표시 뒤 본문이 줄어듦',
-    robots_disallowed: 'robots.txt에서 차단', scope_rejected: '공개 감사 범위를 벗어남',
+    robots_resources_blocked: '페이지는 허용, 일부 스크립트·스타일 파일만 차단', orphan_sitemap_page: '사이트맵에만 있고 사이트 안 링크가 없음', robots_disallowed: 'robots.txt에서 차단', scope_rejected: '공개 감사 범위를 벗어남',
     static_noindex_intent_unverified: '정적 문서에 noindex 표시가 있습니다. 제외 의도와 운영 사이트 색인은 확인하지 못했습니다.',
     static_preview_no_live_evidence: '정적 파일만으로는 운영 상태를 확인할 수 없습니다.',
     broken_link: '선택한 범위에 연결 경로가 없습니다.',

@@ -69,7 +69,7 @@ export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-
 const broken = page => page && (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
 
-export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, engines, startUrl, enabled }) {
+export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, engines, startUrl, enabled, crawlComplete = false }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
   const htmlPages = pages.filter(isHtml);
@@ -146,10 +146,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         if (!bots.some(bot => matrix[bot].applicable)) continue;
         const serverError = observed && robotsStatus >= 500;
         const denied = observed ? bots.filter(bot => !matrix[bot].allowed || matrix[bot].blocked_resources.length) : [];
+        // The page itself is crawlable when only some of its scripts or stylesheets are disallowed
+        // (store platforms routinely disallow checkout preload scripts): report that as an improvement, not a block.
+        const pageDenied = denied.some(bot => !matrix[bot].allowed);
         const unknown = !observed || [401, 403, 429].includes(robotsStatus);
         add(id, page, serverError || denied.length ? 'fail' : unknown ? 'unknown' : 'pass',
-          serverError ? 'robots_unreachable' : denied.length ? 'robots_disallowed' : unknown ? 'robots_unavailable' : null,
-          denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null);
+          serverError ? 'robots_unreachable' : pageDenied ? 'robots_disallowed' : denied.length ? 'robots_resources_blocked' :
+            unknown ? 'robots_unavailable' : null,
+          denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null,
+          !serverError && denied.length && !pageDenied ? { severity: 'P2' } : undefined);
       }
       for (const [bot, verdict] of Object.entries(matrix)) {
         if (bot !== '*' && engines.includes('ai') && verdict.severity === 'info' && observed && !verdict.allowed) {
@@ -163,14 +168,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const canonicalPage = target && index.get(normalizeUrl(target));
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
       target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
-        canonicalPage && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
+        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
     add('canonical-consistent', page, canonicalIssue ? 'fail' : 'pass', canonicalIssue, canonical ? { canonical } : null);
 
     if (needLinks) {
       const key = normalizeUrl(url);
       const isSeed = start && [page.normalized_url, key].includes(normalizeUrl(start));
       // Step 2-1 puts sitemap-discovered pages at depth zero.
-      const orphan = !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
+      // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
+      const orphan = crawlComplete && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
       const issues = pageLinks.get(page) ?? [];
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       add('internal-links-healthy', page, issues.length ? 'fail' : 'pass', issues[0]?.reason,

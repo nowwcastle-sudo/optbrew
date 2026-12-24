@@ -187,7 +187,8 @@ export async function runAuditPipeline(options = {}) {
   }
   const staticPreview = options.staticPreview ? createStaticPreview({dir: config.dir, timeoutMs: config.timeoutMs}) : null;
   const transport = staticPreview?.transport ?? options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
-  const fresh = Boolean(options.fresh || staticPreview);
+  // A local preview is checked right after edits, so a cached copy would hide the change being verified.
+  const fresh = Boolean(options.fresh || staticPreview || mode === 'preview');
   const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();

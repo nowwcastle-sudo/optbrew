@@ -6,11 +6,13 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
   const m = lang === 'ko' ? ko : en;
   const t = lang === 'ko' ? {
     checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 항목', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
-    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '내용·AI 답변 검사는 아직 하지 않았습니다. 에이전트에서 $optbrew로 실행하면 함께 검사합니다.',
+    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 에이전트에서 $optbrew로 실행하면 함께 검사합니다.',
+    recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
-    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Content and AI-answer checks did not run. Run $optbrew in an agent to include them.',
+    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. Run $optbrew in an agent to include them.',
+    recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
   };
   const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0)];
@@ -36,6 +38,39 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
   const semantic = report.planes?.plane2_semantic;
   if (semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push(t.semantic);
+  if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
+    const quote = value => /^[\w./:@%+=,-]+$/.test(value) ? value : "'" + String(value).replaceAll("'", "'\\''") + "'";
+    const afterDir = paths.json.replace(/[\\/]report\.json$/, '') + '-after';
+    lines.push(t.recheck('optbrew ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
+      (report.target.lang ? ' --lang ' + report.target.lang : '') + ' --fresh --out ' + quote(afterDir),
+      'optbrew compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
+  }
   if (paths.html) lines.push(t.open + ': ' + paths.html);
+  return lines.join('\n') + '\n';
+}
+
+// Plain-language result of `optbrew compare`: what was fixed, what is new and what remains, by kind of problem.
+export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = {} } = {}) {
+  const m = lang === 'ko' ? ko : en;
+  const name = row => m.checks[String(row).split('|').at(-1)]?.[0] ?? String(row).split('|').at(-1);
+  const kinds = rows => { const counts = new Map(); for (const row of rows ?? []) counts.set(name(row), (counts.get(name(row)) ?? 0) + 1);
+    return [...counts].map(([label, n]) => n > 1 ? label + ' ×' + n : label); };
+  const t = lang === 'ko' ? {
+    fixed: '고쳐진 것', added: '새로 생긴 것', left: '남은 것', none: '없음',
+    notComparable: '두 검사의 범위나 조건이 달라 점수는 비교하지 않았습니다. 같은 주소·같은 쪽수로 다시 검사하세요.',
+    worse: '나빠진 항목이 있습니다. 새로 생긴 것부터 확인하세요.', open: '자세한 비교',
+  } : {
+    fixed: 'Fixed', added: 'New', left: 'Still open', none: 'none',
+    notComparable: 'The two runs differ in scope or conditions, so scores were not compared. Rerun with the same address and page count.',
+    worse: 'Something got worse. Check the new items first.', open: 'Full comparison',
+  };
+  const line = (label, rows) => {
+    const list = kinds(rows);
+    return label + ' ' + (rows?.length ?? 0) + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
+  };
+  const lines = [line(t.fixed, comparison.resolved_clusters), line(t.added, comparison.new_clusters), line(t.left, comparison.persisting_clusters)];
+  if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
+  if (comparison.regression) lines.push(t.worse);
+  if (paths.md) lines.push(t.open + ': ' + paths.md);
   return lines.join('\n') + '\n';
 }
