@@ -1,4 +1,4 @@
-# optbrew 1.2
+# optbrew 1.3
 
 [제품 소개](https://nowwcastle-sudo.github.io/optbrew/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [이용약관](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
 
@@ -19,23 +19,25 @@ Optbrew는 작은 사업장·기관 홈페이지를 위한 무료 오픈소스 �
 
 Claude Code·Codex 같은 에이전트에서 `$optbrew`로 부르면 주요 페이지의 지난 공지와 방문자 질문에 대한 답이 있는지도 읽고, 고칠 점을 설명하고, 승인한 수정을 내 사이트 원본에 반영한 뒤 다시 확인합니다.
 
-## Claude 플러그인 설치
-
-```text
-/plugin marketplace add nowwcastle-sudo/optbrew
-/plugin install optbrew@optbrew
-```
-
-Claude Code 2.1.275 이상에서는 `/plugin install optbrew --marketplace nowwcastle-sudo/optbrew` 한 줄로 두 단계를 합니다.
-플러그인은 아래 CLI가 따로 필요합니다. [에이전트 설치 안내](AGENT_INSTALL.md)를 보세요.
-
 ## 시작
 
 Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 화면 표시와 실험실 성능을 측정합니다.
 
-```powershell
-npx --yes --package optbrew@1.2.3 optbrew audit https://example.com --out audit
-```
+1. 설정 없이 한 번 점검합니다.
+
+   ```sh
+   npx --yes --package optbrew@1.3.0 optbrew audit https://example.com --out audit
+   ```
+
+2. 에이전트에서 씁니다. 이 한 줄이 Claude Code와 Codex에 스킬을 **CLI와 함께** 등록합니다. 새 세션에서 `$optbrew`로 부르면 됩니다.
+
+   ```sh
+   npx --yes --package optbrew@1.3.0 optbrew install --agents claude-code,codex --scope user
+   ```
+
+   다른 에이전트, `doctor` 확인, 제거 방법은 [에이전트 설치 안내](AGENT_INSTALL.md)에 있습니다.
+
+Claude 플러그인(`/plugin marketplace add nowwcastle-sudo/optbrew` 뒤 `/plugin install optbrew@optbrew`)은 스킬만 담고 CLI는 담지 않습니다. 플러그인을 쓰면 2단계도 실행하거나 CLI를 `PATH`에 두세요. 그렇지 않으면 스킬이 CLI를 요청하며 멈춥니다.
 
 `pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 

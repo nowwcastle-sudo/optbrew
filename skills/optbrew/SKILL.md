@@ -5,7 +5,7 @@ description: Diagnose website discovery, customer journeys and performance, prop
 
 # optbrew
 
-Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it. If neither is available, tell the operator in one sentence that the standalone optbrew command-line tool is needed, point to the setup section of the optbrew project page, and offer to continue once it is available. Do not end the turn with only that refusal.
+Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it, or `node "<skill-root>/../../bin/optbrew.mjs"` when the skill sits inside the full optbrew plugin folder. If none is available, tell the operator in one sentence that this copy of the skill came without the optbrew command-line tool, that step 2 of "Get started" on the optbrew repository front page adds it for Claude Code and Codex in one line, and that you will run the audit as soon as it is there. Do not end the turn with only that message: ask for the site and goal meanwhile.
 
 ## Start with the operator's goal
 

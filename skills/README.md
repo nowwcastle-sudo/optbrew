@@ -2,7 +2,7 @@
 
 **optbrew** diagnoses discovery, customer journeys and measured performance for service sites and stores. It retains the Google, Naver and AI answer engine audits, maps evidence to approved changes and compares before/after snapshots.
 
-It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node 22.4+, available from [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew)) with audits and local imports needing no accounts, and no bundled scripts or executables inside the plugin. Optional performance connections are separate approved reporting paths.
+It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node 22.4+; step 2 of "Get started" at [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew) adds it next to this skill in one line) with audits and local imports needing no accounts, and no bundled scripts or executables inside the plugin. Optional performance connections are separate approved reporting paths.
 
 ## Example prompts
 

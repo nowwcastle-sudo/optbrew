@@ -1,14 +1,37 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
-- Stop reporting deliberately excluded pages as release blockers. A noindex page that is absent from a fully observed sitemap (inquiry forms, print flyers) is listed as "kept out of search on purpose" and skipped by search-presentation checks; the start page and noindex pages listed in the sitemap still fail.
+First run
+- Stop reporting deliberately excluded pages as release blockers. A noindex page that is absent from a fully observed sitemap (inquiry forms, print flyers) is listed as "kept out of search on purpose" and skipped by search-presentation checks; the start page and pages listed in the sitemap still fail.
 - Stop flagging fax numbers, runs of years and other numbers shown beside the site's usual phone number as phone conflicts.
 - Fetch a rendered page's subresources in parallel. Script-heavy pages no longer exhaust the render deadline, which left Lab CWV and render checks empty.
 - Keep `report.md` readable in a plain editor: Markdown syntax is backslash-escaped instead of turned into numeric entities; only autolink triggers stay encoded. Fact-check anomaly reasons have labels.
 - Print a short plain-language result after a terminal run: risk, pages checked, the top three kinds of fixes, skipped checks and the report path.
-- Skill: report results to the operator in plain words, run the content and AI-answer review for key pages by default in an agent session, and do not stop at a missing CLI without telling the operator how to continue.
-- README: lead with what Optbrew is for and a sample result; give the two-step plugin install command.
+- Skill: report results to the operator in plain words, run the content and AI-answer review for key pages by default in an agent session, look for the CLI inside the full plugin folder too, and point a missing CLI to the setup section instead of stopping.
+- README: lead with what Optbrew is for and a sample result, then a one-line first audit and a one-line agent setup that bundles the CLI with the skill; the Claude plugin is listed after it because the plugin carries no CLI.
+
+Audit and comparison (#58, #59)
+- Compare reports only on matching scope: a changed URL sample or measurement condition no longer counts as a score regression, and a raised severity on a known finding is reported without counting it as new. Adds a versioned comparison profile and per-URL severity.
+- Trace sitemap coverage: capped, failed or malformed XML can no longer prove a page is missing. Adds an offline `evidence.html` with page numbers instead of URLs, linked from the report's Evidence panel.
+
+Report briefing (#63, #64)
+- Rework the audit briefing so confirmed fixes, unverified findings and checks not run are kept apart, priorities link to evidence and repeated observations are grouped by check. The print version separates the decision page from the proof appendix.
+- Attach approved screenshot crops with metadata stripped and matched to their observation.
+
+Approved changes and deployment evidence (#60, #62, #64)
+- `optbrew draft --plan <file>`: inspect one prepared change read-only by default; only an explicit typed confirmation lets the GitHub adapter open a single draft PR after repository, refs, path scope and check runs are verified. Uncertain outcomes are reported, never retried.
+- Synthetic conversion-journey checks for service and shop flows; they never count as real inquiries or orders.
+- Release evidence separates local verification, preview verification, production activation and later outside observation.
+
+Performance data (#61, #65, #68, #69, #71)
+- `optbrew performance --import <file> --out <dir>` combines aggregate Search Console, GA4 and other channel figures without double counting; property, definition, filters, period, timezone and unit must match before values are compared. Conflicts, delayed data and confirmed zeros stay distinct.
+- Search Console periods count as complete only when every requested day has a finalized value; recent gaps are delayed, older gaps unknown, never zero.
+- GA4 key-event totals are shown for reference but excluded from period comparisons; freshness uses the property's own calendar.
+- `optbrew performance --google` reads one approved property and period with your own Desktop OAuth client, a loopback PKCE consent, one read-only scope and no stored token. The simpler `--site` connection stays disabled until Google verifies the public app.
+
+Monitoring (#62, #66, #67)
+- `optbrew monitor init|tick|observe|run|status|pause|resume|stop --dir <dir>`: an opt-in local watch that needs the same issue twice on the same scope before one alert, shows a verified recovery once, and keeps open incidents across pause and resume. It provisions no runner and sends no message.
 
 ## 1.2.3
 
