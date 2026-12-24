@@ -205,7 +205,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
     }
     cdp.sessions.set(sessionId, (method, params) => {
       if (method === 'Fetch.requestPaused') {
-        if (++requestCount <= 200) requests = requests.then(() => fulfill(params));
+        if (++requestCount <= 200) { const job = fulfill(params); requests = Promise.all([requests, job]); }
         else send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }).catch(() => {});
       }
       if (method === 'Runtime.exceptionThrown') addError(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);

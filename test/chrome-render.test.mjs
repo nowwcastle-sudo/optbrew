@@ -84,3 +84,24 @@ test('missing Chrome returns an unavailable result without launching a browser',
     syncBuiltinESMExports();
   }
 });
+
+test('slow subresources are fetched in parallel so a script-heavy page renders before the deadline', { timeout: 50_000 }, async () => {
+  // Twelve 400 ms scripts take 4.8 s one after another, past the 3 s deadline used here.
+  const scripts = Array.from({ length: 12 }, (_, i) => '<script src="/chunk-' + i + '.js"></script>').join('');
+  const page = '<!doctype html><html lang="en"><head><title>Chunks</title>' + scripts + '</head><body><h1>Loaded</h1></body></html>';
+  const server = createServer((request, response) => {
+    if (request.url.startsWith('/chunk-')) {
+      setTimeout(() => response.writeHead(200, { 'content-type': 'text/javascript' }).end('void 0;'), 400);
+    } else response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/';
+    const scope = createScope('preview', { targetUrl: url });
+    const result = await renderPages({ pages: [{ url, html: page }], scope, maxRenderPages: 1, timeoutMs: 3_000 });
+    assert.equal(result.rendered.length, 1, result.reason);
+  } finally {
+    server.close();
+  }
+});
