@@ -34,6 +34,17 @@ test('real Chrome clip from a synthetic issue loads in the offline evidence view
       viewer = renderEvidenceHtml(report, { visuals: [{ bytes, proof }], lang: 'ko' });
       await chrome.open('/report', 'figure img');
       await chrome.waitFor('document.querySelector("figure img").naturalWidth === 160');
+      const samePixels = await chrome.send('Runtime.evaluate', {
+        expression: '(async () => { const source = new Image(); source.src = ' +
+          JSON.stringify('data:image/png;base64,' + png.data) +
+          '; await source.decode(); const approved = document.querySelector("figure img"); await approved.decode();' +
+          'const canvas = document.createElement("canvas"); canvas.width = source.naturalWidth; canvas.height = source.naturalHeight;' +
+          'const ctx = canvas.getContext("2d"); ctx.drawImage(source, 0, 0); const before = ctx.getImageData(0,0,canvas.width,canvas.height).data;' +
+          'ctx.clearRect(0,0,canvas.width,canvas.height); ctx.drawImage(approved, 0, 0); const after = ctx.getImageData(0,0,canvas.width,canvas.height).data;' +
+          'return source.naturalWidth === approved.naturalWidth && source.naturalHeight === approved.naturalHeight && before.every((value,index) => value === after[index]); })()',
+        awaitPromise: true, returnByValue: true,
+      });
+      assert.equal(samePixels.result.value, true, 'real Chrome decoded pixels must remain identical');
       assert.equal(await chrome.inspect('document.querySelector("figure figcaption").textContent'), '수정 전');
       assert.deepEqual(chrome.blocked, []);
     });

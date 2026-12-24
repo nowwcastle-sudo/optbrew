@@ -6,7 +6,7 @@ import { normalizeUrl } from '../crawl.mjs';
 import { VERSION } from '../config.mjs';
 import { buildDiagnosticEvidence } from './diagnostic-evidence.mjs';
 import { buildComparisonEvidence } from '../evidence.mjs';
-import { buildPagePreviews } from '../html.mjs';
+import { anchorTexts, buildPagePreviews } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
@@ -44,6 +44,45 @@ function buildSemanticSummary(judgeResults = []) {
   };
 }
 
+// Private report only. Group confirmed, actually observed broken links by destination.
+// Never treat a file-resolution status as a live HTTP response or an actual conversion failure.
+function buildPrivateBrokenLinks(pages, checks) {
+  const byUrl = new Map(pages.map(page => [normalizeUrl(page.url ?? page.final_url ?? page.normalized_url), page]));
+  const groups = new Map();
+  const safe = value => {
+    try {
+      const url = new URL(value);
+      return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : null;
+    } catch { return null; }
+  };
+  for (const row of checks) {
+    if (row.check_id !== 'internal-links-healthy' || row.status !== 'fail') continue;
+    const source = safe(row.normalized_url ?? row.url);
+    if (!source) continue;
+    const page = byUrl.get(normalizeUrl(source));
+    const links = page?.html ? anchorTexts(page.html, source) : [];
+    for (const issue of row.evidence?.issues ?? []) {
+      if (issue.reason !== 'broken_link' || !Number.isInteger(issue.status) || issue.status < 400 || issue.status > 599) continue;
+      const dest = safe(issue.href);
+      if (!dest || source.origin !== dest.origin) continue;
+      const key = normalizeUrl(dest);
+      // Match the exact observed destination; labels are text, never markup or commands.
+      const labels = [...new Set(links.filter(link => {
+        const url = safe(link.url);
+        return url && normalizeUrl(url) === key;
+      }).map(link => link.text.replace(/\s+/gu, ' ').trim().slice(0, 120)).filter(Boolean))].slice(0, 3);
+      // Suppress query/fragment values in these summaries, even in a private report.
+      // Distinct original destinations remain separate internally if their query differs.
+      const group = groups.get(key) ?? { destination_path: dest.pathname, status: issue.status, sources: new Map() };
+      group.sources.set(normalizeUrl(source), { page_path: source.pathname, labels });
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].slice(0, 100).map(group => ({
+    ...group, sources: [...group.sources.values()].slice(0, 20), source_count: group.sources.size,
+  }));
+}
+
 export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
@@ -56,7 +95,7 @@ export function buildReportJson({
   const reportPages = pages.map(page => {
     const url = page.url ?? page.final_url ?? page.normalized_url;
     return {
-      url, status: page.status, cluster_id: membership.get(url) ?? null,
+      url, status: page.status, ...(target.preview_source === 'static_files' && {status_source: 'synthetic_file_resolution'}), cluster_id: membership.get(url) ?? null,
       previews: buildPagePreviews({ ...page, render: renderedByUrl.get(url) }, target.url),
     };
   });
@@ -69,7 +108,7 @@ export function buildReportJson({
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',
-        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens }),
+        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens, staticPreview: target?.preview_source === 'static_files' }),
       },
     };
   });
@@ -87,6 +126,7 @@ export function buildReportJson({
   const knownUrls = [...new Set(normalizedUrls.map(url => normalizeUrl(url)))].sort();
   return {
     schema_version: VERSION, run_id, created_at, mode, target,
+    ...(target.preview_source === 'static_files' && {limitations: ['static_files_only', 'synthetic_route_status', 'no_network_or_browser', 'live_http_render_cwv_indexing_conversion_unverified']}),
     ...(sitebrew_handoff && { sitebrew_handoff }),
     render: { available: rendered?.available ?? false, pages_rendered: renderedByUrl.size, lab_cwv: rendered?.lab_cwv ?? null,
       ...(rendered?.reason ? { reason: rendered.reason } : {}) },
@@ -96,6 +136,7 @@ export function buildReportJson({
     suggested_config, competitor, diff,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
     normalized_urls: knownUrls,
+    private_broken_links: buildPrivateBrokenLinks(pages, checks),
     diagnostic_evidence: buildDiagnosticEvidence({ pages, checks, judgeResults, sitemapCoverage, seedPaths, target }),
     ...buildComparisonEvidence({ checks, target, knownUrls, renderedPages: renderedByUrl.size, method, only }),
   };

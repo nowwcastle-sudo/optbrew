@@ -83,6 +83,10 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], engines, startU
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
       }
+      if (link.url === null) {
+        issues.push({ reason: 'malformed_link', href: link.href });
+        continue;
+      }
       const target = safeUrl(link.url);
       if (!target || target.origin !== url.origin) continue;
       const key = normalizeUrl(target);

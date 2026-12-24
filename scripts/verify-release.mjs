@@ -6,7 +6,9 @@ import { parseArgs } from 'node:util';
 import { VERSION } from '../src/config.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
-const description = 'Dual-plane search, Naver, and AI-answer readiness audit CLI and skill';
+const productHome = 'https://nowwcastle-sudo.github.io/optbrew/';
+const repositoryHome = 'https://github.com/nowwcastle-sudo/optbrew';
+const description = 'Website readiness, customer journeys, and performance audit CLI and skill';
 const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.json|source-lock\.json|modules)(?:\/|$)/i;
 const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers.md',
   'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
@@ -20,7 +22,8 @@ export async function releaseMetadataErrors(root, version) {
   const json = async name => JSON.parse(await read(name));
   const expect = (valid, file) => { if (!valid) errors.push({ path: file, code: 'metadata_mismatch' }); };
 
-  expect(version === VERSION && (await json('package.json')).version === version, 'package.json');
+  const packageMetadata = await json('package.json');
+  expect(version === VERSION && packageMetadata.version === version && packageMetadata.homepage === productHome, 'package.json');
   const lock = await json('package-lock.json');
   expect(lock.version === version && lock.packages?.['']?.version === version, 'package-lock.json');
 
@@ -33,8 +36,10 @@ export async function releaseMetadataErrors(root, version) {
   for (const [file, skill] of [['.claude-plugin/plugin.json', './skills/optbrew'],
     ['skills/.claude-plugin/plugin.json', './optbrew']]) {
     const manifest = await json(file);
-    const hasDirectoryUrls = ['documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']
-      .every(key => typeof manifest[key] === 'string' && manifest[key].startsWith('https://'));
+    const hasDirectoryUrls = manifest.homepage === productHome &&
+      manifest.documentationUrl === repositoryHome+'#readme' && manifest.supportUrl === repositoryHome+'/issues' &&
+      manifest.privacyPolicyUrl === productHome+'privacy.html' && manifest.termsOfServiceUrl === productHome+'terms.html' &&
+      manifest.repository === repositoryHome;
     expect(manifest.name === 'optbrew' && manifest.displayName === 'optbrew' &&
       manifest.version === version && manifest.description === description &&
       manifest.license === 'MIT' && hasDirectoryUrls && !('icon' in manifest) &&

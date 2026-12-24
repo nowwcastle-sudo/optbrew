@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
@@ -48,7 +49,7 @@ test('PowerShell installer uses the 1.2.3 JSON contract and rejects Windows proj
   assert.ok(bytes.every(byte => byte <= 0x7f), 'installer must be ASCII');
   assert.notDeepEqual(bytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
   const script = bytes.toString('ascii');
-  for (const token of ['optbrew@1.2.3', '$plan.targets', '$doctor.ok']) assert.ok(script.includes(token), token);
+  for (const token of ['optbrew@1.2.3', '$plan.targets', '$doctor.ok', '$doctor.runtime_ok']) assert.ok(script.includes(token), token);
   assert.match(script, /if \(\$Scope -eq 'project' -and .*::Win32NT\) \{\s*throw /);
   if (process.platform === 'win32') {
     const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -89,6 +90,114 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(result.checked_files, first.file_count + archive.files.length);
     assert.equal(result.artifact_hashes.skill_zip, first.hashes.skill_zip);
     assert.match(result.artifact_hashes.npm_tarball, /^[0-9a-f]{64}$/);
+    // Both published artifacts advertise the managed CLI. Verify a fresh host
+    // receives a working executable rather than only documentation or a broken ZIP entry.
+    const skillSource=path.join(projectRoot,'skills','optbrew');
+    const requiredSkillFiles=await walkFiles(skillSource);
+    for (const [kind, filename, extractedRoot] of [
+      ['zip', 'optbrew-1.2.3.zip', 'optbrew'], ['tar', archive.filename, 'package'],
+    ]) {
+      const extract = path.join(outputDir, kind);
+      await mkdir(extract);
+      const unpack = run(python, kind === 'zip' ? ['-m', 'zipfile', '-e', path.join(outputDir, filename), extract]
+        : ['-m', 'tarfile', '-e', path.join(outputDir, filename), extract]);
+      assert.equal(unpack.status,0,unpack.stderr);
+      const source = path.join(extract, extractedRoot);
+      const cli = path.join(source, 'bin', 'optbrew.mjs');
+      const unexpected = path.join(source, 'unrelated.private.txt');
+      await writeFile(unexpected,'synthetic only');
+      await writeFile(path.join(source,'src','unrelated.private.txt'),'synthetic only');
+      await writeFile(path.join(source,'bin','unexpected-tool.mjs'),'synthetic only');
+      const skillRoot=kind==='zip'?source:path.join(source,'skills','optbrew');
+      await writeFile(path.join(skillRoot,'references','.env'),'synthetic only');
+      await writeFile(path.join(skillRoot,'references','not-in-release.md'),'synthetic only');
+      await writeFile(path.join(skillRoot,'agents','unrelated.txt'),'synthetic only');
+      await mkdir(path.join(source,'lib','debug'));
+      await writeFile(path.join(source,'lib','debug','unexpected.mjs'),'synthetic only');
+      for (const strategy of ['copy','link']) {
+        const home=path.join(outputDir,kind+'-'+strategy);
+        await mkdir(home);
+        const invoke=(...args)=>run(process.execPath,[cli,...args,'--home',home,'--json']);
+        let call=invoke('install','--agents','codex,claude-code','--strategy',strategy);
+        assert.equal(call.status,0,call.stderr);
+        call=invoke('doctor','--agents','codex,claude-code');
+        assert.equal(call.status,0,call.stderr);
+        const doctor=JSON.parse(call.stdout);
+        assert.equal(doctor.ok,true);
+        assert.equal(doctor.runtime_ok,true);
+        assert.ok(doctor.targets.every(target=>target.runtime_readable&&target.runtime_mode==='bundled'));
+        for(const target of doctor.targets){
+          assert.equal(existsSync(path.join(target.path,'unrelated.private.txt')),false);
+          assert.equal(existsSync(path.join(target.path,'src','unrelated.private.txt')),false);
+          assert.equal(existsSync(path.join(target.path,'bin','unexpected-tool.mjs')),false);
+          assert.equal(existsSync(path.join(target.path,'references','.env')),false);
+          assert.equal(existsSync(path.join(target.path,'references','not-in-release.md')),false);
+          assert.equal(existsSync(path.join(target.path,'agents','unrelated.txt')),false);
+          assert.equal(existsSync(path.join(target.path,'lib','debug','unexpected.mjs')),false);
+          for(const file of requiredSkillFiles) assert.deepEqual(await readFile(path.join(target.path,path.relative(skillSource,file))),await readFile(file));
+          const versionResult=run(process.execPath,[path.join(target.path,'bin','optbrew.mjs'),'--version']);
+          assert.equal(versionResult.status,0,versionResult.stderr);
+          assert.match(versionResult.stdout,/1\.2\.3/);
+        }
+        call=invoke('uninstall','--agents','codex,claude-code');
+        assert.equal(call.status,0,call.stderr);
+        assert.ok(doctor.targets.every(target=>!existsSync(target.path)));
+        assert.equal(existsSync(path.join(home,'.optbrew','installs','user','bundle')),false);
+        assert.equal(existsSync(path.join(home,'.optbrew','installs','user','install-record.json')),false);
+      }
+      // A docs-only prior registration must never be silently relabelled nor
+      // shared with a new target. Both the record and legacy skill stay intact.
+      const oldHome=path.join(outputDir,kind+'-legacy');
+      const managed=path.join(oldHome,'.optbrew','installs','user'), bundle=path.join(managed,'bundle');
+      const oldTarget=path.join(oldHome,'.agents','skills','optbrew');
+      await mkdir(bundle,{recursive:true});await writeFile(path.join(bundle,'SKILL.md'),'# Legacy fixture');
+      await mkdir(path.dirname(oldTarget),{recursive:true});
+      await symlink(bundle,oldTarget,process.platform==='win32'?'junction':'dir');
+      const record=path.join(managed,'install-record.json');
+      const before=JSON.stringify({schema_version:'1.2.2',release_version:'1.2.2',scope:'user',scope_root:oldHome,targets:[{agent:'codex',path:oldTarget,strategy:'link'}]});
+      await writeFile(record,before);
+      for(const extra of [['--dry-run'],[]]){
+        const refused=run(process.execPath,[cli,'install','--agents','codex,claude-code','--home',oldHome,...extra,'--json']);
+        assert.notEqual(refused.status,0);assert.match(refused.stderr,/no complete bundled runtime/);
+        assert.equal(await readFile(record,'utf8'),before);
+        assert.equal(existsSync(path.join(oldHome,'.claude','skills','optbrew')),false);
+      }
+      const oldDoctor=run(process.execPath,[cli,'doctor','--agents','codex','--home',oldHome,'--json']);
+      assert.equal(JSON.parse(oldDoctor.stdout).runtime_ok,false);
+      // A linked documentation subtree must fail even on preflight. Use a
+      // junction on Windows so the test does not demand symlink privileges.
+      const refs=path.join(skillRoot,'references'), moved=refs+'-fixture';
+      await rename(refs,moved);await symlink(moved,refs,process.platform==='win32'?'junction':'dir');
+      const linkHome=path.join(outputDir,kind+'-linked');
+      await mkdir(linkHome);
+      const rejected=run(process.execPath,[cli,'install','--agents','codex','--home',linkHome,'--dry-run','--json']);
+      assert.notEqual(rejected.status,0);assert.match(rejected.stderr,/Linked or invalid package member/);
+      await unlink(refs);await rename(moved,refs);
+      // Invoke the package's installer module directly so a linked bin parent
+      // cannot bypass the test via Node's executable-module realpath behavior.
+      const bin=path.join(source,'bin'), binMoved=bin+'-fixture';
+      await rename(bin,binMoved);await symlink(binMoved,bin,process.platform==='win32'?'junction':'dir');
+      const moduleUrl=pathToFileURL(path.join(source,'lib','installer.mjs')).href;
+      const script='import {install} from '+JSON.stringify(moduleUrl)+'; await install({agents:["codex"],home:process.argv[1],dryRun:true});';
+      const binRejected=run(process.execPath,['--input-type=module','-e',script,linkHome]);
+      assert.notEqual(binRejected.status,0);assert.match(binRejected.stderr,/Linked or invalid package member/);
+      await unlink(bin);await rename(binMoved,bin);
+      // A nested runtime link aborts during staging; the target is absent and
+      // retry succeeds after correcting the isolated extracted fixture.
+      const nested=path.join(source,'src','untrusted-fixture'), external=path.join(outputDir,kind+'-outside');
+      await mkdir(external);await writeFile(path.join(external,'not-runtime.mjs'),'synthetic');
+      await symlink(external,nested,process.platform==='win32'?'junction':'dir');
+      const failHome=path.join(outputDir,kind+'-recovery');await mkdir(failHome);
+      const installArgs=[cli,'install','--agents','codex','--home',failHome,'--strategy','copy','--json'];
+      const failed=run(process.execPath,installArgs);assert.notEqual(failed.status,0);assert.match(failed.stderr,/Linked file in runtime bundle/);
+      assert.equal(existsSync(path.join(failHome,'.agents','skills','optbrew')),false);
+      const remaining=await readdir(path.join(failHome,'.optbrew','installs','user'));
+      assert.ok(!remaining.some(name=>name.startsWith('copy-')));
+      await unlink(nested);
+      const retry=run(process.execPath,installArgs);assert.equal(retry.status,0,retry.stderr);
+      const cleanup=run(process.execPath,[cli,'uninstall','--agents','codex','--home',failHome,'--json']);assert.equal(cleanup.status,0,cleanup.stderr);
+    }
+
   } finally {
     await rm(outputDir, { recursive: true, force: true });
   }

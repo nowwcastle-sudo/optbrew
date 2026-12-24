@@ -152,7 +152,7 @@ export function detectLocale({ url, html = '', flagLang } = {}) {
 }
 
 export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOverrides = {}, cwd = process.cwd(),
-  sitebrewPath, discoverSitebrew = !cliOverrides.noRepo } = {}) {
+  sitebrewPath, skipProjectConfig = false, discoverSitebrew = !cliOverrides.noRepo } = {}) {
   if (!Object.hasOwn(PRESETS, preset)) throw new ConfigError('Unknown audit preset');
   const overrides = Object.fromEntries(Object.entries(cliOverrides).filter(([, value]) => value !== undefined));
   const defaults = PRESETS[preset];
@@ -161,7 +161,7 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
   const path = resolve(configPath ?? join(repo ?? cwd, 'optbrew.config.json'));
   let project = {};
   try {
-    project = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
+    if (!skipProjectConfig) project = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
   } catch (error) {
     if (configPath !== undefined || error.code !== 'ENOENT') throw new ConfigError('Could not read optbrew.config.json');
   }

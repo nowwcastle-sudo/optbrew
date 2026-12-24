@@ -1,6 +1,6 @@
 const DAY = 86_400_000;
 const STATES = new Set(['complete', 'unknown', 'delayed', 'partial', 'suppressed', 'estimated']);
-const SOURCES = new Set(['api', 'official_file']);
+const SOURCES = new Set(['api', 'official_file', 'operator_file']);
 const GRAINS = new Set(['day', 'window']);
 const FILTERS = new Set(['channel', 'surface', 'device', 'segment_code', 'cohort_code', 'attribution_window']);
 const IDENTITY = ['provider', 'account', 'asset', 'metric', 'definition', 'grain', 'filters', 'start', 'end',

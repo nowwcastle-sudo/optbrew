@@ -6,7 +6,7 @@ import { pageUrl, safeUrl } from './checks/crawl-index.mjs';
 import { createScope } from './scope.mjs';
 import { isSensitiveRepoPath, redactSecrets } from './secrets.mjs';
 
-const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', 'tests', 'test', '__tests__']);
+const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', '.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi', 'tests', 'test', '__tests__']);
 const maxFile = 512 * 1024;
 const edge = /(?:^|\/)(?:next\.config\.[^/]+|vercel\.json|netlify\.toml|_headers|_redirects|middleware\.[^/]+|nginx[^/]*\.conf)$/i;
 const global = /(?:^|\/)(?:(?:layout|_document|_app|next\.config|astro\.config|nuxt\.config|svelte\.config)\.[^/]+|app\.html|index\.html)$/i;
@@ -101,15 +101,16 @@ function rankFile(file, search) {
 
 const allowedLenses = new Set(['technical', 'naver', 'ai', 'schema', 'cwv', 'links', 'facts', 'conversion']);
 
-export function buildVerifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens } = {}) {
+export function buildVerifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens, staticPreview } = {}) {
   const chosen = allowedLenses.has(lens) ? lens : 'technical';
   if (targetClass === 'preview') {
     if (dir && cwd) {
       const rel = relative(cwd, dir).split(sep).join('/') || '.';
       if (rel === '.' || (/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rel) && !rel.split('/').some(part => part === '.' || part === '..'))) {
-        return 'optbrew preview --dir ' + rel + ' --only ' + chosen;
+        return 'optbrew preview --dir ' + rel + (staticPreview ? ' --static-preview' : '') + ' --only ' + chosen;
       }
     }
+    if (staticPreview) return 'optbrew preview --dir <approved-build-folder> --static-preview --only ' + chosen;
     const parsed = safeUrl(targetUrl);
     if (parsed && parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
       return 'optbrew preview ' + parsed.origin + ' --only ' + chosen;
@@ -150,7 +151,7 @@ export function enrichSourceMap({ repoDir, clusters = [], pages = [], config = {
     const lens = CHECK_CATALOG[cluster.check_id]?.lenses[0] ?? 'technical';
     return { ...cluster, fix_spec: { layer, candidate_files, confidence: candidate_files[0]?.confidence ?? 'runtime_or_cms',
       verify_cmd: buildVerifyCmd({ targetClass: config.targetClass, targetUrl: config.url, dir: config.dir,
-        cwd: config.cwd, repoDir, lens }) } };
+        cwd: config.cwd, repoDir, lens, staticPreview: config.staticPreview }) } };
   });
   let suggested_config = null;
   const names = readdirSync(root);

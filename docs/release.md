@@ -13,7 +13,7 @@
    python scripts/validate-plugin.py --schema docs/validation/plugin.schema.json --manifest .codex-plugin/plugin.json
    ```
 
-3. Build and verify both local release artifacts from the same checkout.
+3. Build and verify both local release artifacts from a fresh, clean checkout of the exact candidate SHA with `core.autocrlf=false` (or equivalent canonical Git blob bytes). Ordinary Windows development checkouts may convert LF to CRLF; successful builds from those checkouts are not interchangeable with the release artifacts. Verify archive identity against the canonical checkout and use the same exact artifact for operational evidence. The PR CI still deliberately tests Windows with `core.autocrlf=true` for compatibility.
 
    ```sh
    npm run build-release -- --out dist
@@ -24,8 +24,7 @@
    Record the archive SHA-256 hashes and `status: "valid"`. The verifier checks
    archive membership and checkout bytes. Also confirm CLI startup by running
    `node bin/optbrew.mjs --version` from the unpacked ZIP and npm package.
-4. Exercise a fresh managed install in an isolated home. Check `doctor`,
-   confirm discovery in a fresh host session, and remove the test installation
+4. Exercise fresh managed installs from both artifacts and link/copy strategies in isolated homes. Check `doctor` registration and `runtime_ok`, launch the bundled CLI and run a no-Google test audit, confirm discovery in a fresh host session, and remove the test installation
    with `uninstall`. Record which hosts were exercised.
 5. Confirm CI for the exact release commit and obtain explicit publication
    approval. After publication, verify npm version and artifact identity,

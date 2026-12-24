@@ -1,97 +1,64 @@
 ---
 name: optbrew
-description: Audit Google, Naver, and AI-answer readiness, propose evidence-backed fixes, and verify approved local changes.
+description: Diagnose website discovery, customer journeys and performance, propose evidence-backed improvements, and verify approved changes.
 ---
 
-# optbrew 1.2
+# optbrew
 
-Use optbrew to audit a public site or a local preview and prioritize changes.
-Start with the `optbrew` CLI (Node 22.4+) and open the references when they apply.
+Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it. If neither is available, say the standalone CLI is required before proceeding.
+
+## Start with the operator's goal
+
+1. Ask for the public site or local preview and what visitors need to accomplish: an inquiry, visit booking, checkout or another confirmed outcome. If the goal is already known, do not ask again.
+2. Run the audit with the appropriate mode. Save the first report.json, read its evidence and rank issues by proven impact and urgency. Distinguish visible friction, hidden technical evidence and missing data.
+3. Show evidence from observed URL, viewport and measurement scope. Prefer an understandable reproduction or before/after view when the visual evidence is reviewed. Never claim a hypothetical conversion lift as a result.
+   - Embed only the approved crop paired with its exact audit run and finding. Use an opaque 8-bit RGB PNG without color profiles, alpha, or other rendering metadata. If an image is refused, re-export it to that format and review the resulting bytes again for private pixels; never reuse the previous approval or include the original image.
 
 ## Modes and options
 
 | Mode | Purpose | Key options |
 | --- | --- | --- |
 | `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out` |
-| `audit` | Default broader site check | `--pages`, `--lang ko\|en`, `--out`, `--config` |
-| `preview` | Loopback URL or local build | `--dir`, `--sitebrew`, `--repo` |
+| `audit` | Whole-site diagnosis within measured scope | `--pages`, `--lang ko\|en`, `--out`, `--config` |
+| `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
 | `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
-| `compare` | Diff two audit JSON reports | `--before`, `--after`, `--out` |
+| `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
+| `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
+| `draft` | Inspect one prepared change | `--plan` |
+| `monitor` | Inspect user-approved local watch | `status`, `--dir` |
 
-- Store repeatable audit settings in `optbrew.config.json` or pass `--config <file>`.
-- Owner search summary and field timing flags: `--gsc <zip\|csv\|txt>`, `--naver <txt\|csv>`.
+If a sandbox does not permit loopback, do not disable sandbox/security controls. Use `optbrew preview --dir <approved-static-build> --static-preview --out <report-folder>` explicitly. This reads bounded HTML/text/XML files through an isolated resolver, never starts a server or browser, and makes no network calls. It does not execute scripts, prove HTTP behavior, rendered journeys, CWV, indexing or conversions; route/status values are synthetic and release readiness is blocked. It ignores project config, rejects live/proxy/owner-data/judge/CI options, supports `--only`, and is comparable only with equivalent static-file reports. Use an authorized live preview separately for remaining evidence.
 
-## Continue a Sitebrew delivery
+Store repeated settings in optbrew.config.json. Preserve scope across comparisons. A higher or lower score alone is not proof of an actual outcome. Technical severity and the operator's business priority are distinct: check any confirmed broken inquiry/checkout/booking destination relevant to the stated goal, without claiming the visitor actually failed or changing the technical severity. Group links with a common destination while retaining the affected pages and available observed anchor labels.
 
-After Sitebrew `v2.0.0` delivers, run `preview` for the build or `audit` for the public URL.
-Optbrew discovers `.sitebrew/project.json` in `--dir`, `--repo`, or the current directory.
-Pass `--sitebrew <dir|file>` to select it explicitly or `--no-repo` to disable discovery.
-CLI flags and Optbrew config values take precedence.
-Check report warnings when Sitebrew marks audit readiness or fact verification incomplete.
+## Sitebrew handoff and technical or semantic checks
 
-Sitebrew builds the site, Open Graph card, and basic sitemap and robots files.
-Optbrew owns SEO, NEO (Naver), AEO, GEO, and LLMO audits, `llms.txt`, advanced JSON-LD,
-and local fixes and rechecks guided by `fixes.md`.
+After Sitebrew delivers, use preview for its local build or audit for its public site. Optbrew discovers .sitebrew/project.json in the selected project; explicit --sitebrew or --no-repo controls discovery. Read readiness and fact-verification warnings.
 
-## Run the Dual-Plane audit
+Use the deterministic technical checks and zero-token Semantic Sieve first. When needed use --emit-judge-queue, review independent batches of 3–5 pages with exact evidence and --judge-file to recheck. Use --vs for an isolated public competitor sample; its evidence does not alter primary scores. Retain all 24 existing technical and semantic checks, unknowns and scope.
 
-1. Audit the **surface**. Use a public URL, a running local preview, or a static build
-   served with `preview --dir <build>`. Save the initial `report.json`.
-2. Map the **source** when a checkout is available. Use `--repo <dir>` for the
-   Advisory Source Map. Preview can use the current checkout by default.
-   Treat candidate paths as leads. Confirm the actual file and ownership before
-   editing. Edit real local files only. Avoid framework AST rewrites.
-3. Read the deterministic checks and the **0-token Deterministic Sieve** first.
-   Use its fact discrepancies to identify page evidence that needs a closer look.
-4. For semantic judgment, rerun with `--emit-judge-queue`. Send isolated
-   micro-batches of 3–5 queued pages to a judge with their supplied evidence.
-   Keep batches independent, preserve page identifiers and hashes, and require
-   verifiable quotes. Leave unsupported judgments unknown.
-5. Rerun the same audit with `--judge-file <judgments.json>` in place of
-   `--emit-judge-queue`. Preserve the mode, target, and scope so evidence matches.
+Open report.html and the offline evidence report; check verified findings, actual sampled scope, source map leads, and the Live Preview Inspector. A listed path or visible button does not prove indexing or actual usability.
 
-## Read results and verify fixes
+## Operator decisions, fixes and follow-up
 
-- `plane1_technical` covers crawlability, metadata, and rendering checks.
-- `plane2_semantic` covers content and fact checks, with judgment where available.
-- `plane3_field` reflects optional local owner search exports and field data when provided.
-- Use the ROI-ranked fixes and their `fix_spec` to explain each change, identify
-  candidates, and state the recheck. Apply only approved local edits.
-- Run `preview` again with the same local inputs. Compare equivalent snapshots with
-  `compare --before <first/report.json> --after <second/report.json>`.
-- Add `--vs <url>` to benchmark a public competitor in strict host isolation.
-  Its pages and evidence stay outside the primary audit's scope and scores.
+- Ask which change the operator approves. If a repository is available, confirm its ownership, actual source and permitted review scope; isolate the change, verify and compare equivalent conditions. Present exact files and findings before opening the draft review. A draft review is not a deployment.
+- If the repository cannot be verified or connected, finish with diagnosis and visual evidence. Do not make a substitute copy or write unapproved changes.
+- After an approved deployment, recheck the same conditions independently. Periodic monitoring is separate, off by default and runs only when the operator chooses the target, checks, cadence and local destination. Report inability to observe, never assume the target is healthy.
 
-Open the interactive single-file `report.html` and switch between KO and EN.
-The Live Preview Inspector provides Google SERP, Naver SERP, Open Graph card,
-and AI Markdown views.
+## Optional performance evidence
 
-## Optional Plane 3 metrics
+Technical and semantic audits require no accounts. For actual performance, prefer an already available user-approved reporting source if its property, period and measurement definition can be verified. If access is unavailable, offer file import rather than pretending a connection exists. The standalone connection process is separate; this directory skill never handles private access details.
 
-Plane 1 (technical checks plus local headless Chrome Lab CWV) and Plane 2 (Semantic Sieve
-and judge queue) run with zero accounts or external tokens.
+1. **Local search summary/export:** use an existing Search Console or Search Advisor export with `--gsc` / `--naver`; transcribe only a clearly legible user-provided date range, clicks and impressions. For Naver, guide the manual steps in [owner telemetry](references/owner-telemetry.md) first; do not promise a direct API or native export.
+2. **Aggregate performance:** use the beginner synthetic example and verified-aggregate guidance in [owner telemetry](references/owner-telemetry.md). Offer to prepare the file for the operator from confirmed totals, not ask them to manipulate JSON. `performance --import <aggregate.json> --out <folder>` for an authorized normalized aggregate. Separate advertising clicks, organic clicks, site sessions, actual inquiries, actual visits, orders and sales. Preserve verified source, scope, dates, coverage, confirmed zero and unknown.
+3. **Real-user field metrics:** optional separately configured standalone measurement; distinguish from local lab metrics.
 
-When the user wants `plane3_field` search metrics or field CWV, present these three options:
-
-1. **Screenshot or pasted summary (no file export needed):** The user shares a screenshot or
-   pastes the visible period, clicks, and impressions from their search analytics view.
-   Transcribe only clearly legible figures verbatim into local `gsc-summary.txt` or
-   `naver-summary.txt` in the audit output folder and pass `--gsc` / `--naver`.
-   Never guess obscured numbers.
-2. **Local export file:** The user provides an existing local Search Console
-   (`.zip`, `.csv`, `.txt`) or Naver Search Advisor (`.txt`, `.csv`) file path and passes
-   `--gsc <path>` / `--naver <path>` for offline parsing.
-3. **Real-user field CWV (optional, outside this plugin):** This plugin stays strictly offline
-   and secret-free; local headless Chrome already measures Lab LCP/CLS. Users who want
-   real-user CrUX/PSI field CWV can configure a Google key in their own local CLI environment
-   outside this plugin. Never request personal account access or private secrets.
+Account-specific client setup is not needed for public audits or local exports. Where a verified public connection is offered, each operator selects their own authorized property. Do not present a development connection as the public service.
 
 ## Hard gates
 
-- Never fabricate measurements, quotes, or citations.
-- Never weaken security, robots, or SSRF boundaries.
-- Never read external browser profiles, inspect stored session data, ask for account access, or mutate search portal settings.
-- Never publish, deploy, or submit without explicit approval.
+- Never fabricate metrics, quotes or citations. Never weaken security, robots or SSRF boundaries.
+- Never read personal browser profiles or stored sessions, solicit sensitive access details, or change reporting portal settings.
+- Never contact customers, submit live forms, make a purchase or publish, deploy, or submit data without explicit scope approval.
 
-See [crawler tokens](references/ai-crawlers.md), [local owner exports](references/owner-telemetry.md),
-and [policies](references/policies.md) for interpretation and authority.
+See [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md) and [policy boundaries](references/policies.md).

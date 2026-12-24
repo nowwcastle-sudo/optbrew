@@ -1,8 +1,8 @@
 # optbrew 1.2
 
-[English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](PRIVACY.md) · [이용약관](TERMS.md)
+[제품 소개](https://nowwcastle-sudo.github.io/optbrew/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [이용약관](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
 
-optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽는 데 필요한 조건을 점검합니다.
+Optbrew는 홈페이지 검색·AI 답변 최적화, 고객 이용 흐름과 실제 성과를 종합 진단합니다. Google, 네이버 및 AI 답변 엔진의 기존 감사 기능을 유지하면서 운영자 승인 기반 개선을 지원합니다.
 공개 사이트나 로컬 미리보기에서 발견한 문제를 저장소의 수정 후보 파일과 연결합니다.
 
 ## Claude 플러그인 설치
@@ -13,7 +13,7 @@ optbrew는 Google, 네이버, AI 답변 엔진이 사이트를 수집하고 읽�
 
 ## 시작
 
-Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다.
+Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 렌더링과 실험실 성능을 측정합니다. 공개 홈페이지 첫 감사에는 Google 로그인, 유료 분석, 저장소 연결이 필요하지 않습니다. 마켓플레이스 스킬은 별도 CLI가 필요하니 에이전트 설치 안내를 참고하세요.
 
 ```powershell
 npx --yes --package optbrew@1.2.3 optbrew pulse https://example.com --out audit-pulse
@@ -74,3 +74,14 @@ Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Determini
 3. **실사용 필드 CWV 조회 (단독 CLI 전용):** 단독 npm CLI에서는 `optbrew key set google`로
    Google API 키를 로컬 `~/.optbrew/credentials.json`에 저장해 `X-Goog-Api-Key` 헤더로 CrUX/PSI를
    조회할 수 있습니다 (Claude 디렉토리 플러그인은 무계정·무키 정책을 위해 제외됨).
+
+
+### 선택형 로컬 감시 (개발 후보)
+별도로 승인한 스케줄러의 관측 결과를 사용하거나, 기준 보고서에 연결된 새 감사를 자동 호출할 수 있습니다. 알림은 로컬 수신함에만 남기며 Optbrew가 예약을 직접 등록하지는 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
+
+### Google 사이트 속성 및 웹 스트림 선택 (테스트 클라이언트 전용)
+
+대상 홈페이지 주소만 지정하면 읽기 전용 동의 후 해당 주소와 일치하는 접근 가능한 속성만 표시합니다. 운영자가 도메인 전체 또는 URL 접두어를 직접 선택하고 조회 기간을 별도로 확인합니다. GA4는 --provider ga4로 해당 사이트 호스트와 웹 스트림만 선택하고 속성 전체 집계와 구분합니다. 주요 이벤트 합계는 참고 값으로만 표시합니다. 토큰은 저장하지 않습니다. 공개 앱 승인·배포 준비가 끝나기 전까지 개발자 시험 명령에만 별도 로컬 Desktop 인증 설정 파일이 필요합니다. 일반 사용자에게 개별 OAuth 앱 발급을 요구할 계획은 아닙니다.
+
+
+URL 접두어 속성에서 끝 슬래시(/) 유무가 다른 주소는 정확히 일치하지 않습니다. 더 넓은 속성의 전체 검색 실적은 별도로 선택·승인받으며 특정 페이지 단독 실적처럼 표시하지 않습니다. GA4는 확인된 사이트 호스트와 웹 스트림을 선택해야 하며, 확인되지 않은 속성 전체를 직접 조회하는 방식은 허용하지 않습니다. Google 인증 링크는 Optbrew가 실행 중인 같은 PC에서 5분 내 승인하세요. 시간이 지나면 이전 링크를 닫고 같은 명령을 재실행하면 됩니다.

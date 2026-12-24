@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {gaScopeFilter} from './google-property-selection.mjs';
 import { ownerExportChecks } from '../checks/render-perf.mjs';
 import { normalizeMetricRow } from './ledger.mjs';
 
@@ -57,7 +59,7 @@ export function importAggregateMetrics(content) {
     if (!row || typeof row !== 'object' || Object.hasOwn(row, 'source')) {
       throw new TypeError('The file source is assigned at import');
     }
-    return normalizeMetricRow({ ...row, source: 'official_file' });
+    return normalizeMetricRow({ ...row, source: 'operator_file' });
   });
 }
 
@@ -74,13 +76,14 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
   }
   const gsc = provider === 'google-search-console';
   const property = binding.property;
+  const gaFilter=gsc?null:gaScopeFilter(binding);
   if (gsc ? !gscProperty(property) || binding.timezone !== 'America/Los_Angeles' :
     typeof property !== 'string' || !/^properties\/[1-9]\d{0,19}$/.test(property)) {
     throw new TypeError('Invalid bound property or timezone');
   }
   const template = {
-    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-property-calendar-v2',
-    grain: 'window', filters: { surface: gsc ? 'web' : 'core' }, attribution: gsc ? 'platform' : 'provider_session',
+    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-web-stream-host-calendar-v1',
+    grain: 'window', filters: { surface: gsc ? 'web' : 'core', ...(gsc && {segment_code:property.startsWith('sc-domain:')?'gsc-domain':'gsc-url-prefix'}), ...(gaFilter&&{segment_code:'web-'+createHash('sha256').update(JSON.stringify([binding.host,binding.streamId])).digest('hex')}) }, attribution: gsc ? 'platform' : 'provider_session',
     start, end, timezone: binding.timezone, unit: 'count', currency: null, source: 'api', collected_at,
   };
   const make = (values, state, coverage) => type.metrics.map((metric, index) => normalizeMetricRow({
@@ -96,7 +99,7 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
   const endpoint = gsc ? 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query' :
     'https://analyticsdata.googleapis.com/v1beta/' + property + ':runReport';
   const body = gsc ? { startDate: start, endDate: end, dimensions: ['date'], type: 'web', aggregationType: 'byProperty', dataState: 'final', rowLimit: 93 } :
-    { dateRanges: [{ startDate: start, endDate: end }], metrics: [{ name: 'sessions' }, { name: 'keyEvents' }], limit: '1' };
+    { dateRanges: [{ startDate: start, endDate: end }], metrics: [{ name: 'sessions' }, { name: 'keyEvents' }], limit: '1', ...(gaFilter&&{dimensionFilter:gaFilter}) };
   const response = await readBoundJson({ endpoint, method: 'POST', body, scope: type.scope, property });
   if (gsc) {
     const { values, coverage, trustworthy } = searchConsoleDays(response, start, end);

@@ -1,8 +1,8 @@
 # optbrew 1.2
 
-[한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md)
+[Product website](https://nowwcastle-sudo.github.io/optbrew/) · [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [Terms](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [Offline privacy](PRIVACY.md) · [Offline terms](TERMS.md)
 
-optbrew audits how a site is crawled, read, and rendered for Google, Naver, and AI answer engines.
+Optbrew diagnoses website discovery, customer journeys and measured performance, preserving its Google, Naver and AI-answer readiness audits.
 It can map findings from a public or local preview surface back to candidate files in a local checkout.
 
 ## Install as a Claude plugin
@@ -13,7 +13,7 @@ It can map findings from a public or local preview surface back to candidate fil
 
 ## Run an audit
 
-Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
+Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements. No Google login, paid analytics or repository connection is required for a public-site first audit. A marketplace skill needs the standalone CLI; see the agent installation guide for managed setup.
 
 ```sh
 npx --yes --package optbrew@1.2.3 optbrew pulse https://example.com --out audit-pulse
@@ -78,3 +78,15 @@ Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic
    `optbrew key set google` to store a Google API key locally in `~/.optbrew/credentials.json`
    and query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from the zero-key
    Claude Directory plugin).
+
+
+### Opt-in local monitor (development candidate)
+A local inbox runner can consume trusted observations or run a new report-bound audit when invoked by an operator-selected, separately approved scheduler. It never enrolls a scheduler itself and delivers only to the local inbox. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md) and `optbrew --help`.
+
+### Google website property and stream selection (test client only)
+
+The experimental local operator flow accepts a website URL, asks for read-only authorization, lists only the verified properties matching the URL, and separately asks the operator to choose a property and approve its exact reporting period. Domain and URL-prefix totals are distinct scopes. A different trailing slash is not an exact match, and broader property totals require explicit selection and approval. The read-only consent link must be opened on the same computer within five minutes; discard expired links and rerun the command. GA4 selection (`--provider ga4`) uses read-only Admin metadata, restricts reports to an operator-selected matching website host and web stream, and excludes reference key-event totals from period comparisons. GA4 reporting requires the selected host and stream; unverified property-wide advanced binding is not supported. No token is saved. Until the dedicated public OAuth app is verified and its distribution path is available, this developer test command requires its locally supplied Desktop client configuration; this is not the intended public-user setup.
+
+```bash
+optbrew performance --site https://example.com/ --oauth-client <private-test-client.json> --start 2026-12-01 --end 2026-12-07 --out ./performance-report
+```

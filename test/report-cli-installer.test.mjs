@@ -111,6 +111,56 @@ function viewerHarness(data) {
   return { copied, document, find, nodes, click: label => find('button', label).events.click() };
 }
 
+test('owner report groups observed broken destinations without changing technical priority or sharing private routes', async () => {
+  const origin = 'https://static-preview.invalid';
+  const pages = ['/', '/details.html'].map(path => ({url: origin + path, status: 200,
+    html: '<html><a href="/checkout.html?key=private-value">Buy now</a></html>'}));
+  const pageClusters = clusterPages(pages);
+  const checks = [
+    {check_id:'index-meta-noindex',status:'fail',url:pages[1].url,severity:'P0',applicable:true},
+    ...pages.map(page=>({check_id:'internal-links-healthy',status:'fail',url:page.url,severity:'P1',applicable:true,
+      evidence:{issues:[{reason:'broken_link',href:origin+'/checkout.html?key=private-value',status:404}]}})),
+  ];
+  const report = buildReportJson({target:{url:origin+'/',class:'preview',preview_source:'static_files',lang:'en',engines:['google']},
+    scores:scoreAudit({pages,clusters:pageClusters,checks}),pages,pageClusters,checks,sieve_anomalies:[]});
+  assert.equal(report.private_broken_links.length,1);
+  assert.deepEqual(report.private_broken_links[0],{destination_path:'/checkout.html',status:404,
+    source_count:2,sources:[{page_path:'/',labels:['Buy now']},{page_path:'/details.html',labels:['Buy now']}]});
+  assert.equal(report.clusters.find(row=>row.check_id==='index-meta-noindex').severity,'P0');
+  const html=renderReportHtml(report);
+  const data=html.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  const viewer=viewerHarness(data);
+  assert.ok(viewer.find('h2','Check inquiry and purchase link destinations'));
+  assert.ok(viewer.find('h2','Highest technical priority'));
+  assert.ok(viewer.find('strong','/checkout.html · File resolution 404'));
+  assert.ok(viewer.find('span','/details.html — Buy now'));
+  assert.ok(!viewer.nodes().some(node=>node.href?.includes('static-preview.invalid')));
+  assert.ok(viewer.find('p','This does not establish actual inquiry or payment failure, or lost sales.'));
+  assert.match(renderFixesMarkdown(report), /File resolution 404/);
+  const newReportMd=renderReportMarkdown(report);
+  const newFixMd=renderFixesMarkdown(report);
+  assert.match(newReportMd,/Scores describe measured checks, not sales/);
+  assert.match(newReportMd,/Diagnostic score .*\/100/);
+  assert.match(newReportMd,/checks assessed/);
+  assert.match(newReportMd,/Local static build \(not a live website address\)/);
+  assert.match(newReportMd,/Page number and address map/);
+  assert.match(newReportMd,/Page 2 — ` \/details\.html `/);
+  assert.doesNotMatch(newReportMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
+  assert.doesNotMatch(newFixMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
+  // Ensure the grouped list retains IDs rather than flattening the actual fix evidence.
+  const linkFixes=report.clusters.filter(fix=>fix.check_id==='internal-links-healthy');
+  for(const fix of linkFixes) assert.ok(newFixMd.includes(fix.id));
+  assert.ok(viewer.find('summary','Page number and address map'));
+  assert.ok(viewer.find('span','Page 2 — '));
+  const koMd=renderReportMarkdown(report,{lang:'ko'});
+  assert.doesNotMatch(koMd,/Plane [123]|런타임 또는 CMS|static&#45;preview/);
+  assert.match(koMd,/진단 점수 .*\/100/);
+
+  const {renderEvidenceHtml}=await import('../src/report/evidence-html.mjs');
+  assert.doesNotMatch(renderEvidenceHtml(report),/checkout\.html|Buy now|private-value/);
+  assert.match(renderEvidenceHtml(report),/same audit folder/);
+});
+
 test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and noscript', async () => {
   const report = sampleReport();
   for (const messages of [ko, en]) {
@@ -130,7 +180,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
   assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
-  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Ship Readiness[\s\S]*Plane 1[\s\S]*&lt;script&gt;/);
+  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Technical risk in audited scope[\s\S]*Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
   assert.equal(previews.google_serp.title.length, 60);
   assert.equal(previews.naver_serp.title.length, 38);
@@ -196,13 +246,13 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
     assert.ok(markdown.includes(escapedSample));
   }
-  assert.match(reportMarkdown, /sample&#45;3 \(\+3\)\)/);
-  assert.doesNotMatch(reportMarkdown, /sample&#45;4/);
+  assert.match(reportMarkdown, /sample-3 ` \(\+3\)\)/);
+  assert.doesNotMatch(reportMarkdown, /sample-4/);
   assert.match(reportMarkdown, /name&#58; &#91;old&#93; &#33;&#61; &#60;new&#62;/);
   assert.match(reportMarkdown, /600 &#45;&#62; 0/);
   assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
-  assert.match(fixesMarkdown, /sample&#45;5\n  - \.\.\. \(\+1\)/);
-  assert.doesNotMatch(fixesMarkdown, /sample&#45;6/);
+  assert.match(fixesMarkdown, /sample-5 `\n  - \.\.\. \(\+1\)/);
+  assert.doesNotMatch(fixesMarkdown, /sample-6/);
 
   const dashboardReport = sampleReport();
   dashboardReport.render.pages_rendered = 1;
@@ -240,7 +290,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   ]), [
     ['Crawled pages', '1', null], ['Template clusters', '1', null], ['Chrome rendered', '1', null],
     ['Lab LCP', '1235 ms', '≤2.5s Good'], ['Lab CLS', '0.13', '0.10–0.25 Needs work'],
-    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'Clear'],
+    ['P0 fails', '1', 'Check now'], ['P1 fails', '0', 'None found'],
   ]);
   const helpDots = dashboard.nodes().filter(node => node.className === 'help-dot');
   assert.ok(helpDots.length >= 10);
@@ -253,10 +303,11 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   const tourBtn = dashboard.nodes().find(node => node.tag === 'button' && node.textContent === en.startTour);
   const tourNudge = dashboard.nodes().find(node => node.className === 'tour-nudge');
   const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
-  assert.equal(tourBtn.className, 'tour-button has-beacon');
-  assert.equal(tourNudge.hasAttribute('hidden'), false);
-  assert.ok(dashboard.find('span', en.tourNudgeTitle));
-  dashboard.click(en.tourNudgeStart);
+  assert.equal(tourBtn.className, 'tour-button');
+  assert.equal(tourNudge.hasAttribute('hidden'), true);
+  assert.ok(dashboard.find('h2','Start here if this is your first report'));
+  assert.equal(dashboard.nodes().filter(node=>node.className==='operator-start-action').length,3);
+  dashboard.click(en.startTour);
   assert.equal(tourBtn.className, 'tour-button');
   assert.equal(tourNudge.hasAttribute('hidden'), true);
   assert.equal(tourLayer.hasAttribute('hidden'), false);
@@ -265,7 +316,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(dashboard.nodes().some(node => node.className === 'tour-live'));
   const tourPoints = dashboard.nodes().find(node => node.className === 'tour-points');
   assert.equal(tourPoints.children.length, 3);
-  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 5);
+  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 6);
   dashboard.click(en.next);
   assert.ok(dashboard.find('h3', en.tourSteps[1].title));
   dashboard.click(en.next);
@@ -275,6 +326,8 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   dashboard.click(en.next);
   assert.ok(dashboard.find('h3', en.tourSteps[4].title));
   assert.equal(dashboard.nodes().find(node => node.id === 'glossary-section').open, true);
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3',en.tourSteps[5].title));
   dashboard.click(en.finish);
   assert.equal(tourLayer.hasAttribute('hidden'), true);
   dashboard.click(en.startTour);
@@ -642,4 +695,35 @@ test('installer refuses linked ancestors and all Windows project-scope commands 
     await uninstall(project);
     assert.ok(!existsSync(join(ownerScope, '.optbrew', 'installs', 'project')));
   }
+});
+
+test('command-specific help is safe and useful without starting a session', async () => {
+  const options = { transport: { request() { throw new Error('help must not request a website'); } } };
+  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['monitor','--help'], ['install','--help']]) {
+    const result = await cli(args, options);
+    assert.equal(result.code, 0, args.join(' '));
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, /optbrew/);
+  }
+  const preview = await cli(['preview','--help'], options);
+  assert.match(preview.stdout, /--dir <local-demo-folder>/);
+  assert.match(preview.stdout, /report\.html/);
+  assert.match(preview.stdout, /--only <check-group>/);
+  assert.match(preview.stdout, /No Google login/);
+  assert.notEqual((await cli(['unknown-command','--help'], options)).code, 0);
+});
+
+test('blocked local preview explains safe recovery without leaking transport details', async t => {
+  const cwd = await fixture(t);
+  await mkdir(join(cwd,'demo'));
+  await writeFile(join(cwd,'demo','index.html'), '<h1>Test</h1>');
+  const transport = {kind:'direct', timeoutMs:100, maxRedirects:0, async request() {
+    throw Object.assign(new Error('private-transport-details'),{code:'EACCES'});
+  }};
+  const result = await cli(['preview','--dir','demo','--lang','en','--out','report'],{cwd,transport});
+  assert.notEqual(result.code,0);
+  assert.match(result.stderr,/no audit report was generated/);
+  assert.match(result.stderr,/local loopback/);
+  assert.match(result.stderr,/Do not disable security controls/);
+  assert.doesNotMatch(result.stderr,/private-transport-details/);
 });

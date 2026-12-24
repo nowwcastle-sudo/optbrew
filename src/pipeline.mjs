@@ -8,7 +8,7 @@ import { isHtml } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
 import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
-import { crawlSite, normalizeUrl, startPreviewServer } from './crawl.mjs';
+import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
 import { renderPages } from './render.mjs';
@@ -23,6 +23,16 @@ import { createTransport } from './transport.mjs';
 
 const lenses = new Set(Object.values(CHECK_CATALOG).flatMap(check => check.lenses));
 const judges = ['none', 'cluster', 'all'];
+const STATIC_REPORT_ORIGIN = 'https://static-preview.invalid';
+
+function redactStaticOrigin(report, origin) {
+  // A reserved, non-resolving display identity preserves route paths and
+  // comparisons without directing the operator to a real local service.
+  const walk = value => typeof value === 'string' ? value.replaceAll(origin, STATIC_REPORT_ORIGIN) :
+    Array.isArray(value) ? value.map(walk) :
+    value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)])) : value;
+  return walk(report);
+}
 
 export async function readReportInput(path) {
   const report = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
@@ -51,6 +61,13 @@ function validateOptions(options, mode) {
   if (options.lang !== undefined && !['ko', 'en'].includes(options.lang)) throw new ConfigError('Invalid --lang');
   const pages = options.pages ?? options.maxPages;
   if (pages !== undefined && (!Number.isInteger(pages) || pages < 1 || pages > 200)) throw new ConfigError('Invalid --pages');
+  if (options.staticPreview && (mode !== 'preview' || !options.dir || options.target || options.url ||
+      options.spaFallback || options.proxy || options.proxyUrl || options.transport || options.vs ||
+      options.requireRender || options.gsc || options.naver || options.sitebrew || options.config || options.configPath ||
+      options.judgeFile || options.emitJudgeQueue || (options.judge && options.judge !== 'none') ||
+      options.failOn || options.baseline || options.updateBaseline)) {
+    throw new ConfigError('--static-preview requires preview --dir and does not accept live, config, judge, owner-data or CI options');
+  }
   if ((options.dir || options.spaFallback) && mode !== 'preview') throw new ConfigError('--dir and --spa-fallback require preview');
   if (options.noRepo && (options.repo || options.repoDir)) throw new ConfigError('--repo conflicts with --no-repo');
   if ((options.noRender || options.render === false) && options.requireRender) {
@@ -120,6 +137,7 @@ function previousPreviewOrigin(previous, currentOrigin) {
     normalized_urls: previous.normalized_urls?.map(rebind),
     clusters: previous.clusters?.map(cluster => ({ ...cluster, affected_urls: cluster.affected_urls.map(rebind) })),
     comparison_findings: previous.comparison_findings?.map(row => ({ ...row, url: rebind(row.url) })),
+    comparison_observations: previous.comparison_observations?.map(row => ({ ...row, url: rebind(row.url) })),
     comparison_measured: previous.comparison_measured?.map(key => {
       const index = key.lastIndexOf('|');
       return rebind(key.slice(0, index)) + key.slice(index);
@@ -133,15 +151,15 @@ export async function runAuditPipeline(options = {}) {
   const env = options.env ?? process.env;
   const local = value => value ? absolute(cwd, value) : undefined;
   const repoDir = local(options.repo ?? options.repoDir) ??
-    (mode === 'preview' && !options.noRepo && (parse(cwd).root !== cwd ||
+    (mode === 'preview' && !options.staticPreview && !options.noRepo && (parse(cwd).root !== cwd ||
       ['.git', 'package.json'].some(name => existsSync(join(cwd, name)))) ? cwd : null);
   const implicitConfig = join(repoDir ?? cwd, 'optbrew.config.json');
   const baselinePath = local(options.baseline) ?? join(cwd, '.optbrew', 'baseline.json');
   const baseline = local(options.baseline) || (mode === 'ci' && existsSync(baselinePath)) ?
     await readReportInput(baselinePath) : null;
   const configArgs = {
-    preset: mode, repoDir: repoDir ?? cwd, cwd, sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo,
-    configPath: local(options.config ?? options.configPath) ?? (existsSync(implicitConfig) ? implicitConfig : undefined),
+    preset: mode, repoDir: repoDir ?? cwd, cwd, skipProjectConfig: Boolean(options.staticPreview), sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo && !options.staticPreview,
+    configPath: local(options.config ?? options.configPath) ?? (!options.staticPreview && existsSync(implicitConfig) ? implicitConfig : undefined),
     cliOverrides: {
       url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: options.noRepo || !repoDir,
       pages: options.pages ?? options.maxPages, timeoutMs: options.timeoutMs ?? options.timeout,
@@ -167,14 +185,15 @@ export async function runAuditPipeline(options = {}) {
       throw new Error('Proxy egress requires explicit trust (OPTBREW_TRUST_PROXY_EGRESS=1)');
     }
   }
-  const transport = options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
-  const fresh = Boolean(options.fresh);
-  const cas = createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
+  const staticPreview = options.staticPreview ? createStaticPreview({dir: config.dir, timeoutMs: config.timeoutMs}) : null;
+  const transport = staticPreview?.transport ?? options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
+  const fresh = Boolean(options.fresh || staticPreview);
+  const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();
   const fetchKeys = new Set();
   const judgmentKeys = new Set();
-  const auditCas = {
+  const auditCas = staticPreview ? undefined : {
     ...cas,
     async getFetch(...args) {
       const record = await cas.getFetch(...args);
@@ -194,34 +213,77 @@ export async function runAuditPipeline(options = {}) {
   };
   let server;
   try {
-    if (config.dir) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
-    const url = normalizeUrl(server?.url ?? config.url);
+    if (config.dir && !staticPreview) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
+    const url = normalizeUrl(staticPreview?.url ?? server?.url ?? config.url);
     const scope = createScope(config.targetClass, { startUrl: url, maxPages: config.maxPages, concurrency: config.concurrency });
     const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
       cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
     const { pages } = crawled;
-    if (!pages.length) throw new Error('Could not collect the audit target');
+    if (!pages.length || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
+      const ko = config.lang === 'ko';
+      const preview = config.targetClass === 'preview';
+      const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
+        'EACCES', 'EPERM', 'ETIMEDOUT', 'ENETUNREACH', 'ENOTFOUND']);
+      const reason = crawled.skipped?.map(row => row.reason).find(value => codes.has(value));
+      const entryStatus = pages[0]?.status;
+      const hint = staticPreview
+        ? (ko ? '정적 파일 미리보기의 시작 문서 index.html을 확인하세요. 파일이 없거나 비어 있거나, 읽기 제한 또는 용량 제한이 적용되었을 수 있습니다.' :
+          'Check the static preview entry document index.html. It may be missing, empty, restricted or too large.') +
+          (Number.isInteger(entryStatus) ? ' (file status ' + entryStatus + ')' : '')
+        : preview
+        ? (ko ? '미리보기 폴더의 시작 문서와 로컬 루프백 접속 허용 여부를 확인하세요. 보안 제한을 해제하지 말고 허용된 로컬 실행 환경에서 다시 검사하세요.' :
+          'Check the preview folder has an entry document and that this host permits local loopback. Do not disable security controls; retry in an authorized local environment.')
+        : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
+          'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
+      throw new Error((ko ? '감사 대상 페이지를 수집하지 못했습니다. 보고서를 생성하지 않았습니다. ' :
+        'Could not collect the audit target; no audit report was generated. ') + hint +
+        (reason ? ' (' + reason + ')' : ''));
+    }
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
     if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {
       config = await loadConfig({ ...configArgs, cliOverrides: { ...configArgs.cliOverrides, lang } });
     }
-    Object.assign(config, { url, lang, fresh, offline: options.offline || hasProxy });
+    Object.assign(config, { url, lang, fresh, offline: options.offline || hasProxy || Boolean(staticPreview), staticPreview: Boolean(staticPreview) });
     const pageClusters = clusterPages(pages);
     // The current renderer uses direct scoped requests. Keep audits explicitly routed through a proxy on that route.
-    let rendered;
-    if (!hasProxy && config.render && !options.noRender && options.render !== false) {
+    let rendered = staticPreview ? {available:false, reason: 'static_preview_no_render', rendered: []} : undefined;
+    if (!staticPreview && !hasProxy && config.render && !options.noRender && options.render !== false) {
       rendered = await renderPages({ pages: pages.filter(page => isHtml(page) && page.status < 400),
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
         scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh });
     }
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
-    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: options.fieldDataFetcher,
+    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : options.fieldDataFetcher,
       ownerExports: { gsc: local(options.gsc), naver: local(options.naver) } });
-    const judgeMode = options.judge ?? (options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
+    if (staticPreview) {
+      const httpChecks = new Set(['http-status-ok', 'redirect-chain-clean', 'robots-allow-google',
+        'robots-allow-naver', 'robots-allow-ai-search', 'robots-has-sitemap', 'canonical-consistent',
+        'hreflang-valid', 'conversion-routes-present']);
+      evaluated.checks = evaluated.checks.map(row => {
+        if (row.check_id === 'index-meta-noindex') {
+          // The source markup is observable, but intentional staging exclusion
+          // cannot establish a search indexing problem in the deployed site.
+          return {...row, status:'unknown', reason: row.reason === 'noindex' ?
+            'static_noindex_intent_unverified' : 'static_preview_no_live_evidence'};
+        }
+        if (row.check_id === 'internal-links-healthy') {
+          const issues = row.evidence?.issues ?? [];
+          const confirmed = issues.filter(issue =>
+            (issue.reason === 'broken_link' && issue.status === 404) ||
+            ['javascript_link', 'malformed_link'].includes(issue.reason));
+          if (confirmed.length) return {...row, status:'fail', reason:confirmed[0].reason,
+            evidence:{issues:confirmed, unverified_count: issues.length - confirmed.length}};
+          // Uncollected/unsupported targets and JS navigation cannot prove health.
+        } else if (!httpChecks.has(row.check_id)) return row;
+        const {evidence, ...rest} = row;
+        return {...rest, status: 'unknown', reason: 'static_preview_no_live_evidence'};
+      });
+    }
+    const judgeMode = staticPreview ? 'none' : options.judge ?? (options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
     const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
     const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
       reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, exit_code: 0 };
-    const manifest = () => cas.putRun({ run_id, created_at, mode, target_url: url, fetch_keys: [...fetchKeys],
+    const manifest = () => cas?.putRun({ run_id, created_at, mode, target_url: url, fetch_keys: [...fetchKeys],
       render_hashes: [...new Set((rendered?.rendered ?? []).map(row => row.decoded_sha256).filter(Boolean))],
       judgment_keys: [...judgmentKeys] });
     let judgeResults;
@@ -246,12 +308,13 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
+    if (staticPreview) scores.ship_readiness = 'blocked';
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
       config: { ...config, cwd, inferredFacts: evaluated.inferredFacts }, includeSnippets: options.includeSnippets });
-    const report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines },
+    let report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines, ...(staticPreview && {preview_source: 'static_files'}) },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
-      only: config.only, method: hasProxy ? 'proxy' : 'direct',
-      sitemapCoverage: crawled.sitemapCoverage, seedPaths: config.seedPaths,
+      only: config.only, method: staticPreview ? 'static_file' : hasProxy ? 'proxy' : 'direct',
+      sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
@@ -259,7 +322,11 @@ export async function runAuditPipeline(options = {}) {
       timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });
     const gate = mode === 'ci' || options.failOn !== undefined ?
       evaluateCiGate({ report, baseline, failOn: options.failOn ?? (baseline ? 'regression' : 'p0') }) : null;
-    report.diff = previous ? compareReports(previousPreviewOrigin(previous, server?.url), report) : gate?.diff ?? null;
+    if (staticPreview) report = redactStaticOrigin(report, staticPreview.url);
+    const previousReport = previous && staticPreview && previous.target?.preview_source === 'static_files' &&
+      URL.parse(previous.target.url)?.hostname === '127.0.0.1' ? redactStaticOrigin(previous, new URL(previous.target.url).origin) :
+      previous && previousPreviewOrigin(previous, server?.url);
+    report.diff = previous ? compareReports(previousReport, report) : gate?.diff ?? null;
     const [json, md, fixes, html, evidence] = await Promise.all([
       writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
       writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),

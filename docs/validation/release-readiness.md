@@ -1,4 +1,6 @@
-# Release readiness, version 0.1.1
+# Historical release readiness, version 0.1.1
+
+This October 2026 record is historical only. For the current release procedure, use [release checklist](../../docs/release.md) and [public entry release gate](public-entry-release-gate.md). Do not interpret historical versions or outcomes below as current readiness.
 
 The local package is reviewable after the final build, npm pack, ZIP and verifier run. Public release is pending. No repository creation, push, npm publish, direct paid API request or search-engine submission is part of this validation.
 

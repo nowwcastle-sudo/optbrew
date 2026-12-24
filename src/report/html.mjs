@@ -1,3 +1,4 @@
+import { reportThemeCss } from './report-theme.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,9 +11,10 @@ function viewer() {
   const { report, translations, initialLang, version } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
-  const fixes = [...report.clusters].sort((a, b) => b.roi_score - a.roi_score);
+  const priorityRank={P0:0,P1:1,P2:2,info:3};
+  const fixes = [...report.clusters].sort((a,b)=>(priorityRank[a.severity]??3)-(priorityRank[b.severity]??3)||b.roi_score-a.roi_score);
   const dashboardLabels = {
     en: {
       eyebrow: 'Site diagnostic monograph', light: 'Light', dark: 'Dark', theme: 'Color theme',
@@ -33,7 +35,7 @@ function viewer() {
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, tourStep = -1, nudgeDismissed = false, showPanel = null;
+  let activeTerm = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert=[];
   let m = translations[lang], ui = dashboardLabels[lang], refs = {};
 
   function el(tag, value, className) {
@@ -48,7 +50,17 @@ function viewer() {
     node.addEventListener('click', action);
     return node;
   }
+  function displayRoute(value) {
+    if (report.target.preview_source === 'static_files') {
+      try {
+        const url = new URL(value);
+        if (['static-preview.invalid', '127.0.0.1', 'localhost'].includes(url.hostname)) return url.pathname;
+      } catch {}
+    }
+    return value;
+  }
   function link(value, label = value) {
+    if (report.target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
     try {
       const url = new URL(value);
       if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) {
@@ -173,8 +185,8 @@ function viewer() {
       if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
       const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
       return isKo ?
-        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ROI ' + topFix.roi_score + ')' :
-        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ROI ' + topFix.roi_score + ')';
+        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
+        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
     }
     if (stepId === 'preview') {
       const activePage = report.pages?.[page] ?? report.pages?.[0];
@@ -225,9 +237,10 @@ function viewer() {
     refs.tourNudge.removeAttribute?.('hidden');
     positionNudge();
   }
-  function startGuidedTour() {
+  function startGuidedTour(stepIndex=0) {
+    tourReturnFocus = document.activeElement ?? refs.tourBtn;
     nudgeDismissed = true;
-    tourStep = 0;
+    tourStep = Math.max(0,Math.min(m.tourSteps.length-1,stepIndex));
     syncNudge();
     syncTour();
   }
@@ -236,6 +249,10 @@ function viewer() {
     if (tourStep < 0 || !m.tourSteps?.length) {
       refs.tourLayer.setAttribute('hidden', '');
       refs.tourPop?.replaceChildren?.();
+      for(const node of tourInert)node.removeAttribute?.('inert');
+      tourInert=[];
+      tourReturnFocus?.focus?.();
+      tourReturnFocus=null;
       syncNudge();
       return;
     }
@@ -300,6 +317,9 @@ function viewer() {
     children.push(footer);
     refs.tourPop.replaceChildren(...children);
     refs.tourLayer.removeAttribute?.('hidden');
+    if(!tourInert.length){for(const node of root.children??[]){if(node!==refs.tourLayer&&!node.hasAttribute?.('inert')){node.setAttribute?.('inert','');tourInert.push(node);}}}
+    refs.tourPop.setAttribute('tabindex','-1');
+    refs.tourPop.focus?.();
     positionTour(targetNode);
     globalThis.requestAnimationFrame?.(() => {
       if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
@@ -399,10 +419,89 @@ function viewer() {
     header.append(frame);
     return header;
   }
+  function operatorStartGuide() {
+    const ko=lang==='ko';
+    const box=el('section',null,'operator-start-guide');
+    box.setAttribute('aria-labelledby','operator-start-title');
+    const heading=el('h2',ko?'처음 읽는다면, 여기부터':'Start here if this is your first report');
+    heading.id='operator-start-title';
+    box.append(heading,el('p',ko?'점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.':'Before reviewing the scores, distinguish what to fix from what still needs evidence.','guide-lead'));
+    const list=el('ol',null,'operator-start-steps');
+    const confirmed=(report.diagnostic_evidence?.observations??[]).some(row=>row.status==='confirmed_issue');
+    const select=(target)=>{if(!tabs.includes(target))target='preview';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
+    const items=ko?[
+      [confirmed?'1. 먼저 고칠 문제':'1. 확인된 근거부터 보기',confirmed?'실제로 확인한 문제를 우선순위대로 검토합니다.':'문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.',()=>select(confirmed?'clusters':'evidence')],
+      ['2. 결과가 나온 이유 확인','간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.',()=>select('evidence')],
+      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>startGuidedTour(m.tourSteps.length-1)],
+    ]:[
+      [confirmed?'1. Fix first':'1. Review evidence first',confirmed?'Review confirmed issues in priority order.':'No confirmed issue is not proof of a healthy site. Review unverified items.',()=>select(confirmed?'clusters':'evidence')],
+      ['2. See why a result appears','Review the explanation, measured evidence and observed page. Not measured does not mean passed.',()=>select('evidence')],
+      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>startGuidedTour(m.tourSteps.length-1)],
+    ];
+    for(const [name,description,action] of items){
+      const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
+    }
+    box.append(list);
+    const map = pageNumberMap();
+    if(map) box.append(map);
+    return box;
+  }
+
+  function customerPathCheck() {
+    const groups = report.private_broken_links ?? [];
+    if (!groups.length) return null;
+    const ko = lang === 'ko';
+    const staticFiles = report.target.preview_source === 'static_files';
+    const section = el('section', null, 'action-brief customer-path-check');
+    section.append(el('span', ko ? '고객 행동 경로' : 'Customer action paths', 'action-brief-kicker'),
+      el('h2', ko ? '문의·구매 버튼의 연결부터 확인하세요' : 'Check inquiry and purchase link destinations'),
+      el('p', ko ? '아래는 확인된 내부 링크 오류입니다. 고객의 주요 행동과 관련 있다면 기술 점수와 별도로 우선 확인하세요.' :
+        'These internal link failures were observed. If they affect a key customer task, check them regardless of the technical score.'));
+    const list = el('ul', null, 'customer-path-list');
+    for (const group of groups.slice(0, 5)) {
+      const item = el('li');
+      const result = staticFiles ? (ko ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ';
+      item.append(el('strong', group.destination_path + ' · ' + result + group.status));
+      for (const source of group.sources.slice(0, 3)) {
+        item.append(el('span', source.page_path + (source.labels.length ? ' — ' + source.labels.join(' / ') : ''), 'customer-path-source'));
+      }
+      if (group.source_count > 3) item.append(el('span', '+' + (group.source_count - 3), 'customer-path-source'));
+      list.append(item);
+    }
+    if (groups.length > 5) section.append(el('p', ko ? '관련 경로 일부를 표시합니다. 나머지는 링크 문제 목록에서 확인하세요.' : 'Showing a sample of affected destinations. See the related link findings for more.'));
+    section.append(list, el('p', ko ? '실제 문의 접수·결제 실패나 매출 손실을 확인한 것은 아닙니다.' :
+      'This does not establish actual inquiry or payment failure, or lost sales.'));
+    const action = button(ko ? '관련 링크 문제 모두 보기' : 'See all related link findings', () => {
+      query = 'internal-links-healthy'; severity = '';
+      if (tab === 'clusters') showPanel(); else jumpToTab('clusters', refs.panel);
+      refs.panel?.setAttribute('tabindex', '-1');
+      refs.panel?.focus();
+    });
+    action.className = 'action-brief-link';
+    section.append(action);
+    return section;
+  }
+  function pageNumberMap() {
+    if (!report.pages.length) return null;
+    const ko = lang==='ko';
+    const details = el('details', null, 'sieve-panel page-number-map');
+    details.id='page-number-map';
+    details.append(el('summary',ko?'페이지 번호와 주소 대조표':'Page number and address map'),
+      el('p',ko?'같은 검사 폴더에 있는 공유용 evidence.html의 페이지 번호와 일치합니다. 비공개 주소가 포함될 수 있습니다.' :
+        'Match page numbers to evidence.html from this same audit folder. This private map may contain site addresses.'));
+    const list = el('ol',null,'url-list');
+    for(const [i,item] of report.pages.entries()){
+      const li=el('li');
+      li.append(el('span',(ko?'페이지 ':'Page ')+(i+1)+' — '),link(item.url));
+      list.append(li);
+    }
+    details.append(list);
+    return details;
+  }
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
-    const target = link(report.target.url);
+    const target = link(report.target.url, report.target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(report.target.url) : report.target.url);
     target.className = 'hero-target';
     const created = String(report.created_at ?? '');
     const kicker = el('p', null, 'eyebrow');
@@ -416,6 +515,11 @@ function viewer() {
     const cta = button(m.tourCta, () => startGuidedTour());
     cta.className = 'hero-tour-link';
     intro.append(kicker, el('h1', m.report), target, cta);
+    intro.append(el('p',lang==='ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
+      'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.', 'plane-description'));
+    if (report.target.preview_source === 'static_files') intro.append(el('p', lang==='ko'
+      ? '로컬 파일만 확인했습니다. 내부 검사에 쓰인 static-preview.invalid는 실제 사이트 주소가 아니므로 접속하지 마세요.'
+      : 'Only local files were inspected. The internal label static-preview.invalid is not a real website address; do not open it.', 'plane-description'));
     const handoff = report.sitebrew_handoff;
     if (handoff) {
       const details = [handoff.brandEntity?.name, m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean);
@@ -424,6 +528,8 @@ function viewer() {
     }
     const overview = el('div', null, 'verdict-ledger');
     refs.verdict = overview;
+    const customerPaths = customerPathCheck();
+    if (customerPaths) intro.append(customerPaths);
     if (report.diagnostic_evidence?.version === 1) {
       const ko = lang === 'ko';
       const section = el('section', null, 'action-brief');
@@ -437,7 +543,7 @@ function viewer() {
         String(a.check_id).localeCompare(String(b.check_id)));
       const highest = known[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
-        el('h2', highest ? (ko ? '먼저 고칠 문제' : 'What to fix first') :
+        el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
       if (highest) {
         const action = button(m.checks[highest.check_id]?.[0] ?? highest.check_id, () => {
@@ -478,8 +584,8 @@ function viewer() {
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
       metric('Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
       metric('Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
-      metric(ui.p0, p0Count, 'sev-P0', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'passed']),
-      metric(ui.p1, p1Count, 'sev-P1', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'passed']),
+      metric(ui.p0, p0Count, p0Count?'sev-P0':'', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'neutral']),
+      metric(ui.p1, p1Count, p1Count?'sev-P1':'', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'neutral']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
@@ -491,7 +597,7 @@ function viewer() {
       refs.mainTabs?.querySelectorAll?.('button').forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
       showPanel?.();
     }
-    node?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    node?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
   }
   function planeNoteNode(key, plane) {
     const box = el('div', null, 'plane-note');
@@ -552,7 +658,9 @@ function viewer() {
     const index = el('span', '01–' + String(planes.length).padStart(2, '0'), 'section-index');
     index.setAttribute('aria-hidden', 'true');
     heading.append(index, el('h2', m.planes));
-    board.append(heading);
+    board.append(heading, el('p', lang === 'ko'
+      ? '점수는 측정된 기술·콘텐츠·실측 항목의 상태입니다. 매출·전환율이나 고객 만족도 점수가 아닙니다. 미확인 항목이 많을수록 판단 범위가 제한됩니다.'
+      : 'Scores describe measured technical, content and field checks, not sales, conversion rates or customer satisfaction. Unknown checks limit the conclusions.', 'plane-description'));
     const grid = el('div', null, 'score-ledger');
     refs.scoreLedger = grid;
     const planeTerms = { plane1_technical: 'plane1', plane2_semantic: 'plane2', plane3_field: 'plane3' };
@@ -567,13 +675,18 @@ function viewer() {
       if (planeDot) title.append(planeDot);
       const coverage = el('span', null, 'coverage');
       coverage.setAttribute('aria-label', m.coverage + ' ' + plane.coverage + '%');
-      coverage.append(el('span', plane.coverage + '%'));
+      coverage.append(el('span', m.coverage + ' ' + plane.coverage + '%'));
       const covDot = helpDot('coverage', m.coverage);
       if (covDot) coverage.append(covDot);
       meta.append(title, coverage);
       const figure = el('div', null, 'plane-figure');
-      figure.append(el('strong', plane.score ?? '—'));
+      const scoreCaption = el('p', lang === 'ko' ? '진단 점수 (고객 비율 아님)' : 'Diagnostic score (not a customer percentage)', 'plane-description');
+      figure.append(el('strong', plane.score ?? '?'));
       if (plane.score != null) figure.append(el('span', '/100'));
+      const assessmentCount = Math.max(0, (plane.applicable ?? 0) - (plane.unknown ?? 0));
+      const assessmentCaption = el('p', lang === 'ko' ? '평가한 검사 ' + assessmentCount + '/' + (plane.applicable ?? 0) + '개 · 고객 비율 아님' :
+        assessmentCount + '/' + (plane.applicable ?? 0) + ' checks assessed · not a customer percentage', 'plane-description');
+
       const distribution = el('div', null, 'dist-bar');
       distribution.setAttribute('aria-hidden', 'true');
       const legend = el('div', null, 'dist-legend');
@@ -597,7 +710,7 @@ function viewer() {
         }
         if (parts.length) description += ' · ' + parts.join(' · ');
       }
-      column.append(meta, figure, el('p', description, 'plane-description'), distribution, legend, planeNoteNode(key, plane));
+      column.append(meta, scoreCaption, figure, assessmentCaption, el('p', description, 'plane-description'), distribution, legend, planeNoteNode(key, plane));
       grid.append(column);
     }
     board.append(grid);
@@ -636,7 +749,7 @@ function viewer() {
     roiLine.append(el('span', m.roi + ' ' + fix.roi_score));
     const roiDot = helpDot('roi', m.roi);
     if (roiDot) roiLine.append(roiDot);
-    rail.append(el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
+    rail.append(el('span',lang==='ko'?'기술 등급':'Technical severity'),el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
       el('code', fix.id), el('code', fix.check_id), roiLine);
     const content = el('div', null, 'fix-content');
     const metadata = el('div', null, 'fix-meta');
@@ -647,6 +760,19 @@ function viewer() {
     );
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
+    if (fix.check_id === 'internal-links-healthy') {
+      const sourcePaths = new Set(fix.affected_urls.map(value => { try { return new URL(value).pathname; } catch { return ''; } }));
+      const evidence = (report.private_broken_links ?? []).flatMap(group => group.sources.filter(source => sourcePaths.has(source.page_path))
+        .map(source => ({ ...source, destination: group.destination_path, status: group.status })));
+      if (evidence.length) {
+        const observed = el('ul', null, 'customer-path-list');
+        for (const item of evidence.slice(0, 12)) observed.append(el('li',
+          item.page_path + (item.labels.length ? ' · ' + item.labels.join(' / ') : '') + ' → ' + item.destination +
+          ' (' + (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
+          item.status + ')'));
+        content.append(observed);
+      }
+    }
     if (fix.affected_urls.length || spec.candidate_files.length) {
       const drawer = el('details', null, 'url-drawer');
       drawer.append(el('summary', fix.affected_urls.length ?
@@ -719,7 +845,7 @@ function viewer() {
     const toolbar = el('div', null, 'toolbar');
     toolbar.append(input, select(m.severity, [['', m.all], ...['P0', 'P1', 'P2'].map(key => [key, m.severities[key]])],
       severity, value => { severity = value; filter(); }), count);
-    panel.append(toolbar, list);
+    panel.append(el('p',lang==='ko'?'링크 오류는 이동 경로, 메타 설명은 검색 결과 안내를 확인합니다. 같은 기술 등급이어도 사업 영향은 다르며 낮은 점수가 매출 손실을 뜻하지 않습니다.':'Link failures concern navigation; description checks concern search-result information. The same technical severity does not establish equal business impact or lost sales.','plane-description'),toolbar, list);
     filter();
     const anomalies = report.sieve_anomalies ?? [];
     if (anomalies.length) {
@@ -764,7 +890,7 @@ function viewer() {
       const entry = audited.previews[previewTab];
       const http = Number(audited.status);
       const status = http >= 400 ? 'failed' : http >= 200 ? 'passed' : 'unknown';
-      pageInfo.replaceChildren(el('span', 'HTTP ' + (audited.status ?? m.unknown), status),
+      pageInfo.replaceChildren(el('span', (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
         el('span', ' · '), el('code', audited.cluster_id ?? m.unknown));
       if (previewTab === 'ai_markdown') {
         const card = el('article', null, 'mock-ai');
@@ -781,7 +907,7 @@ function viewer() {
         stage.replaceChildren(card);
         return;
       }
-      const address = entry.display_url || entry.url || audited.url;
+      const address = report.target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
       const citation = el('cite');
       citation.append(link(address));
       const heading = el('h3', entry.title);
@@ -807,13 +933,13 @@ function viewer() {
         const card = el('article', null, 'mock-og');
         const text = el('div', null, 'og-text');
         let domain = address;
-        try { domain = new URL(address).hostname || address; } catch {}
+        try { domain = report.target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
         text.append(link(address, domain), heading, description);
         card.append(previewMedia(image, 'og-media'), text);
         stage.replaceChildren(card);
       }
     }
-    controls.append(select(m.page, report.pages.map((item, i) => [String(i), item.url]), String(page),
+    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
       value => { page = Number(value); redraw(); }), pageInfo);
     panel.append(controls, tabBar(previewTabs, previewTab, m.preview, key => {
       previewTab = key;
@@ -1014,12 +1140,13 @@ function viewer() {
     const tourSpot = el('div', null, 'tour-spotlight');
     const tourPop = el('aside', null, 'tour-popover');
     tourPop.setAttribute('role', 'dialog');
+    tourPop.setAttribute('aria-modal','true');
     tourPop.setAttribute('aria-label', m.startTour);
     tourLayer.append(tourSpot, tourPop);
     refs.tourLayer = tourLayer;
     refs.tourSpot = tourSpot;
     refs.tourPop = tourPop;
-    workspace.append(masthead(), scoreboard(), panel, glossarySection());
+    workspace.append(masthead(), operatorStartGuide(), scoreboard(), panel, glossarySection());
     root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
     syncNudge();
     globalThis.requestAnimationFrame?.(() => positionNudge());
@@ -1035,6 +1162,9 @@ function viewer() {
       if (activeTerm) closeTerm();
       else if (tourStep >= 0) { tourStep = -1; syncTour(); }
       else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
+    } else if(tourStep>=0 && event.key==='Tab'){
+      const items=[...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]')??[])];
+      if(items.length){const i=items.indexOf(document.activeElement);event.preventDefault?.();items[event.shiftKey?(i<=0?items.length-1:i-1):(i<0||i===items.length-1?0:i+1)].focus?.();}
     } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
       tourStep++; syncTour();
     } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
@@ -1091,7 +1221,7 @@ function fallback(report, m, lang) {
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
-    '</h1><p class="hero-target">' + esc(report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
+    '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
     '<p class="readiness ' + esc(report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (clusters ||
@@ -1099,37 +1229,11 @@ function fallback(report, m, lang) {
 }
 
 const css = `
-:root {
-  color-scheme: light;
-  --font-display: 'Newsreader', 'MaruBuri', 'Noto Serif KR', 'AppleMyungjo', Georgia, serif;
-  --font-sans: 'Pretendard Variable', 'Pretendard', 'IBM Plex Sans KR', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
-  --font-mono: 'IBM Plex Mono', 'Cascadia Code', 'SF Mono', ui-monospace, monospace;
-  --bg: oklch(0.9906 0.0017 247.84);
-  --surface: oklch(1.0000 0.0000 0.00);
-  --surface-2: oklch(0.9635 0.0045 258.32);
-  --surface-3: oklch(0.9420 0.0090 258.34);
-  --fg: oklch(0.1831 0.0309 263.38);
-  --muted: oklch(0.4067 0.0336 260.20);
-  --subtle: oklch(0.5631 0.0309 260.27);
-  --primary: oklch(0.4234 0.1112 255.11);
-  --primary-fg: oklch(1.0000 0.0000 0.00);
-  --accent-soft: oklch(0.9568 0.0091 258.34);
-  --field-1: oklch(0.7859 0.1674 70.04);
-  --field-1-fg: oklch(0.2508 0.0550 262.40);
-  --rule: oklch(0.8869 0.0122 259.82);
-  --rule-strong: oklch(0.1831 0.0309 263.38);
-  --input-border: oklch(0.5631 0.0309 260.27);
-  --ring: oklch(0.4234 0.1112 255.11);
-  --pass: oklch(0.47 0.11 155);
-  --pass-bg: oklch(0.955 0.025 155);
-  --fail: oklch(0.52 0.18 27);
-  --fail-bg: oklch(0.962 0.022 27);
-  --warn: oklch(0.53 0.13 62);
-  --warn-bg: oklch(0.962 0.030 70);
-  --info: oklch(0.48 0.12 250);
-  --info-bg: oklch(0.955 0.020 250);
-  --code-bg: oklch(0.1831 0.0309 263.38);
-  --code-fg: oklch(0.9556 0.0096 273.36);
+.customer-path-list { margin: .65rem 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.customer-path-list li { margin: .35rem 0; }
+.customer-path-source { display: block; font-size: .9em; color: var(--muted); }
+
+${reportThemeCss}:root {
   --mock-paper: #FFFFFF;
   --mock-border: #DADCE0;
   --mock-google-link: #1A0DAB;
@@ -1137,36 +1241,6 @@ const css = `
   --mock-naver-green: #03C75A;
   --mock-naver-link: #0068C3;
   --mock-ink: #202124;
-}
-@media screen {
-  [data-theme="dark"] {
-    color-scheme: dark;
-    --bg: oklch(0.1792 0.0333 274.50);
-    --surface: oklch(0.2237 0.0398 272.18);
-    --surface-2: oklch(0.2050 0.0365 273.10);
-    --surface-3: oklch(0.2747 0.0497 269.93);
-    --fg: oklch(0.9556 0.0096 273.36);
-    --muted: oklch(0.7996 0.0276 271.79);
-    --subtle: oklch(0.6400 0.0320 271.46);
-    --primary: oklch(0.7787 0.0878 266.34);
-    --primary-fg: oklch(0.1792 0.0333 274.50);
-    --accent-soft: oklch(0.2747 0.0497 269.93);
-    --field-1: oklch(0.7219 0.1433 77.80);
-    --field-1-fg: oklch(0.1792 0.0333 274.50);
-    --rule: oklch(0.3286 0.0524 272.87);
-    --rule-strong: oklch(0.8600 0.0150 273.00);
-    --input-border: oklch(0.5895 0.0457 271.46);
-    --ring: oklch(0.7787 0.0878 266.34);
-    --pass: oklch(0.74 0.11 155);
-    --pass-bg: oklch(0.25 0.04 155);
-    --fail: oklch(0.72 0.15 25);
-    --fail-bg: oklch(0.26 0.05 25);
-    --warn: oklch(0.80 0.12 75);
-    --warn-bg: oklch(0.26 0.04 75);
-    --info: oklch(0.74 0.10 250);
-    --info-bg: oklch(0.26 0.04 250);
-    --code-bg: oklch(0.135 0.026 274.5);
-  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1272,6 +1346,21 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .eyebrow time { display: inline-block; }
 .hero h1 { font-size: clamp(2.1rem, 4.2vw, 3.35rem); letter-spacing: -0.025em; line-height: 1.12; word-break: keep-all; }
 .hero-target { display: block; width: fit-content; margin-top: .85rem; color: var(--primary); font: .875rem/1.6 var(--font-mono); }
+
+.metric-grade.neutral{color:var(--muted)}
+.operator-start-guide{border:1px solid var(--rule);border-top:3px solid var(--primary);padding:clamp(.9rem,2vw,1.3rem);background:var(--surface);margin-block:1rem 1.3rem;overflow-wrap:anywhere}
+.operator-start-guide h2{font:500 clamp(1.3rem,2.5vw,1.7rem)/1.25 var(--font-display);margin:0;text-wrap:balance}
+.operator-start-guide .guide-lead{color:var(--muted);margin:.4rem 0 .7rem}
+.operator-start-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin:0;padding:0;list-style:none}
+.operator-start-steps li{min-width:0;border-top:1px solid var(--rule);padding-top:.5rem}
+.operator-start-action{min-height:2.75rem;background:transparent;color:var(--primary);padding:0;text-align:start;border:0;font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.operator-start-action:hover{color:var(--fg);background:transparent}
+.operator-start-action:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+.operator-start-steps p{margin:.3rem 0;color:var(--muted);font-size:.92rem}
+@media(max-width:700px){.operator-start-steps{grid-template-columns:1fr;gap:.35rem}}
+@media print{.metric-grade.neutral{color:var(--muted)}
+.operator-start-guide{display:none}}
+
 .hero-tour-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; margin-top: .55rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 600; }
 .hero-tour-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .25em; }
 .verdict-ledger, .score-ledger { border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
@@ -1540,7 +1629,7 @@ summary::marker { color: var(--primary); }
 [data-theme="dark"] .tour-spotlight {
   box-shadow: 0 0 0 4px oklch(0.72 0.14 263 / 0.28), 0 0 0 9999px oklch(0.04 0.02 270 / 0.78);
 }
-.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); }
+.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); max-height: min(90dvh, 42rem); overflow-y: auto; overscroll-behavior: contain; }
 .tour-popover h3 { font-size: 1rem; line-height: 1.3; }
 .tour-lead { color: var(--fg); font-size: .85rem; font-weight: 500; line-height: 1.55; }
 .tour-live {
@@ -1626,7 +1715,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + fallback(report, m, initialLang) +
+    '</title><style>' + css + '</style></head><body>' + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(report, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }

@@ -1,3 +1,4 @@
+import {onboardingCss,renderStartGuide} from './report-onboarding.mjs';
 import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { messages as ko } from '../i18n/ko.mjs';
 const labels = {
   en: {
     title: 'Audit evidence', intro: 'Check the findings first. Not tested and unknown do not mean passed.',
-    privacy: 'This shareable file uses page numbers. The full private report maps them to audited pages.',
+    privacy: 'This shareable file hides addresses. Open report.html or report.md from the same audit folder privately and find the Page number and address map. Match the number shown here; do not use a different audit.',
     jump: 'Skip to findings', catalog: 'Check coverage', details: 'Evidence by check', next: 'Next step', source: 'Source',
     why: 'Evidence status', page: 'Page', site: 'Site or unmatched page', measurement: 'Measured values', collected: 'Observation time (UTC)',
     confirmed_issue: 'Confirmed finding', partial: 'Partly verified', unknown: 'Unknown', pass: 'Pass',
@@ -29,7 +30,7 @@ const labels = {
   },
   ko: {
     title: '홈페이지 감사 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
-    privacy: '공유용 문서는 페이지 번호만 표시합니다. 주소는 전체 보고서에서 확인하세요.',
+    privacy: '이 공유용 파일에는 주소를 숨겼습니다. 같은 검사 폴더의 report.html 또는 report.md를 비공개로 열어 페이지 번호와 주소 대조표에서 여기 표시된 번호를 찾으세요. 다른 검사 결과와 섞지 마세요.',
     jump: '검사 근거로 바로 가기', catalog: '검사 범위', details: '항목별 근거', next: '다음 조치', source: '근거 출처',
     why: '판정 근거', page: '페이지', site: '사이트 또는 연결되지 않은 페이지', measurement: '측정값', collected: '관찰 시각 (UTC)',
     confirmed_issue: '확인된 문제', partial: '부분 확인', unknown: '미확인', pass: '통과',
@@ -104,10 +105,13 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
   const pair = lang === 'ko' ? 2 : 0;
-  const catalog = diagnostic_evidence.catalog ?? [];
-  const observations = diagnostic_evidence.observations ?? [];
+  const rawCatalog = diagnostic_evidence?.catalog;
+  const rawObservations = diagnostic_evidence?.observations;
+  const rows = value => Array.isArray(value) ? value.filter(row => row !== null && typeof row === 'object' && !Array.isArray(row)) : [];
+  const catalog = rows(rawCatalog);
+  const observations = rows(rawObservations);
   const crops = Array.isArray(visuals) ? visuals.slice(0, 4).map(item => approvedVisualCrop(item, {
-    run_id, environment: target?.class, observations,
+    run_id, environment: target?.class, observations: rawObservations,
   })).filter(Boolean) : [];
   const code = value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value) ? value : '';
   const title = id => m[code(id)] ?? original.checks[code(id)]?.[0] ?? code(id);
@@ -156,12 +160,19 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
           'The affected pages returned 404. Restore the pages or point the links to the right destination.')
         : (guideFor(id)?.[pair + 1] ?? b.appendix)) + '</p></div></li>';
   }).join('');
+  // Shareable report: guide operators to the relevant check without leaking private URL or anchor text.
+  const ownerPathHint = issues.some(([id]) => id === 'internal-links-healthy' || id === 'conversion-routes-present') ?
+    '<p class="sub">' + esc(lang === 'ko'
+      ? '문의·예약·구매에 관련된 경로 오류라면 기술 등급 순서와 별도로 먼저 확인하세요. 실제 문의·결제 실패나 매출 손실을 입증한 것은 아닙니다.'
+      : 'If an observed link or action affects inquiries, booking or purchase, check it independently of the technical severity order. Actual conversion failures or lost sales are not established.') +
+    (issues.some(([id]) => id === 'internal-links-healthy') ? ' <a href="#proof-internal-links-healthy">' +
+      esc(lang === 'ko' ? '링크 근거 보기' : 'See link evidence') + '</a>' : '') + '</p>' : '';
   const pending = unknown.slice(0, 4).map(([id, rows]) => {
     const note = rows.map(row => labelsFor(row.reason) || (row.gaps ?? []).map(labelsFor).filter(Boolean).join(' · ')).filter(Boolean)[0];
     return '<li><h3><a href="#proof-' + code(id) + '">' + esc(title(id)) + '</a></h3><p>' +
       esc(note ?? (guideFor(id)?.[pair + 1] || b.verificationHint)) + '</p></li>';
   }).join('');
-  const scope = target?.class === 'production' ? b.production : target?.class === 'preview' ? b.preview : b.unknown;
+  const scope = target?.preview_source === 'static_files' ? (lang === 'ko' ? '정적 파일 진단: 합성 경로·상태. 실제 HTTP, 브라우저, CWV, 색인, 전환은 미검증' : 'Static files only: synthetic route/status; HTTP, browser, CWV, indexing and conversion unverified') : target?.class === 'production' ? b.production : target?.class === 'preview' ? b.preview : b.unknown;
   const stamp = typeof created_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(created_at) &&
     Number.isFinite(Date.parse(created_at)) ? (lang === 'ko' ?
       new Date(Date.parse(created_at) + 9 * 3600000).toISOString().slice(0,16).replace('T',' ') :
@@ -197,18 +208,18 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
 
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + '</style></head><body>' +
+    '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + onboardingCss + '</style></head><body>' +
     '<a class="skip" href="#evidence">' + esc(m.jump) + '</a><header class="mast"><div class="wrap">' +
     '<div class="utility"><span class="brand"><span class="mark" aria-hidden="true">O</span>Optbrew</span>' +
     '<span class="tag ' + (sample ? 'sample' : 'private') + '">' + esc(sample ? b.sample : b.actual) + '</span></div>' +
-    '<div class="hero"><div><p class="eyebrow">Website audit briefing</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
+    '<div class="hero"><div><p class="eyebrow">' + esc(lang==='ko'?'홈페이지 감사 브리핑':'Website audit briefing') + '</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
     esc(b.sub) + '</p></div><dl class="scope">' + info(b.scope, scope) + info(b.pages, Array.isArray(pages) ? pages.length : b.unknown) +
     info(b.date, stamp) + '</dl></div></div></header>' +
-    '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul><div class="decision-grid">' +
-    '<section class="panel"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
-    '</p>' + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
+    '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +
+    '<section class="panel" id="fix-first"><p class="section-cap">' + esc(b.action) + '</p><h2>' + esc(b.fixes) + '</h2><p class="sub">' + esc(b.actionHint) +
+    '</p><p class="sub">' + esc(m.privacy) + '</p>' + ownerPathHint + (priorityItems ? '<ol class="priorities">' + priorityItems + '</ol>' : '<p>' + esc(b.empty + ' ' + b.caveat) + '</p>') +
     (issues.length > 5 ? '<p class="sub">' + esc(b.more) + '</p>' : '') + '</section>' +
-    '<section class="panel"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
+    '<section class="panel" id="verify-first"><p class="section-cap">' + esc(b.check) + '</p><h2>' + esc(b.verify) + '</h2><p class="sub">' +
     esc(b.verificationHint) + '</p>' + (pending ? '<ul class="verify-list">' + pending + '</ul>' : '<p>' + esc(b.emptyUnknown) + '</p>') +
     (notRun.length ? '<p class="coverage-note">' + esc(b.scopeTitle) + ' · ' + notRun.length + '</p>' : '') +
     '</section></div><section class="proof' + (issues.length ? ' has-confirmed' : '') +
