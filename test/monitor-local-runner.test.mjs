@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -130,4 +130,25 @@ test('outbox persists each acknowledged receipt before a later conflict and paus
  await assert.rejects(runLocalMonitor({action:'tick',dir}),/receipt conflict/);
  const persisted=JSON.parse(await readFile(statePath,'utf8'));assert.deepEqual(persisted.outbox,[event2]);assert.equal(await readFile(join(dir,'inbox',hash(event1.id)+'.json'),'utf8'),JSON.stringify(event1)+'\n');
  const paused=await runLocalMonitor({action:'pause',dir});assert.equal(paused.discarded,1);assert.equal(paused.pending,0);
+});
+test('pause and stop never acknowledge while an existing audit holds the guard', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'optbrew-local-monitor-'));
+  const dir = join(root, 'runner'), settingsFile = join(root, 'settings.json');
+  await writeFile(settingsFile, JSON.stringify({ opted_in: true, target:'fixture', environment:'preview',
+    runner_id:'local-runner', destination:'local-inbox', checks:['cta'] }));
+  const run = (...args) => spawnSync(process.execPath, [cli,'monitor', ...args,'--dir',dir], { encoding:'utf8' });
+  assert.equal(run('init','--settings',settingsFile).status, 0);
+  const lock = join(dir,'audit.lock');
+  const held = 'synthetic owned active audit guard';
+  await writeFile(lock, held, { flag:'wx' });
+  for (const action of ['pause','stop']) {
+    const result = run(action);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /audit is running or interrupted/);
+    assert.equal(JSON.parse(run('status').stdout).mode, 'active');
+    assert.equal(await readFile(lock,'utf8'), held);
+  }
+  await unlink(lock); // only the synthetic lock created by this test
+  assert.equal(JSON.parse(run('pause').stdout).mode,'paused');
+  assert.equal(JSON.parse(run('stop').stdout).mode,'stopped');
 });

@@ -121,7 +121,24 @@ async function runBoundAudit({dir,baselineFile}) {
 }
 
 /** A single invocation by an already-approved local scheduler. No background enrollment. */
-export async function runLocalMonitor({ action, dir, settingsFile, sampleFile, baselineFile, reportFile, expectedEpoch }) {
+export async function runLocalMonitor(input) {
+  const { action, dir } = input;
+  if (action !== 'pause' && action !== 'stop') return runLocalMonitorState(input);
+  // A successful pause/stop must mean no bounded audit is still performing reads.
+  // Use the same audit -> state lock order as runBoundAudit, never steal a lock.
+  await plainDir(dir);
+  const lock = join(dir, 'audit.lock');
+  let guard;
+  try { guard = await acquireGuard(lock, action); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error('Monitor audit is running or interrupted; wait or inspect before pausing or stopping');
+    throw error;
+  }
+  try { return await runLocalMonitorState(input); }
+  finally { await releaseGuard(lock, guard); }
+}
+
+async function runLocalMonitorState({ action, dir, settingsFile, sampleFile, baselineFile, reportFile, expectedEpoch }) {
   if (action==='run') return runBoundAudit({dir,baselineFile});
   const statePath = join(dir,'state.json');
   if (action === 'init') {
