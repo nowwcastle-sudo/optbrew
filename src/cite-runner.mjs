@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codexArgs, onPath, run } from './judge-runner.mjs';
-import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize, brandTerms } from './cite.mjs';
+import { CITE_VERSION, compareCitations, isRedirectLink, judgeAnswer, linkedUrls, parseNaverBriefing, siteHost, summarize, brandTerms } from './cite.mjs';
 
 export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'agy', 'anthropic']);
 const TIMEOUT_MS = 240_000;
@@ -99,7 +99,8 @@ export function parseAgyOutput(out) {
   const response = String(result.response ?? '').trim();
   if (!response) {
     const denied = Array.isArray(result.denied_actions) && result.denied_actions.length ? ' (denied: ' +
-      result.denied_actions.map(action => typeof action === 'string' ? action : action?.tool ?? action?.name ?? 'tool').join(', ') + ')' : '';
+      result.denied_actions.map(action => typeof action === 'string' ? action :
+        action?.display_name ?? action?.tool ?? action?.name ?? action?.action ?? 'tool').join(', ') + ')' : '';
     throw new Error('agy: empty answer' + denied);
   }
   return response;
@@ -142,11 +143,37 @@ export async function askAnthropic(prompt, { env, system, fetchImpl = fetch }) {
 
 const askers = { claude: askClaude, codex: askCodex, agy: askAgy, anthropic: askAnthropic };
 
+// A redirect source link (agy/Gemini) is resolved by reading only where it points (the Location header);
+// the target page itself is not opened. Failing that, a markdown label that is a domain ("[youthdc.com](...)")
+// names the site. What is left is counted as unresolved, never as "not this site".
+export async function resolveSources(urls, text, { fetchImpl = fetch } = {}) {
+  const labels = new Map();
+  for (const match of String(text ?? '').matchAll(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g)) {
+    const label = match[1].trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/.*$/, '');
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(label)) labels.set(match[2], 'https://' + label.toLowerCase() + '/');
+  }
+  const redirects = urls.filter(isRedirectLink).slice(0, 30);
+  const resolved = await Promise.all(redirects.map(async url => {
+    try {
+      const response = await fetchImpl(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      await response.body?.cancel?.().catch?.(() => {});
+      const target = response.headers.get('location');
+      if (target && /^https?:\/\//i.test(target) && !isRedirectLink(target)) return new URL(target).href;
+    } catch {}
+    return labels.get(url) ?? null;
+  }));
+  return {
+    sources: [...new Set([...urls.filter(url => !isRedirectLink(url)), ...resolved.filter(Boolean)])],
+    unresolved: resolved.filter(url => !url).length + Math.max(0, urls.filter(isRedirectLink).length - redirects.length),
+  };
+}
+
 export async function askEngine(runner, prompt, { env = process.env, system = ANSWER_SYSTEM, ask = askers[runner], fetchImpl } = {}) {
   const answer = await ask(prompt, { env, system, fetchImpl });
-  // The listed sources are what the engine says it used; URLs elsewhere in the text count too.
-  const sources = [...new Set([...answer.sources, ...extractUrls(answer.text)])];
-  return { text: answer.text, sources, ...(answer.sources_from_text ? { sources_from_text: true } : {}) };
+  // Sources are what the engine reports plus the links the answer gives as sources (not bare addresses in the prose).
+  const listed = [...new Set([...answer.sources, ...linkedUrls(answer.text)])];
+  const { sources, unresolved } = listed.some(isRedirectLink) ? await resolveSources(listed, answer.text, { fetchImpl }) : { sources: listed, unresolved: 0 };
+  return { text: answer.text, sources, ...(unresolved ? { unresolved } : {}), ...(answer.sources_from_text ? { sources_from_text: true } : {}) };
 }
 
 export const naverSearchUrl = question => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(question);
@@ -184,7 +211,7 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
     for (const question of asked) {
       try {
         const answer = await askEngine(runner, question, { env, ask, fetchImpl });
-        rows.push({ engine: runner, question, ...judgeAnswer({ text: answer.text, sources: answer.sources, host, brand }),
+        rows.push({ engine: runner, question, ...judgeAnswer({ text: answer.text, sources: answer.sources, host, brand, unresolved: answer.unresolved ?? 0 }),
           answer_excerpt: answer.text.replace(/\s+/g, ' ').slice(0, 400), ...(answer.sources_from_text ? { sources_from_text: true } : {}) });
       } catch (error) {
         rows.push({ engine: runner, question, error: String(error.message).slice(0, 300) });

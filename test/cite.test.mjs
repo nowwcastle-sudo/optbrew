@@ -37,7 +37,7 @@ test('a failed answer is recorded, not fatal, and a recheck reuses the earlier q
   };
   const first = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, count: 2 });
   assert.deepEqual(first.rows.map(r => [r.question, r.cited ?? null, r.error ?? null]), [['q1', true, null], ['q2', null, 'rate limited']]);
-  assert.deepEqual(first.summary, { asked: 1, cited: 1, mentioned_only: 0, failed: 1 });
+  assert.deepEqual(first.summary, { asked: 1, cited: 1, unsure: 0, address_only: 0, mentioned_only: 0, failed: 1 });
   asked.length = 0;
   const second = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, baseline: first });
   assert.deepEqual(asked, ['q1', 'q2']);
@@ -61,6 +61,8 @@ test('agy: answer links come from the text, and an empty answer is a failure, no
   // agy 1.6.1 with a denied terminal tool: SUCCESS, exit 0, empty response.
   assert.throws(() => parseAgyOutput('{"status":"SUCCESS","response":"","denied_actions":["run_command"]}'), /empty answer.*run_command/);
   assert.throws(() => parseAgyOutput('{"status":"ERROR","error":"not signed in"}'), /not signed in/);
+  // agy 1.6.1 on a user PC: denied actions are objects with a display name.
+  assert.throws(() => parseAgyOutput('{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}'), /denied: Bash\)/);
   // The fake agy below is a POSIX script; Windows starts agy through its own launcher.
   if (process.platform === 'win32') return;
   const dir = await mkdtemp(join(tmpdir(), 'fake-agy-'));
@@ -77,4 +79,29 @@ console.log(JSON.stringify({ conversation_id: 'c1', status: 'SUCCESS', response:
     assert.equal(args[0], '-p');
     assert.match(args[1], /Do not run terminal commands/);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('an address written in the answer is not a citation, and unresolved redirect sources leave the answer undecided', async () => {
+  const { askEngine } = await import('../src/cite-runner.mjs');
+  const host = 'youthdc.com';
+  // The answer writes the homepage address in its prose; its sources are other sites.
+  const prose = judgeAnswer({ host, text: '더청춘(https://youthdc.com)에 문의하세요.\n\n### 출처\n- https://longtermcare.or.kr/x' });
+  assert.deepEqual([prose.cited, prose.address_written, prose.other_sites], [false, true, ['longtermcare.or.kr']]);
+  // agy/Gemini sources come as Google redirect links: the Location header names the site, a domain label is the fallback,
+  // and a link with neither is counted as unresolved, so the answer is not judged "not cited".
+  const redirect = n => 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R' + n;
+  const text = '추천합니다.\n\n### 출처\n- [blog](' + redirect(1) + ')\n- [youthdc.com](' + redirect(2) + ')\n- [기사](' + redirect(3) + ')';
+  const opened = [];
+  const fetchImpl = async (url, init) => {
+    opened.push([url, init.redirect]);
+    if (url === redirect(1)) return new Response(null, { status: 302, headers: { location: 'https://blog.example/post' } });
+    return new Response(null, { status: 500 });
+  };
+  const ask = async () => ({ text, sources: [], sources_from_text: true });
+  const answer = await askEngine('agy', 'q', { ask, fetchImpl });
+  assert.deepEqual(answer.sources.sort(), ['https://blog.example/post', 'https://youthdc.com/']);
+  assert.equal(answer.unresolved, 1);
+  assert.ok(opened.every(([, mode]) => mode === 'manual'));
+  const unsure = judgeAnswer({ host: 'other.example', text, sources: answer.sources, unresolved: answer.unresolved });
+  assert.deepEqual([unsure.cited, unsure.unresolved_sources, unsure.other_sites.includes('vertexaisearch.cloud.google.com')], [false, 1, false]);
 });
