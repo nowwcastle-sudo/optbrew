@@ -293,11 +293,12 @@ test('a bot-check screen in place of robots.txt keeps an --obey-robots crawl out
   const startUrl = 'https://shop.example/';
   const wait = '<html><head><title>One moment, please...</title><script>setTimeout(function(){window.location.reload()},5000)</script>' +
     '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head><body>One moment</body></html>';
-  const crawl = async robotsBody => {
+  const crawl = async (...robotsBodies) => {
     const seen = [];
-    const transport = { ...createTransport(), async request(url) {
+    let asked = 0;
+    const transport = { ...createTransport(), sleep: async () => {}, async request(url) {
       seen.push(url.pathname);
-      if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from(robotsBody) };
+      if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from(robotsBodies[Math.min(asked++, robotsBodies.length - 1)]) };
       if (url.pathname === '/sitemap.xml') return { status: 404, headers: {}, body: Buffer.alloc(0) };
       return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Shop</title><a href="/a">a</a>') };
     } };
@@ -306,9 +307,13 @@ test('a bot-check screen in place of robots.txt keeps an --obey-robots crawl out
     return { seen, robots: result.robots };
   };
   const blocked = await crawl(wait);
-  assert.deepEqual(blocked.seen, ['/robots.txt']);
+  assert.deepEqual(blocked.seen, ['/robots.txt', '/robots.txt']);
   assert.equal(blocked.robots.challenge, true);
   assert.ok((await crawl('User-agent: *\nAllow: /')).seen.includes('/a'));
+  // The screen passed on the second ask: the real rules are read and the crawl goes on.
+  const passed = await crawl(wait, 'User-agent: *\nAllow: /');
+  assert.ok(passed.seen.includes('/a'));
+  assert.notEqual(passed.robots.challenge, true);
 });
 
 test('every page sending its canonical to the home is reported, and its duplicate titles stay; a copy of the home is not', async () => {

@@ -384,9 +384,16 @@ export async function crawlSite({
       const url = new URL('/robots.txt', origin).href;
       robotOrigins.set(origin, (async () => {
         try {
-          const response = await fetchRecord(url);
-          const body = response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
+          const read = response => response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
             response.body.toString('utf8') : '';
+          let response = await fetchRecord(url);
+          let body = read(response);
+          // Bot-check screens come and go: ask once more after a pause, uncached, before giving up on the rules.
+          if (response.status === 200 && challengeBody(body)) {
+            await (transport.sleep ?? (ms => new Promise(done => setTimeout(done, ms))))(3000);
+            response = await fetchScoped({ url, scope, transport, resolve, aimd });
+            body = read(response);
+          }
           // A bot-check screen served in place of robots.txt hides the rules: treat it as unavailable, never as "allow all".
           const challenge = response.status === 200 && challengeBody(body);
           const text = challenge ? '' : body;
@@ -411,6 +418,7 @@ export async function crawlSite({
     if (obey) {
       const robots = await getRobots(url.origin);
       if (!robots.allows(url) || (mode === 'competitor' && !robots.allows(new URL('/', url)))) {
+        if (robots.challenge) throw Object.assign(new Error('robots.txt answered with a bot check'), { code: 'robots_unseen' });
         throw Object.assign(new Error('disallowed by robots.txt'), { code: 'robots_disallowed' });
       }
     }

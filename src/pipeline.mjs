@@ -300,7 +300,7 @@ export async function runAuditPipeline(options = {}) {
     if (!pages.length || startMoved || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
-      const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
+      const codes = new Set(['scope_rejected', 'robots_disallowed', 'robots_unseen', 'timeout', 'ECONNREFUSED',
         'EACCES', 'EPERM', 'ETIMEDOUT', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'EHOSTUNREACH']);
       const reason = crawled.skipped?.map(row => row.reason).find(value => codes.has(value));
       const entryStatus = pages[0]?.status;
@@ -330,6 +330,12 @@ export async function runAuditPipeline(options = {}) {
           '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 해외에서 실행하면 나라별 사이트로 보내는 사이트도 있으니, 그때는 한국 컴퓨터에서 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
           'The start address redirects to ' + moved + '. It leaves the site or drops the HTTPS connection, so it was not followed. ' +
           'To audit that address, run again with ' + moved + ' as the start address. Some sites send visitors from abroad to a country site; then run from a computer in the site\'s country. No report was generated.');
+      }
+      if (reason === 'robots_unseen') {
+        throw new Error(ko ? 'robots.txt 자리에 봇 확인 화면(「잠시만 기다리세요」)이 두 번 와서 이 사이트의 robots 규칙을 읽지 못했습니다. ' +
+          '규칙을 모르는 채로 읽지 않으려고 멈췄습니다. 이런 화면은 잠깐 나왔다 사라지기도 하니 몇 분 뒤 다시 실행하세요. 계속되면 사이트 관리자에게 봇 차단 설정을 물어보세요. 보고서를 생성하지 않았습니다.' :
+          'A bot-check screen came twice in place of robots.txt, so the site\'s robots rules could not be read and the crawl stopped. ' +
+          'These screens often pass; run again in a few minutes. If it persists, ask the site admin about its bot protection. No report was generated.');
       }
       const network = !staticPreview && !preview && await networkFailureText(reason, url, ko);
       if (network) throw new Error(network);
