@@ -276,8 +276,7 @@ async function stopChrome(child, exited, cdp) {
   if (!child?.pid) return;
   if (cdp) {
     await cdp.send('Browser.close', {}, undefined, AbortSignal.timeout(750)).catch(() => {});
-    if (await Promise.race([exited.then(() => true), delay(750, false, { ref: false })]) &&
-      process.platform !== 'win32') return;
+    if (await Promise.race([exited.then(() => true), delay(750, false, { ref: false })])) return;
   }
   if (process.platform === 'win32') {
     const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
