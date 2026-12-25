@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
+import { aiFindings, aiFindingsHeading, verdictLabel } from './ai-findings.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -122,6 +123,19 @@ function readinessLine(state, lang, problemCount = 0) {
   return (lang === 'ko' ? ko : en)[state] ?? '';
 }
 
+// The AI content review rows that need work, placed next to the problem list: name, page, quoted sentence, reason.
+function aiFindingsMarkdown(report, m, lang, withFix = false) {
+  const rows = aiFindings(report);
+  if (!rows.length) return [];
+  const ko = lang === 'ko';
+  return ['', '## ' + aiFindingsHeading(rows.length, lang), '', ...rows.flatMap(row => [
+    '- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** (' + verdictLabel(row.status, lang) + ') · ' + route(row.url, report),
+    ...(row.quote ? ['  - ' + (ko ? '문제 문장' : 'Sentence') + ' · ' + literal(row.quote)] : []),
+    ...(row.reason ? ['  - ' + (ko ? '이유' : 'Why') + ' · ' + literal(row.reason)] : []),
+    ...(withFix && m.checks[row.unit_id]?.[1] ? ['  - ' + (ko ? '고치는 법' : 'How to fix') + ' · ' + m.checks[row.unit_id][1]] : []),
+  ])];
+}
+
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const staticFiles = report.target.preview_source === 'static_files';
@@ -197,6 +211,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       ' (' + (lang === 'ko' ? m.affected + ' ' + urls.length + '개' : urls.length + ' ' + m.affected) + samples + ')');
   }
   if (ifFixedNote(report, lang)) lines.push('', '> ' + ifFixedNote(report, lang));
+  lines.push(...aiFindingsMarkdown(report, m, lang));
   const exclusions = report.search_exclusions ?? [];
   if (exclusions.length) {
     lines.push('', '## ' + m.searchExclusions + ' (' + exclusions.length + ')', '', m.searchExclusionsIntro, '',
@@ -226,10 +241,12 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   if (report.semantic_judgments?.length) {
     lines.push('', '## ' + m.semanticJudgments, '');
     const notables = report.semantic_judgments.filter(row => row.status !== 'pass');
-    const sample = notables.length ? notables : report.semantic_judgments.slice(0, 12);
+    // Rows to fix are already listed next to the problems; here only the passes are summarized.
+    const sample = notables.length ? [] : report.semantic_judgments.slice(0, 12);
     for (const row of sample) {
-      lines.push('- **' + literal(m[row.status] ?? row.status) + '** · ' + code(row.unit_id) + ' · ' +
-        route(row.url,report) + (row.quote ? ' · ' + literal(row.quote) : '') + (row.reason ? ' · ' + literal(row.reason) : ''));
+      lines.push('- **' + literal(verdictLabel(row.status, lang)) + '** · ' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + ' · ' +
+        route(row.url,report) + (row.quote ? ' · ' + (lang === 'ko' ? '근거 문장 ' : 'quote ') + literal(row.quote) : '') +
+        (row.reason ? ' · ' + (lang === 'ko' ? '이유 ' : 'why ') + literal(row.reason) : ''));
     }
     const passedCount = report.semantic_judgments.filter(row => row.status === 'pass').length;
     if (notables.length && passedCount) lines.push('- ' + m.passed + ' · ' + passedCount);
@@ -286,6 +303,7 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
+  lines.push(...aiFindingsMarkdown(report, m, lang, true));
   return finish(lines);
 }
 

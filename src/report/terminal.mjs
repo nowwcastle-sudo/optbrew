@@ -5,6 +5,7 @@ import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
+import { aiFindingLine, aiFindings, aiFindingsHeading } from './ai-findings.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -146,9 +147,18 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     const worth = ifFixedNote(report, lang);
     if (worth) lines.push('  ' + worth);
     if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
-    lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
-      : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
   }
+  // AI content review findings sit right under the problems, each with the sentence the AI found and why.
+  const aiRows = aiFindings(report);
+  if (aiRows.length) {
+    lines.push(aiFindingsHeading(aiRows.length, lang) + ':');
+    for (const row of aiRows.slice(0, 3)) lines.push('  - ' + aiFindingLine(row, m, lang),
+      '     ' + (lang === 'ko' ? '고치는 법' : 'How to fix') + ': ' + (m.checks[row.unit_id]?.[1] ?? ''));
+    if (aiRows.length > 3) lines.push(lang === 'ko' ? '  나머지 ' + (aiRows.length - 3) + '건은 ' + (paths.fixes ?? 'fixes.md') + '에 있습니다.'
+      : '  ' + (aiRows.length - 3) + ' more in ' + (paths.fixes ?? 'fixes.md') + '.');
+  }
+  if (fixes.length || aiRows.length) lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
+    : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
   const technical = report.planes?.plane1_technical;
   if (report.ship_readiness === 'blocked' && !report.p0_fail_count && technical?.coverage < 80) lines.push(t.coverage(technical.coverage));
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
