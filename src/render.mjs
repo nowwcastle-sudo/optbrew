@@ -255,6 +255,12 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       await delay(50, undefined, { signal });
       record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
     }
+    // A script-drawn page (a login form, an app shell) can be quiet for 500 ms before it draws anything.
+    // An empty screen gets up to 3 more seconds to draw, so the snapshot is not of a blank page.
+    for (let waited = 0; record && !record.rendered_text?.trim() && waited < 3000; waited += 250) {
+      await delay(250, undefined, { signal });
+      record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
+    }
     if (!record) throw new Error('Chrome snapshot missing');
     let broken_images = [];
     if (brokenImages.size) {

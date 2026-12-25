@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
-import { entryGateNote, partialRunNote } from './gate-note.mjs';
+import { compareGateNote, entryGateNote, partialRunNote } from './gate-note.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -66,7 +66,7 @@ function citationLines(c, lang) {
 
 export function renderCompareMarkdown(comparison, { lang } = {}) {
   const m = dictionary(lang);
-  const lines = ['# ' + m.compare, '',
+  const lines = ['# ' + m.compare, '', ...(compareGateNote(comparison, lang) ? ['> **' + compareGateNote(comparison, lang) + '**', ''] : []),
     '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta == null ? m.unknown :
       (comparison.plane1_before != null ? comparison.plane1_before + ' → ' + comparison.plane1_after + ' (' : '') +
       (comparison.plane1_delta > 0 ? '+' : '') + comparison.plane1_delta + (comparison.plane1_before != null ? ')' : '')),
@@ -240,7 +240,7 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const m = dictionary(lang);
   const ko = lang === 'ko';
   const problems = problemsOf(report);
-  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
+  const lines = ['# ' + m.fixes, '', ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []), ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
     ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 중요(P1)가 개선(P2)보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
       'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', ''];
   for (const [index, problem] of problems.entries()) {

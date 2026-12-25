@@ -563,7 +563,7 @@ function viewer() {
       }
       section.append(el('p', ko ? '판정 보류 유형 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
-      const evidence = el('a', ko ? '공유용 감사 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
+      const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
       evidence.href = './evidence.html';
       section.append(evidence);
       intro.append(section);

@@ -1,3 +1,4 @@
+import { cliCommand } from './cli-name.mjs';
 import { closeSync, fstatSync, openSync, readSync, readdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { CHECK_CATALOG } from './checks/index.mjs';
@@ -104,7 +105,12 @@ function rankFile(file, search) {
 
 const allowedLenses = new Set(['technical', 'naver', 'ai', 'schema', 'cwv', 'links', 'facts', 'conversion']);
 
-export function buildVerifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens, staticPreview } = {}) {
+export function buildVerifyCmd(options = {}) {
+  const cmd = verifyCmd(options);
+  return cliCommand() === 'optbrew' ? cmd : cmd.replace(/^optbrew /, cliCommand() + ' ');
+}
+
+function verifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens, staticPreview } = {}) {
   const chosen = allowedLenses.has(lens) ? lens : 'technical';
   if (targetClass === 'preview') {
     if (dir && cwd) {

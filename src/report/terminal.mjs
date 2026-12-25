@@ -1,9 +1,10 @@
+import { cliCommand } from '../cli-name.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
-import { entryGateNote, partialRunNote } from './gate-note.mjs';
+import { compareGateNote, entryGateNote, partialRunNote } from './gate-note.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -42,20 +43,20 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     example: '예', more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
     score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
-    cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: optbrew cite ' + url,
+    cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: ' + cliCommand() + ' cite ' + url,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
     coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
-    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: optbrew audit <그 주소>).',
+    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: ' + cliCommand() + ' audit <그 주소>).',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
     pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Content was not checked (0 checks). Outdated notices and dates, whether pages answer visitor questions and whether content is usable in AI answers are not in this score. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     example: 'e.g.', more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
     score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
-    cite: url => 'To see whether AI answers cite this site: optbrew cite ' + url,
+    cite: url => 'To see whether AI answers cite this site: ' + cliCommand() + ' cite ' + url,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
     coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
-    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example optbrew audit <that address>).',
+    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example ' + cliCommand() + ' audit <that address>).',
   };
   const technicalPlane = report.planes?.plane1_technical;
   const gateNote = entryGateNote(report.entry_gate, lang);
@@ -98,9 +99,9 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     const runDir = paths.json.replace(/[\\/]report\.json$/, '');
     const again = /^(.*-after)(?:-(\d+))?$/.exec(runDir);
     const afterDir = again ? again[1] + '-' + (Number(again[2] ?? 1) + 1) : runDir + '-after';
-    lines.push(t.recheck('optbrew ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
+    lines.push(t.recheck(cliCommand() + ' ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
       (report.target.lang ? ' --lang ' + report.target.lang : '') + ' --fresh --out ' + quote(afterDir),
-      'optbrew compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
+      cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
   }
   if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
   if (paths.html) lines.push(t.open + ': ' + paths.html);
@@ -128,7 +129,8 @@ export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = 
     const list = checks.map(name);
     return label + ' ' + list.length + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
   };
-  const lines = [line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
+  const gate = compareGateNote(comparison, lang);
+  const lines = [...(gate ? ['!! ' + gate] : []), line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
   if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
   if (comparison.varied_checks?.length) lines.push(lang === 'ko'
     ? '측정할 때마다 달라질 수 있는 항목(' + comparison.varied_checks.map(name).join(', ') + ')은 고쳐짐·새로 생김에 넣지 않았습니다. 점수 변화가 이 항목 때문일 수 있습니다.'

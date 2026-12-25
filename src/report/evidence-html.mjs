@@ -1,3 +1,4 @@
+import { entryGateNote } from './gate-note.mjs';
 import {onboardingCss,renderStartGuide} from './report-onboarding.mjs';
 import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -29,7 +30,7 @@ const labels = {
     noChecks: 'There are no observations for this check.', beforeCrop: 'Before', afterCrop: 'After',
   },
   ko: {
-    title: '홈페이지 감사 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
+    title: '홈페이지 점검 근거', intro: '확인된 문제부터 보세요. 미검사와 미확인은 통과가 아닙니다.',
     privacy: '이 공유용 파일에는 주소를 숨겼습니다. 같은 검사 폴더의 report.html 또는 report.md를 비공개로 열어 페이지 번호와 주소 대조표에서 여기 표시된 번호를 찾으세요. 다른 검사 결과와 섞지 마세요.',
     jump: '검사 근거로 바로 가기', catalog: '검사 범위', details: '항목별 근거', next: '다음 조치', source: '근거 출처',
     why: '판정 근거', page: '페이지', site: '사이트 또는 연결되지 않은 페이지', measurement: '측정값', collected: '관찰 시각 (UTC)',
@@ -54,8 +55,8 @@ const labels = {
 
 const brief = {
   ko: {
-    title:'홈페이지 감사 결과', sub:'확인된 문제와 아직 판단할 수 없는 항목을 분리했습니다. 먼저 고칠 문제부터 보세요.',
-    sample:'합성 자료 · 디자인 검토용', actual:'공유용 보고서', date:'감사 시각 (한국 시간)', pages:'검사한 페이지',
+    title:'홈페이지 점검 결과', sub:'확인된 문제와 아직 판단할 수 없는 항목을 분리했습니다. 먼저 고칠 문제부터 보세요.',
+    sample:'합성 자료 · 디자인 검토용', actual:'공유용 보고서', date:'점검 시각 (한국 시간)', pages:'검사한 페이지',
     scope:'검사 환경', production:'운영 사이트', preview:'미리보기', unknown:'미확인',
     fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'판정 보류 유형',
     catalog:'검사 항목', action:'01 / 조치 순서', check:'02 / 확인 과제', evidence:'03 / 검사 근거',
@@ -65,7 +66,7 @@ const brief = {
     emptyUnknown:'이번 결과에서 판정을 보류한 항목은 없습니다.', items:'개 페이지',
     critical:'긴급', important:'우선', normal:'일반', confirmed:'확인',
     appendix:'아래 근거를 펼치면 관찰한 내용과 다음 조치를 확인할 수 있습니다.',
-    more:'나머지 항목은 아래 근거에서 확인할 수 있습니다.', revision:'감사 브리핑 / Optbrew',
+    more:'나머지 항목은 아래 근거에서 확인할 수 있습니다.', revision:'점검 브리핑 / Optbrew',
   },
   en: {
     title:'Website audit briefing', sub:'Confirmed findings are separated from checks we could not verify. Start with the next fixes.',
@@ -100,7 +101,7 @@ const guides = {
 };
 const esc = raw => String(raw ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, pages, created_at }, { lang = 'en', visuals = [], sample = false } = {}) {
+export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, pages, created_at, entry_gate }, { lang = 'en', visuals = [], sample = false } = {}) {
   lang = lang === 'ko' ? 'ko' : 'en';
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
@@ -211,10 +212,11 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
     '<title>' + esc(b.title) + ' · Optbrew</title><style>' + briefingCss + onboardingCss + '</style></head><body>' +
+    (entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300;font-weight:600">' + esc(entryGateNote(entry_gate, lang)) + '</aside>' : '') +
     '<a class="skip" href="#evidence">' + esc(m.jump) + '</a><header class="mast"><div class="wrap">' +
     '<div class="utility"><span class="brand"><span class="mark" aria-hidden="true">O</span>Optbrew</span>' +
     '<span class="tag ' + (sample ? 'sample' : 'private') + '">' + esc(sample ? b.sample : b.actual) + '</span></div>' +
-    '<div class="hero"><div><p class="eyebrow">' + esc(lang==='ko'?'홈페이지 감사 브리핑':'Website audit briefing') + '</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
+    '<div class="hero"><div><p class="eyebrow">' + esc(lang==='ko'?'홈페이지 점검 브리핑':'Website audit briefing') + '</p><h1>' + esc(b.title) + '</h1><p class="dek">' +
     esc(b.sub) + '</p></div><dl class="scope">' + info(b.scope, scope) + info(b.pages, Array.isArray(pages) ? pages.length : b.unknown) +
     info(b.date, stamp) + '</dl></div></div></header>' +
     '<main id="evidence" tabindex="-1" class="wrap"><ul class="metrics">' + metrics + '</ul>' + renderStartGuide({lang,hasIssues:issues.length>0,hasUnknown:unknown.length>0||notRun.length>0}) + '<div class="decision-grid">' +

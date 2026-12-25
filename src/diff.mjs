@@ -160,6 +160,7 @@ export function compareReports(beforeReport, afterReport) {
     resolved_clusters: resolvedAll.filter(key => !isVaried(key)).sort(),
     new_clusters: newAll.filter(key => !isVaried(key)).sort(),
     varied_checks: varied,
+    ...((afterReport.entry_gate ?? beforeReport.entry_gate) && { entry_gate: afterReport.entry_gate ?? beforeReport.entry_gate }),
     persisting_clusters: [...afterClusters].filter(key => beforeClusters.has(key) || renamedNew.has(key)).sort(),
     new_p0_count: p0, new_p1_count: p1,
     escalations, unverified_severity_count: unverifiedSeverity,

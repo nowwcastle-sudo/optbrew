@@ -33,3 +33,17 @@ test('a gate or a partial (--only) run does not show the score as the site score
   assert.doesNotMatch(partial, /기술 점수/);
   assert.match(partial, /일부 검사/);
 });
+
+test('a gate reaches fixes.md and compare, and printed commands start the way optbrew was started', async () => {
+  const { renderFixesMarkdown, renderCompareMarkdown } = await import('../src/report/md.mjs');
+  const { compareReports } = await import('../src/diff.mjs');
+  const { cliCommand } = await import('../src/cli-name.mjs');
+  const gate = { kind: 'bot_check', url: 'https://clinic.example/' };
+  const base = { target: { url: 'https://clinic.example/', class: 'public' }, normalized_urls: ['https://clinic.example/'], plane1_score: 74, clusters: [], pages: [] };
+  assert.match(renderFixesMarkdown({ ...base, entry_gate: gate }, { lang: 'ko' }), /봇 확인/);
+  const diff = compareReports(base, { ...base, entry_gate: gate });
+  assert.match(renderCompareMarkdown(diff, { lang: 'ko' }), /사이트가 나아졌는지 알려 주지 않습니다/);
+  assert.equal(compareReports(base, base).entry_gate, undefined);
+  assert.equal(cliCommand({ npm_command: 'exec' }), 'npx optbrew');
+  assert.equal(cliCommand({}), 'optbrew');
+});
