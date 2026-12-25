@@ -704,3 +704,15 @@ test('contact paths count what the drawn page shows; an undrawn script page is n
   const plain = contactPathsOf([page('/', '<html><body><h1>Shop</h1><p>' + text + '</p></body></html>')]);
   assert.match(contactLines(plain, 'ko')[0], /연락할 길을 찾지 못했습니다/);
 });
+
+// AV (18th batch, curblhouse): a page that never closes <head> still shows its body text. Before the fix every page of
+// such a site read as empty, which raised a false render-content-loss finding and skipped the AI check.
+test('an unclosed head does not hide the body', async () => {
+  const { visibleText } = await import('../src/html.mjs');
+  const open = '<html><head><title>T</title><meta charset="utf-8"><body><h1>커튼 시공 사례</h1><p>오창 아파트 거실</p></body></html>';
+  const closed = '<html><head><title>T</title></head><body><h1>커튼 시공 사례</h1><p>오창 아파트 거실</p></body></html>';
+  assert.match(visibleText(open), /커튼 시공 사례.*오창 아파트 거실/s);
+  assert.equal(visibleText(open).trim(), visibleText(closed).trim());
+  // Head content itself (title, style) stays out of the body text.
+  assert.doesNotMatch(visibleText('<head><style>.x{}</style><body>본문</body>'), /\.x\{\}/);
+});

@@ -71,6 +71,14 @@ function* without(html, drop, allowInert) {
       }
       if (emit) yield token;
     } else {
+      // </head> may be left out: <body> ends the head (HTML parsing rules). Without this an unclosed head hid the
+      // whole page (curblhouse, 18th batch: every page read as empty, so the AI review was skipped).
+      const head = tag === 'body' ? positions.get('head')?.at(-1) : undefined;
+      if (head !== undefined) while (stack.length > head) {
+        const removed = stack.pop();
+        positions.get(removed.tag).pop();
+        hidden -= Number(removed.hide);
+      }
       const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token, stack));
       if (!hidden && !hide) yield token;
       if (body === undefined && !voidTags.has(tag)) {

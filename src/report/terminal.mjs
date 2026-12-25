@@ -120,7 +120,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   const m = lang === 'ko' ? ko : en;
   const t = lang === 'ko' ? {
     checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 문제', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
-    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '내용 검사는 하지 않았습니다(0건 확인). 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지는 이 점수에 없습니다. 이 검사에는 로그인한 Claude Code·Codex 명령이나 Anthropic API 키(환경 변수 ANTHROPIC_API_KEY)가 있어야 합니다. 없으면 할 수 없으니 넘어가도 됩니다. 있으면 같은 명령 끝에 --ai auto를 붙이세요.',
+    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', aiSkipped: n => 'AI 내용 검사를 요청했지만 하지 못했습니다. 읽은 ' + n + '쪽 모두 글이 없거나 너무 적었습니다. 글이 화면에서 스크립트로만 그려지거나 HTML 구조가 깨졌는지 확인하세요.', semantic: '내용 검사는 하지 않았습니다(0건 확인). 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지는 이 점수에 없습니다. 이 검사에는 로그인한 Claude Code·Codex 명령이나 Anthropic API 키(환경 변수 ANTHROPIC_API_KEY)가 있어야 합니다. 없으면 할 수 없으니 넘어가도 됩니다. 있으면 같은 명령 끝에 --ai auto를 붙이세요.',
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     example: '예', more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
     score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
@@ -130,7 +130,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: ' + cliCommand() + ' audit <그 주소>).',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
-    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Content was not checked (0 checks). Outdated notices and dates, whether pages answer visitor questions and whether content is usable in AI answers are not in this score. This check needs a signed-in Claude Code or Codex command or ANTHROPIC_API_KEY. Without one it cannot run, so you can skip it. With one, add --ai auto to the same command.',
+    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', aiSkipped: n => 'The AI content check was requested but did not run: none of the ' + n + ' pages read had enough text. Check whether text is drawn only by scripts or the HTML structure is broken.', semantic: 'Content was not checked (0 checks). Outdated notices and dates, whether pages answer visitor questions and whether content is usable in AI answers are not in this score. This check needs a signed-in Claude Code or Codex command or ANTHROPIC_API_KEY. Without one it cannot run, so you can skip it. With one, add --ai auto to the same command.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     example: 'e.g.', more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
     score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
@@ -160,7 +160,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push('※ ' + t.thin);
   // Without --ai no content check runs at all; say so next to the score, not at the end.
   const semantic = report.planes?.plane2_semantic;
-  if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push('※ ' + t.semantic);
+  if (report.ai_skipped) lines.push('※ ' + t.aiSkipped(report.ai_skipped.pages));
+  else if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push('※ ' + t.semantic);
   if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
     : 'Site builder: ' + report.site_platform.name_en + ' (fix locations refer to its admin screen)'));
   // One line per problem; fixes.md and report.md list the same problems in the same order.
