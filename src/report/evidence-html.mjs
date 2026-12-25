@@ -127,6 +127,8 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
   const b = brief[lang];
   const guideFor = id => guides[visibleSources.get(id)] ?? (id === 'sitemap-url-coverage' ? guides['sitemap-xml'] :
     id === 'engine-index-status' ? guides.engine : null);
+  // The next step names what to change for this check; the evidence-source guide is only the fallback.
+  const advice = id => original.checks[code(id)]?.[1] ?? null;
   const priority = value => value === 'P0' ? 0 : value === 'P1' ? 1 : value === 'P2' ? 2 : 3;
   const relevant = status => [...grouped.entries()].filter(([, rows]) => rows.some(row => status.includes(row.status)))
     .map(([id, rows]) => [id, rows.filter(row => status.includes(row.status))]).filter(([id]) => code(id));
@@ -158,7 +160,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
       '<p>' + esc(id === 'http-status-ok' && rows.every(row => row.measured?.status === 404)
         ? (lang === 'ko' ? '404 응답을 확인했습니다. 해당 페이지를 복구하거나 올바른 주소로 연결하세요.' :
           'The affected pages returned 404. Restore the pages or point the links to the right destination.')
-        : (guideFor(id)?.[pair + 1] ?? b.appendix)) + '</p></div></li>';
+        : (advice(id) ?? guideFor(id)?.[pair + 1] ?? b.appendix)) + '</p></div></li>';
   }).join('');
   // Shareable report: guide operators to the relevant check without leaking private URL or anchor text.
   const ownerPathHint = issues.some(([id]) => id === 'internal-links-healthy' || id === 'conversion-routes-present') ?
@@ -202,7 +204,7 @@ export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, p
     }).join('');
     return '<details id="proof-' + code(id) + '"' + (urgent ? ' class="alert" open' : '') + '><summary>' + esc(title(id)) + ' <span class="total">' +
       esc(rows.length ? rows.length : labelsFor(catalogStatus) || m.not_run) + '</span></summary>' +
-      '<dl class="facts">' + text('source', guide?.[pair]) + text('next', guide?.[pair + 1]) + '</dl>' +
+      '<dl class="facts">' + text('source', guide?.[pair]) + text('next', (urgent && advice(id)) || guide?.[pair + 1]) + '</dl>' +
       (list ? '<ol class="proof-list">' + list + '</ol>' : '<p>' + esc(m.noChecks) + '</p>') + '</details>';
   }).join('');
 

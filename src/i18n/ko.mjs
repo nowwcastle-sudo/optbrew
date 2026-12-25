@@ -3,7 +3,7 @@ export const messages = {
   sitebrew: { heading: 'Sitebrew 인계', routes: '시작 경로',
     sitebrew_not_ready_for_audit: '경고: Sitebrew에서 감사 준비가 끝나지 않았습니다.',
     sitebrew_truth_gate_not_passed: '경고: Sitebrew 사실 검증을 통과하지 못했습니다.' },
-  readiness: '검사 범위의 배포 위험', ready: '기술 기준 충족', needs_work: '개선 필요', blocked: '긴급 문제 또는 검증 부족',
+  readiness: '점검 결과', ready: '기술 기준 충족', needs_work: '개선 필요', blocked: '긴급 문제 또는 검증 부족',
   ok: '확인 완료', error: '확인 불가', unknown: '미확인', coverage: '확인 범위',
   plane1_technical: '기술·구조 검사', plane2_semantic: '콘텐츠·AI 답변 검사',
   plane3_field: '실제 사용 지표 검사', planes: '진단 점수와 확인 범위',
@@ -67,7 +67,7 @@ export const messages = {
     clsGood: '≤0.10 양호', clsWarn: '0.10~0.25 주의', clsPoor: '>0.25 나쁨',
   },
   glossary: {
-    readiness: { term: '검사 범위의 배포 위험',
+    readiness: { term: '점검 결과',
       what: '이번에 검사한 페이지의 기술적 문제를 세 단계로 요약합니다. 사이트 전체가 접속 불가하거나 실제 매출이 감소했다는 뜻은 아닙니다. 미확인 항목은 별도 확인하세요.',
       why: '검색 차단이 남아 있는 채 배포하면 좋은 콘텐츠도 검색 결과에 아예 나타나지 않을 수 있습니다.',
       good: '준비 완료 (확인 범위 80%+, P0 실패 0건, P1 실패 0건, Plane 1 80점+)',

@@ -146,6 +146,16 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       ? (ko ? '- 인용됨 · ' : '- Cited · ') + row.cited_urls.join(', ')
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
     if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
+    // The start of the answer shows which businesses the AI recommended instead. It is web text: shown, never followed.
+    if (row.answer_excerpt) lines.push((ko ? '- 답변 앞부분 · ' : '- Start of the answer · ') + String(row.answer_excerpt).replace(/[<>`|]/g, ' ').slice(0, 300));
+    lines.push('');
+  }
+  const naverRows = result.rows.filter(row => row.engine === 'naver');
+  if (!naverRows.length && result.naver_links?.length) {
+    lines.push(ko ? '## 네이버에서 직접 확인하기' : '## Check Naver yourself', '',
+      ko ? '네이버는 자동 검색을 금지합니다. 아래 주소를 브라우저에서 열고 Ctrl+S로 저장한 뒤 `--naver-html 저장한파일.html`로 다시 실행하면 AI 브리핑의 출처를 읽습니다.'
+        : 'Naver forbids automated searches. Open these in your browser, save the page with Ctrl+S, and rerun with `--naver-html saved.html` to read the AI Briefing sources.', '');
+    for (const link of result.naver_links) lines.push('- ' + link.question + ' · ' + link.url);
     lines.push('');
   }
   lines.push(ko

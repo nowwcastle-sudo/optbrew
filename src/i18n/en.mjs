@@ -3,7 +3,7 @@ export const messages = {
   sitebrew: { heading: 'Sitebrew handoff', routes: 'Seed routes',
     sitebrew_not_ready_for_audit: 'Warning: Sitebrew marked the project as unready for audit.',
     sitebrew_truth_gate_not_passed: 'Warning: Sitebrew verification did not pass.' },
-  readiness: 'Technical risk in audited scope', ready: 'Technical criteria met', needs_work: 'Needs work', blocked: 'Urgent finding or insufficient evidence',
+  readiness: 'Result', ready: 'Technical criteria met', needs_work: 'Needs work', blocked: 'Urgent finding or insufficient evidence',
   ok: 'Available', error: 'Unavailable', unknown: 'Unknown', coverage: 'Coverage',
   plane1_technical: 'Technical & structural checks', plane2_semantic: 'Content & AI answerability checks',
   plane3_field: 'Real-user evidence checks', planes: 'Diagnostic scores & coverage',
@@ -67,7 +67,7 @@ export const messages = {
     clsGood: '≤0.10 Good', clsWarn: '0.10–0.25 Needs work', clsPoor: '>0.25 Poor',
   },
   glossary: {
-    readiness: { term: 'Technical risk in audited scope',
+    readiness: { term: 'Result',
       what: 'A three-state technical risk summary for pages actually checked. It does not mean the whole site is down or that sales or inquiries have decreased.',
       why: 'Deploying with indexing blockers leaves even high-quality pages invisible in search results.',
       good: 'Ready (Coverage ≥80%, 0 P0 fails, 0 P1 fails, Plane 1 ≥80)',
