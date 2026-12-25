@@ -62,7 +62,8 @@ function reject(message, code = 'scope_rejected') {
 
 const localhost = host => host.replace(/\.$/, '').split('.').at(-1) === 'localhost';
 const port = url => url.port || (url.protocol === 'https:' ? '443' : '80');
-const bare = host => host.replace(/^www\./, '');
+// www. and m. (the mobile site a phone visitor is sent to) are the same site as the bare host.
+const bare = host => host.replace(/^(?:www|m)\./, '');
 const scopes = new WeakMap();
 
 export function createScope(targetClass, { startUrl, targetUrl = startUrl, maxPages = 200, concurrency } = {}) {

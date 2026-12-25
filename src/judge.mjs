@@ -6,6 +6,8 @@ import { extractAiMarkdown, sharedPartsText, titleText, visibleText } from './ht
 import { emptyBody, isHtml, pageUrl } from './checks/crawl-index.mjs';
 import { archiveListing } from './checks/page-context.mjs';
 import { passThrough } from './checks/same-document.mjs';
+import { drawingsByUrl, fetchedSeenHtml, seenHtml, seenSource } from './page-text.mjs';
+export { settleCounters } from './page-text.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
 // Each unit says what counts as a problem. A fail or partial must name a concrete problem the page itself shows;
@@ -116,13 +118,16 @@ function clusterLookup(clusters) {
   return lookup;
 }
 
+const CUT = '\n[The page continues past this point; the rest was cut for length. Do not report anything as missing or unanswered because it is not in the part shown.]';
 function delimited(body, nonce) {
   const start = '<OB_PAGE_' + nonce + '>\n';
   const end = '\n</OB_PAGE_' + nonce + '>';
-  const budget = maxBytes - Buffer.byteLength(start + end);
   const bytes = Buffer.from(body);
+  if (bytes.length <= maxBytes - Buffer.byteLength(start + end)) return start + body + end;
+  // A long page is cut. Say so inside the page text, so the AI does not read the cut as something the page lacks.
+  const budget = maxBytes - Buffer.byteLength(start + CUT + end);
   const text = new TextDecoder().decode(bytes.subarray(0, budget), { stream: true });
-  return start + text + end;
+  return start + text + CUT + end;
 }
 
 const BATCH_PAGES = 3;
@@ -148,53 +153,40 @@ function siteContext(pages, facts = {}, chrome = new Set()) {
   return Object.keys(known).length || common.length ? { ...known, common_lines: common } : null;
 }
 
-// Text a browser drew for a page, when it is fuller than the fetched HTML (a page that fills itself in with script).
-function renderedTextFor(rendered) {
-  const map = new Map();
-  for (const row of rendered?.rendered ?? []) if (row?.url && (row.rendered_html || row.rendered_text?.trim())) map.set(row.url, row);
-  return map;
+const renderedTextFor = drawingsByUrl;
+
+// A shared line leaves a page's text only when the AI is told it once in site_context (common_lines) or it is a
+// menu item (too short for the summary). A long shared line the summary has no room for stays in every page, so the
+// AI reads what a visitor reads: a notice or an answer repeated on each product page is still on that page.
+function toldChrome(siteChrome, context) {
+  const told = new Set(context?.common_lines ?? []);
+  return new Set([...siteChrome].filter(line => {
+    const bare = line.trim().replace(/^#+\s+|^[-*]\s+/u, '').trim();
+    return [...bare].length < 8 || told.has(bare);
+  }));
 }
 
 // A shell page that was not drawn borrows the drawing of a page at the same address whose shell is the same
 // (/inquiry?about=a and /inquiry?about=b), so the form both show reaches the AI without drawing each one.
 function siblingDrawing(page, pages, renderedTexts, siteChrome) {
-  const shell = normalize(fetchedAiText(page.html ?? '', siteChrome));
+  const shell = normalize(fetchedAiText(fetchedSeenHtml(page.html), siteChrome));
   if (shell.length >= SHELL_CHARS) return undefined;
   for (const other of pages) {
     const drawn = renderedTexts.get(pageUrl(other));
     // Only an identical shell is the same page waiting for its script: view.php?id=1 and view.php?id=2 are
     // different products whose short HTML differs, and one product's drawing would put its name and price on the other.
     if (drawn?.rendered_html && other !== page && addressOf(other) === addressOf(page) &&
-      normalize(fetchedAiText(other.html ?? '', siteChrome)) === shell) return drawn;
+      normalize(fetchedAiText(fetchedSeenHtml(other.html), siteChrome)) === shell) return drawn;
   }
   return undefined;
 }
 
-// The drawn HTML goes through the same main-content reading as fetched HTML (menus, footer and shared lines stay out),
-// so text a script adds (an inquiry form, a dated note) reaches the AI whenever the browser drew more.
-// Older cached renders carry only the whole-page text, used as before when it is clearly fuller.
-// A count-up counter ships a placeholder number and its final value in a data attribute
-// (<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>); a script counts up to it.
-// Its first number is replaced by the final value so the AI reads what visitors end up seeing.
-// Text pasted from a chat answer keeps its selection offsets (<p data-start="139" data-end="148">퇴실 11:00</p>):
-// a data-start beside data-end marks a range, not a counter, and a counter shows no other number before its own.
-const COUNTER = /(<[a-z][\w-]*\b[^>]*?\sdata-(?:value|count|count-?to|target|to|number|num|end)\s*=\s*["']?(\d[\d,.]*)["']?[^>]*>)((?:[^<]|<(?![a-z][^>]*\sdata-(?:value|count))[^>]*>){0,300}?>?)(\d[\d,.]*)(?=\s*<)/gi;
-export function settleCounters(html = '') {
-  return html.replace(COUNTER, (match, open, target, before) =>
-    /\sdata-start\s*=/i.test(open) || /\d/.test(before.replace(/<[^>]*>/g, '')) ? match : open + before + target);
-}
-
+// The AI reads the page as a visitor sees it (see page-text.mjs), through the main-content reading:
+// menus, footer and shared lines stay out.
 function aiBody(page, drawn, siteChrome) {
-  const read = html => fetchedAiText(settleCounters(html), siteChrome);
-  const fetched = read(page.html);
-  // A script can change text without adding any (a calendar's month, a date, a price): the drawn page is what
-  // visitors read, so it wins unless the drawing lost most of the page (a cookie wall, a blank error).
-  if (drawn?.rendered_html) {
-    const body = read(drawn.rendered_html);
-    return normalize(body).length >= normalize(fetched).length * 0.8 ? body : fetched;
-  }
-  const text = drawn?.rendered_text?.trim();
-  return text && normalize(text).length > normalize(fetched).length * 1.2 ? text : fetched;
+  const read = html => fetchedAiText(html, siteChrome);
+  const source = seenSource(page, drawn, read);
+  return source.html !== undefined ? read(source.html) : source.text;
 }
 
 // Pages the AI would get only a script's empty shell for ("loading…"): the main renderer draws one page per
@@ -205,7 +197,7 @@ export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limi
   const drawn = new Set((rendered?.rendered ?? []).map(row => row?.url).filter(Boolean));
   const paths = new Set();
   return pages.filter(page => page?.html && Number(page.status ?? 200) < 400 && !drawn.has(pageUrl(page)))
-    .map(page => ({ page, size: normalize(fetchedAiText(page.html, siteChrome)).length }))
+    .map(page => ({ page, size: normalize(fetchedAiText(fetchedSeenHtml(page.html), siteChrome)).length }))
     .filter(row => row.size < SHELL_CHARS).sort((a, b) => a.size - b.size)
     .filter(({ page }) => { const path = addressOf(page); return !paths.has(path) && paths.add(path); })
     .slice(0, Math.max(0, limit)).map(row => row.page);
@@ -230,12 +222,17 @@ export async function buildJudgeQueue({
   const flagged = new Set(anomalies.filter(row => row.reason !== 'thin_page' && !row.review).map(row => row.url ?? row.normalized_url));
   const facts = Object.fromEntries(Object.entries(config.confirmed_facts ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const context = { confirmed_facts: facts, questions: config.questions ?? [] };
+  const site_context = siteContext(html, siteFacts, siteChrome);
+  const chrome = toldChrome(siteChrome, site_context);
   const queue = {
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
-    prompt_hash: sha256(rubric), site_chrome_hash: site_chrome_hash ?? sha256([...siteChrome].sort().join('\n')),
+    prompt_hash: sha256(rubric),
+    // The lines actually left out of the AI text are part of what it judged: a judgment kept from before a line was
+    // let back in does not stand for the page as it is sent now.
+    site_chrome_hash: sha256((site_chrome_hash ?? sha256([...siteChrome].sort().join('\n'))) + '\nleft out:\n' + [...chrome].sort().join('\n')),
     slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(),
-    ...(config.lang === 'ko' ? { reason_language: 'Korean' } : {}), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
+    ...(config.lang === 'ko' ? { reason_language: 'Korean' } : {}), site_context, ...context, batches: [], skipped: [], cached: [],
   };
   const skipCache = config.disableJudgeCache || config.fresh || config.preset === 'ci' || config.trustSharedJudgments === false;
   let batch;
@@ -279,7 +276,7 @@ export async function buildJudgeQueue({
       }
     }
     if (!units.length) continue;
-    const body = aiBody(page, renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome), siteChrome);
+    const body = aiBody(page, renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome), chrome);
     if (!batch || batch.pages.length >= perBatch || body.includes('OB_PAGE_' + batch.nonce)) nextBatch(body);
     let text_utf8 = delimited(body, batch.nonce);
     if (used + Buffer.byteLength(text_utf8) > maxBytes) {
@@ -301,16 +298,17 @@ export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set()
   const renderedTexts = renderedTextFor(rendered);
   const html = pages.filter(judgeable);
   const told = new Set((queue?.site_context?.common_lines ?? []).map(normalize));
+  const chrome = toldChrome(siteChrome, queue?.site_context);
   const bodies = new Map();
   for (const page of html) {
     const url = pageUrl(page);
     const drawn = renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome);
     const full = aiBody(page, drawn, new Set());
-    const sent = new Set(aiBody(page, drawn, siteChrome).split('\n').map(normalize));
+    const sent = new Set(aiBody(page, drawn, chrome).split('\n').map(normalize));
     const unseen = full.split('\n').map(normalize).filter(line => [...line].length >= UNSEEN_LINE && !sent.has(line) &&
       !told.has(line.replace(/^#+\s+|^[-*]\s+/u, '').trim()));
     // A page whose sent text was already whole is read again as everything a visitor sees on it.
-    const whole = normalize(visibleText(drawn?.rendered_html ?? page.html ?? ''));
+    const whole = normalize(visibleText(seenHtml(page, drawn)));
     bodies.set(url, { full: unseen.length ? full : whole, unseen: unseen.length });
   }
   return bodies;

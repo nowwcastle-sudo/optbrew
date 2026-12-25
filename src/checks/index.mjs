@@ -7,6 +7,7 @@ import { runFactsSieve } from './facts-sieve.mjs';
 import { fieldCwvCheck, ownerExportChecks, renderChecks } from './render-perf.mjs';
 import { pageSignalChecks } from './page-signals.mjs';
 import { injectedContent } from './site-integrity.mjs';
+import { markSeen } from '../page-text.mjs';
 
 const definitions = {
   'http-status-ok': ['P0', 'technical'],
@@ -57,6 +58,7 @@ export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(def
 export async function runAllChecks({
   pages = [], robots, sitemaps = [], sitemapCoverage, discoveredCount, hostVariant, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
 } = {}) {
+  markSeen(pages, rendered, pageUrl);
   const first = pages[0];
   const startUrl = config.url ?? (first && pageUrl(first));
   const englishEngines = ['google', 'ai'];

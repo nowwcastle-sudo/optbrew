@@ -2,6 +2,7 @@ import { sha256 } from '../cas.mjs';
 import { detectLocale } from '../config.mjs';
 import { extractAiMarkdown, htmlElements, jsonLdBlocks, metaTags, visibleText } from '../html.mjs';
 import { isHtml, pageUrl, result } from './crawl-index.mjs';
+import { seenOf } from '../page-text.mjs';
 
 const factKeys = ['name', 'phone', 'address', 'founded'];
 export const phonePattern = /(?<!\d)(?:(?:\+\d{1,3}[ .-]?)?(?:\(?\d{1,4}\)?[ .-])\d{3,4}[ .-]\d{4}|(?:15|16|18)\d{2}-\d{4}|010\d{8}|\+82(?:10\d{8}|2\d{7,8}))(?!\d)/g;
@@ -89,7 +90,7 @@ export function visibleFacts(html) {
 }
 
 function extractedFacts(page) {
-  const found = visibleFacts(page.html);
+  const found = visibleFacts(seenOf(page));
   for (const block of jsonLdBlocks(page.html)) {
     let nodes;
     try { nodes = schemaNodes(JSON.parse(block)); } catch { continue; }
@@ -152,7 +153,7 @@ export function runFactsSieve({ pages, config = {} }) {
   const anomalies = [];
   const checks = [];
   for (const [i, page] of htmlPages.entries()) {
-    const text = visibleText(page.html);
+    const text = visibleText(seenOf(page));
     const korean = detectLocale({ url: pageUrl(page), html: page.html, flagLang: config.lang }) === 'ko';
     const words = text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
     const chars = [...text].length;

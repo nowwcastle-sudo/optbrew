@@ -6,7 +6,7 @@
 //   - Addresses of one document count once: its canonical names another address, the www and bare (or http and https)
 //     spellings, pages of one list, a form with a date filled in, the same HTML at two addresses, and the same title and
 //     text at one path with and without a folder in front (board software served under / and /gnuboard/, 19th batch
-//     majornusu).
+//     majornusu), a post opened in comment mode and a sign-in page with its return address (20th batch).
 import { normalizeUrl } from '../crawl.mjs';
 import { htmlForms, titleText, visibleText } from '../html.mjs';
 import { isHtml, pageUrl, safeUrl } from './crawl-index.mjs';
@@ -106,11 +106,27 @@ export const passThroughReason = page => alertExitPage(page) ? 'alert_exit_page'
 // Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).
 // The gnuboard board adds its sort, search and category keys (sst, sod, sop, sfl, stx, sca, spt) to every list and post link.
 const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows|sst|sod|sop|sfl|stx|sca|spt)$/i;
+// A gnuboard post opened to write or edit a comment (w=c, w=cu with c_id) is the same post (20th batch susun).
+const BOARD_MODE_PARAMS = /^(?:w|c_id)$/i;
 function listingKey(value) {
   const url = safeUrl(value);
   if (!url) return normalizeUrl(value);
-  for (const name of [...url.searchParams.keys()]) if (LISTING_PARAMS.test(name)) url.searchParams.delete(name);
+  const board = url.searchParams.has('bo_table');
+  for (const name of [...url.searchParams.keys()]) {
+    if (LISTING_PARAMS.test(name) || (board && BOARD_MODE_PARAMS.test(name))) url.searchParams.delete(name);
+  }
   return normalizeUrl(url);
+}
+
+// A sign-in form reached with the address to return to afterwards (login.php?url=/shop/) is one sign-in page: the
+// return address only says where the visitor goes next (20th batch susun, dawoohanu).
+const RETURN_PARAMS = /^(?:url|return_?url|returnurl|return_?to|redirect(?:_?(?:to|url|uri))?|next|ret_?url|back_?url|continue)$/i;
+const signIn = html => htmlForms(html ?? '').some(({ controls }) => controls.some(control => /^password$/i.test(control.type ?? '')));
+function returnKey(value, html) {
+  const url = safeUrl(value);
+  if (!url || ![...url.searchParams.keys()].some(name => RETURN_PARAMS.test(name)) || !signIn(html)) return value;
+  for (const name of [...url.searchParams.keys()]) if (RETURN_PARAMS.test(name)) url.searchParams.delete(name);
+  return url.href;
 }
 // The www and bare spellings, and the http and https copies, of one page are one page served twice;
 // canonical-consistent and https-secure report the twin address.
@@ -158,7 +174,7 @@ export function documentKeys(pages) {
   const join = (a, b) => { const x = find(a); const y = find(b); if (x !== y) parent.set(y, x); };
   for (const page of html) {
     if (passThrough(page)) continue;
-    const key = spellingKey(listingKey(formKey(canonicalElsewhere(page, pageUrl(page), html) ?? pageUrl(page), page.html)));
+    const key = spellingKey(listingKey(returnKey(formKey(canonicalElsewhere(page, pageUrl(page), html) ?? pageUrl(page), page.html), page.html)));
     if (!parent.has(key)) parent.set(key, key);
     keys.set(page, key);
     if (scriptShell(page)) continue;
