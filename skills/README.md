@@ -29,8 +29,9 @@ It ships as Markdown skill instructions and reference guides that direct Claude 
 
 ## Support, Privacy, Terms, and License
 
+- **Website:** [https://nowwcastle-sudo.github.io/optbrew/](https://nowwcastle-sudo.github.io/optbrew/)
 - **Documentation:** [https://github.com/nowwcastle-sudo/optbrew#readme](https://github.com/nowwcastle-sudo/optbrew#readme)
 - **Support & Issues:** [https://github.com/nowwcastle-sudo/optbrew/issues](https://github.com/nowwcastle-sudo/optbrew/issues)
-- **Privacy Policy:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md)
-- **Terms of Service:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md)
+- **Privacy Policy:** [https://nowwcastle-sudo.github.io/optbrew/privacy.html](https://nowwcastle-sudo.github.io/optbrew/privacy.html)
+- **Terms of Service:** [https://nowwcastle-sudo.github.io/optbrew/terms.html](https://nowwcastle-sudo.github.io/optbrew/terms.html)
 - **License:** MIT License (`optbrew/LICENSE`). See [crawler tokens](optbrew/references/ai-crawlers.md) and [policy boundaries](optbrew/references/policies.md) for audit scope rules.

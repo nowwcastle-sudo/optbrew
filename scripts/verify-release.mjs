@@ -31,6 +31,7 @@ export async function releaseMetadataErrors(root, version) {
     const manifest = await json(file);
     const openai = manifest.extensions?.['com.openai'];
     expect(manifest.name === 'optbrew' && manifest.version === version && manifest.description === description &&
+      manifest.homepage === productHome && manifest.repository === repositoryHome &&
       openai?.release_version === version && JSON.stringify(openai?.skills) === '["./skills/optbrew"]', file);
   }
   for (const [file, skill] of [['.claude-plugin/plugin.json', './skills/optbrew'],

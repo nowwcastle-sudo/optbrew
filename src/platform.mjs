@@ -49,6 +49,38 @@ const PLATFORMS = {
       },
     },
   },
+  makeshop: {
+    name: { ko: '메이크샵', en: 'MakeShop' },
+    doc: 'https://help.makeshop.co.kr/guide/undefined-1/undefined-13',
+    signs: [/\/\/[a-z0-9-]+\.makeshop\.co\.kr\/(?:shopimages|board)\//i],
+    host: /\.makeshop\.co\.kr$/i,
+    steps: {
+      meta: {
+        ko: '메이크샵 관리자 > 설정 > 기본 설정 > 검색엔진 최적화의 「주요 페이지 SEO/오픈그래프 설정」에서 제목·설명·공유 이미지를 고칩니다. 상품별 값은 상품 등록/수정 화면 아래 「상품별 SEO 메타 태그 설정」에 있습니다.',
+        en: 'MakeShop admin > Settings > Basic settings > Search engine optimization, "Main page SEO/Open Graph", holds titles, descriptions and share images. Per-product values are under "Product SEO meta tags" on the product edit screen.',
+      },
+      crawl: {
+        ko: '메이크샵 관리자 > 설정 > 기본 설정 > 검색엔진 최적화의 「검색 엔진 관련 설정」에서 검색 노출 허용 범위와 사이트맵을 정합니다. 바꿀 수 없는 항목은 메이크샵 고객센터에 요청하세요.',
+        en: 'MakeShop admin > Settings > Basic settings > Search engine optimization, "Search engine settings", sets what search engines may read and the sitemap. Ask MakeShop support for what you cannot change.',
+      },
+      images: {
+        ko: '상품 등록/수정 화면 아래 「상품별 SEO 메타 태그 설정」의 「상품이미지 ALT」에 대체 텍스트를 넣습니다.',
+        en: 'Fill "Product image ALT" under "Product SEO meta tags" on the product edit screen.',
+      },
+    },
+  },
+  sixshop: {
+    name: { ko: '식스샵', en: 'Sixshop' },
+    doc: 'https://help.pro.sixshop.com/seo/content-seo-settings',
+    signs: [/\/\/cdn\.sixshop\.io\//i, /\/\/contents\.sixshop\.com\//i],
+    host: /\.sixshop\.(?:com|site)$/i,
+    steps: {
+      meta: {
+        ko: '식스샵 프로 > 디자인 편집 > 페이지 설정 > SEO에서 페이지마다 검색 결과 노출·제목·설명·대표 이미지를 고칩니다.',
+        en: 'Sixshop Pro > Edit design > Page settings > SEO sets search visibility, title, description and share image for each page.',
+      },
+    },
+  },
   wix: {
     name: { ko: 'Wix', en: 'Wix' },
     doc: 'https://support.wix.com/ko/article/%EC%82%AC%EC%9D%B4%ED%8A%B8%EC%9D%98-%EA%B8%B0%EB%B3%B8-seo-%EC%84%A4%EC%A0%95-%EC%9D%B4%ED%95%B4%ED%95%98%EA%B8%B0-2519342',

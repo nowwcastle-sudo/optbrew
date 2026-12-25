@@ -2,7 +2,7 @@ import { lstat, open } from 'node:fs/promises';
 import { createBoundGoogleReader, readSearchConsolePropertyList, readMatchingAnalyticsStreams } from './google-http.mjs';
 import { createHash } from 'node:crypto';
 import { gaScopeFilter, matchingSearchConsoleProperties, validPublicHost } from './google-property-selection.mjs';
-import { readGooglePerformance } from './google-readonly.mjs';
+import { readAnalyticsTopPages, readGooglePerformance } from './google-readonly.mjs';
 import { desktopClientConfig, desktopGoogleGrant, readOnlyGoogleScope } from './google-desktop-oauth.mjs';
 import { readAggregateFile, writePerformanceRows } from './report.mjs';
 
@@ -44,7 +44,9 @@ export async function runGooglePerformanceReport({binding,client,start,end,outDi
    if(!await confirm({...approved,start,end,...(requestedTarget&&{requestedTarget})})) throw new Error('Google report cancelled');
    return reader(request);
  });
- return writePerformanceRows({rows:[...imported,...rows],outDir,lang});
+ // The operator approved this property's report above; the page breakdown is part of it, on the same binding and reader.
+ const pages=binding.provider==='google-analytics'?await readAnalyticsTopPages({binding:approved,start,end,collected_at:created},reader):null;
+ return writePerformanceRows({rows:[...imported,...rows],outDir,lang,pages});
 }
 
 /** Match the audited site before displaying property candidates, then require a second precise confirmation. */

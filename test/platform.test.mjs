@@ -12,6 +12,8 @@ test('each builder is recognised by its asset host, and a hand-built site by non
     ['wix', '<img src="https://static.wixstatic.com/media/a.jpg">'],
     ['wordpress', '<link href="/wp-content/themes/a/style.css">'],
     ['shopify', '<script src="//cdn.shopify.com/s/a.js"></script>'],
+    ['makeshop', '<img src="//cdn3-aka.makeshop.co.kr/shopimages/pippin1/prod.jpg">'],
+    ['sixshop', '<img src="https://cdn.sixshop.io/board/public/stores/kelvin/a.png">'],
   ];
   for (const [id, html] of cases) assert.equal(detectPlatform([page('https://shop.example.kr/', html)])?.id, id);
   // A self-built Next.js site (like youthdc.com) names no builder; a page that only links to a builder is not built on it.

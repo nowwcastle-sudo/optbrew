@@ -121,6 +121,46 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
   return make(values, partial ? 'partial' : ongoing ? 'delayed' : 'complete');
 }
 
+export const TOP_PAGE_LIMIT = 20;
+/** The one per-page GA4 request: page views by page path for the selected stream and host, most viewed first. */
+export function analyticsTopPagesBody(binding, start, end) {
+  return { dateRanges: [{ startDate: start, endDate: end }], dimensions: [{ name: 'pagePath' }], metrics: [{ name: 'screenPageViews' }],
+    dimensionFilter: gaScopeFilter(binding), orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }], limit: String(TOP_PAGE_LIMIT) };
+}
+const pagePath = value => {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\x00-\x1f\x7f]/g, '').trim();
+  return clean === '(not set)' || (clean.startsWith('/') && clean.length <= 300) ? clean : null;
+};
+/**
+ * Page views for the most viewed page paths of the selected GA4 web stream. Paths exclude query strings.
+ * Any response that cannot be verified gives state 'unknown' and no pages, never zeros.
+ */
+export async function readAnalyticsTopPages({ binding, start, end, collected_at }, readBoundJson) {
+  if (binding?.provider !== 'google-analytics' || binding.scope !== GOOGLE['google-analytics'].scope || typeof readBoundJson !== 'function' ||
+      typeof binding.property !== 'string' || !/^properties\/[1-9]\d{0,19}$/.test(binding.property)) {
+    throw new TypeError('A Google Analytics read-only binding is required');
+  }
+  const body = analyticsTopPagesBody(binding, start, end);
+  const result = { start, end, timezone: binding.timezone, collected_at, limit: TOP_PAGE_LIMIT, state: 'unknown', pages: [] };
+  const response = await readBoundJson({ endpoint: 'https://analyticsdata.googleapis.com/v1beta/' + binding.property + ':runReport',
+    method: 'POST', body, scope: binding.scope, property: binding.property });
+  const rows = response?.rows ?? [];
+  if (!Array.isArray(rows) || rows.length > TOP_PAGE_LIMIT || response.metadata?.timeZone !== binding.timezone ||
+      response.dimensionHeaders?.[0]?.name !== 'pagePath' || response.metricHeaders?.[0]?.name !== 'screenPageViews') return result;
+  const pages = [];
+  for (const row of rows) {
+    const path = pagePath(row?.dimensionValues?.[0]?.value), views = analyticsCount(row?.metricValues?.[0]?.value);
+    if (path === null || views === null) return result;
+    pages.push({ path, views });
+  }
+  const sampling = response.metadata?.samplingMetadatas;
+  const partial = response.metadata?.subjectToThresholding === true || response.metadata?.dataLossFromOtherRow === true ||
+    Boolean(response.metadata?.emptyReason) || (Array.isArray(sampling) && sampling.length > 0);
+  const ongoing = reportCalendarDay(collected_at, binding.timezone) - Date.parse(end) < 4 * DAY;
+  return { ...result, pages, state: partial ? 'partial' : ongoing ? 'delayed' : 'complete' };
+}
+
 /** Read aggregate Search Console or Search Advisor data from the existing official-export parser. */
 export async function readNativeSearchExport({ content, binding, start, end, collected_at }) {
   const provider = binding?.provider;

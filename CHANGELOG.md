@@ -6,6 +6,7 @@ Usability (virtual-user round 3)
 - A site whose menu is drawn by script now gets more than its start page: when the plain crawl finds only the start page, optbrew renders it once and crawls the same-site links already on that screen (no clicks, no form posts; robots.txt, scope and the page limit still apply).
 - When the first screen is a login form or a bot-check (challenge) page, the terminal, report.md and report.html say so first and show the score as "this screen only", not as the site's score.
 - A run with `--only` checks part of the list, so its score is not shown (it could not be compared with a full run's 99.3 → 97.6 and looked like a drop). `optbrew compare` does not count Google field data (which Google may or may not return on a given day) as fixed, new or worse, and says so.
+- report.html (and report.pdf, printed from it) follow the same rules: an `--only` run shows no score and says why, and its compare tab counts fixed, new and remaining problems by check name like the terminal and compare.md (it listed raw page-group keys), with the login/bot-check and "varies between runs" notes.
 - Without `--ai`, the terminal says next to the score that 0 content checks ran.
 - The login/bot-check note also opens fixes.md, evidence.html and compare output (a compare of two gated runs says it does not tell whether the site improved), and the bot-check note gives the sentence to send the host. A script-drawn screen that is still blank after 500 ms of quiet gets up to 3 more seconds before the snapshot, so a late login form is not missed.
 - A gated run suggests auditing again after access is allowed (or with the customer address) instead of recheck, compare and cite; an ungated run says fixes.md can be sent as is to whoever built or manages the site.
@@ -82,6 +83,9 @@ Performance data (#61, #65, #68, #69, #71)
 - Search Console periods count as complete only when every requested day has a finalized value; recent gaps are delayed, older gaps unknown, never zero.
 - GA4 key-event totals are shown for reference but excluded from period comparisons; freshness uses the property's own calendar.
 - `optbrew performance --google` reads one approved property and period with your own Desktop OAuth client, a loopback PKCE consent, one read-only scope and no stored token. The simpler `--site` connection stays disabled until Google verifies the public app.
+- Until then, `--site` without `--oauth-client` stops before any prompt, file or network call and says in the chosen language to use `--import` instead.
+- Every plugin manifest, the npm package and the directory README now point to the product site (`nowwcastle-sudo.github.io/optbrew/`) and its privacy and terms pages.
+- The GA4 report also shows page views for the 20 most viewed page paths of the selected web stream and host, under the same approval. Paths exclude query strings; an unverifiable answer is shown as unknown, not zero.
 
 Monitoring (#62, #66, #67)
 - `optbrew monitor init|tick|observe|run|status|pause|resume|stop --dir <dir>`: an opt-in local watch that needs the same issue twice on the same scope before one alert, shows a verified recovery once, and keeps open incidents across pause and resume. It provisions no runner and sends no message.

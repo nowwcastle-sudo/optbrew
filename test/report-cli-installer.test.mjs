@@ -182,7 +182,11 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
   // The page carries the report with fix records merged into one card per problem (check).
   const embedded = JSON.parse(scripts[0][2]).report;
-  assert.deepEqual({ ...embedded, clusters: report.clusters }, report);
+  const { problem_changes: changes, notes, ...rawDiff } = embedded.diff;
+  assert.deepEqual({ ...embedded, clusters: report.clusters, diff: rawDiff }, report);
+  // The compare tab counts problems like the terminal and compare.md, not raw template|check keys.
+  assert.deepEqual(changes, { fixed: ['index-meta-noindex'], added: [], left: [] });
+  assert.deepEqual(notes, { ko: [], en: [] });
   assert.equal(embedded.clusters.length, new Set(report.clusters.map(fix => fix.check_id)).size);
   assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Result · Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
@@ -225,6 +229,13 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(view.find('td', '0'));
   view.click(ko.compare);
   assert.ok(view.find('summary', ko.resolved_clusters + ' (1)'));
+  assert.ok(view.find('span', ko.checks['index-meta-noindex'][0]));
+  assert.ok(!view.nodes().some(node => node.textContent === 'x|index-meta-noindex'));
+  // A run with --only checks part of the list shows no score, as the terminal and report.md do.
+  const partial = renderReportHtml({ ...report, comparison_profile: { ...report.comparison_profile, lens: 'technical' } }, { lang: 'ko' });
+  assert.match(partial, /일부 검사\(기술\)만 했습니다/);
+  const partialData = JSON.parse(partial.match(/id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).report;
+  assert.ok(Object.values(partialData.planes).every(plane => plane.score === null));
   for (const status of ['blocked', 'error']) {
     const blocked = viewerHarness(JSON.stringify({ report: { ...report,
       competitor: { status, reason: 'robots_disallowed', planes: null } }, translations: { en, ko }, initialLang: 'en' }));

@@ -6,8 +6,8 @@ import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
-import { problemsOf } from './problems.mjs';
-import { entryGateNote, gateNextSteps, gateStatus } from './gate-note.mjs';
+import { problemChanges, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, partialRunNote } from './gate-note.mjs';
 
 function viewer() {
   'use strict';
@@ -1077,15 +1077,19 @@ function viewer() {
     if (diff.score_comparison) metrics.append(metric(m.score_comparison, m[diff.score_comparison] ?? m.unknown));
     if (diff.escalations?.length) metrics.append(metric(m.escalation_count, diff.escalations.length));
     ledger.append(banner, metrics);
+    // Counted in problems, as in the terminal and compare.md; a compare of login or bot-check screens says so.
+    const notes = diff.notes?.[lang] ?? [];
+    for (const note of notes) ledger.append(el('p', note, 'partial preview-alert'));
+    const changes = diff.problem_changes;
     const groups = el('div', null, 'compare-details');
     for (const key of ['common_urls', 'resolved_clusters', 'new_clusters', 'persisting_clusters']) {
-      const values = diff[key] ?? [];
+      const values = (changes && key !== 'common_urls' ? changes[{ resolved_clusters: 'fixed', new_clusters: 'added', persisting_clusters: 'left' }[key]] : diff[key]) ?? [];
       const group = el('details', null, 'compare-group');
       group.append(el('summary', m[key] + ' (' + values.length + ')'));
       const list = el('ul', null, 'url-list');
       for (const value of values) {
         const item = el('li');
-        item.append(key === 'common_urls' ? link(value) : el('span', value));
+        item.append(key === 'common_urls' ? link(value) : el('span', changes ? m.checks?.[value]?.[0] ?? value : value));
         list.append(item);
       }
       group.append(list);
@@ -1736,14 +1740,23 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.affected_urls[0]), en: howFor(fix.check_id, 'en', fix.affected_urls[0]) }]).filter(([, how]) => how.ko));
+  // A run with --only checks part of the list: like the terminal and report.md, it shows no score.
+  const partial = { ko: partialRunNote(report, 'ko'), en: partialRunNote(report, 'en') };
+  const planes = partial.en ? Object.fromEntries(Object.entries(report.planes ?? {}).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
+  const varied = report.diff?.varied_checks?.length ? report.diff.varied_checks : null;
+  const diff = report.diff ? { ...report.diff, problem_changes: problemChanges(report.diff), notes: Object.fromEntries(['ko', 'en'].map(l => [l, [
+    compareGateNote(report.diff, l),
+    varied ? (l === 'ko' ? '측정할 때마다 달라질 수 있어 고쳐짐·새로 생김에 넣지 않은 항목 · ' : 'Varies between runs, not counted as fixed or new · ') +
+      varied.map(check => (l === 'ko' ? ko : en).checks?.[check]?.[0] ?? check).join(', ') : null,
+  ].filter(Boolean)])) } : report.diff;
   // A gated run checked a login or bot-check screen: show no fix list for it.
-  const view = { ...report, clusters: report.entry_gate ? [] : problems,
+  const view = { ...report, planes, diff, clusters: report.entry_gate ? [] : problems,
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
   const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
+    '</title><style>' + css + '</style></head><body>' + (partial[initialLang] ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + esc(partial[initialLang]) + '</aside>' : '') + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
       gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
