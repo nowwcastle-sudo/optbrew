@@ -4,47 +4,59 @@
 // as a visitor sees it: the drawn page when a browser drew it, otherwise the fetched HTML put together the way a
 // browser would without running the site's own code (streamed parts put in place, counters at their final value).
 // Checks about what a crawler can read without running script (render-content-loss, raw text size) keep page.html.
-import { visibleText } from './html.mjs';
+import { htmlTokens, visibleText } from './html.mjs';
 
 // React and Next.js stream part of a page after the first bytes: the part arrives at the end of the HTML in
 // <div hidden id="S:0">…</div> and a small script moves it to <template id="B:0"></template>, replacing the
 // placeholder that follows it up to <!--/$-->. A browser shows the part where the template was; read it there.
 export function resolveStreamed(html = '') {
-  if (!/<div hidden id="S:[^"]+"/.test(html)) return html;
+  if (!html.includes('id="S:')) return html;
+  const list = [...htmlTokens(html)];
   const parts = new Map();
   let rest = '';
-  let at = 0;
-  const open = /<div hidden id="(S:[^"]+)">/g;
-  for (let match; (match = open.exec(html));) {
-    const end = closingDiv(html, open.lastIndex);
-    if (end < 0) break;
-    parts.set(match[1].slice(2), html.slice(open.lastIndex, end));
-    rest += html.slice(at, match.index);
-    at = end + '</div>'.length;
-    open.lastIndex = at;
+  for (let i = 0; i < list.length; i++) {
+    const token = list[i];
+    const id = token.tag === 'div' && !token.close && Object.hasOwn(token.attrs, 'hidden') ? token.attrs.id ?? '' : '';
+    if (!id.startsWith('S:')) { rest += token.raw; continue; }
+    const end = closingDiv(list, i + 1);
+    if (end < 0) { rest += list.slice(i).map(part => part.raw).join(''); break; }
+    parts.set(id.slice(2), list.slice(i + 1, end).map(part => part.raw).join(''));
+    i = end;
   }
-  rest += html.slice(at);
   let placed = rest;
   // A streamed part can itself hold the template of a later part: repeat until nothing more is placed.
   for (let round = 0; round < 8; round++) {
-    let changed = false;
-    placed = placed.replace(/<template id="B:([^"]+)"><\/template>([\s\S]*?)<!--\/\$-->/g, (match, id) => {
-      if (!parts.has(id)) return match;
-      changed = true;
-      return parts.get(id);
-    });
-    if (!changed) break;
+    const next = placeParts([...htmlTokens(placed)], parts);
+    if (next === null) break;
+    placed = next;
   }
   return placed;
 }
 
-function closingDiv(html, from) {
-  const tag = /<(\/?)div\b[^>]*>/gi;
-  tag.lastIndex = from;
+// Puts each part where its <template id="B:…"></template> stands, replacing the placeholder up to <!--/$-->.
+// Null when nothing was placed.
+function placeParts(list, parts) {
+  let out = '';
+  let changed = false;
+  for (let i = 0; i < list.length; i++) {
+    const token = list[i];
+    const id = token.tag === 'template' && !token.close ? token.attrs.id ?? '' : '';
+    if (id.startsWith('B:') && parts.has(id.slice(2)) && list[i + 1]?.tag === 'template' && list[i + 1].close) {
+      let end = i + 2;
+      while (end < list.length && list[end].raw !== '<!--/$-->') end++;
+      if (end < list.length) { out += parts.get(id.slice(2)); changed = true; i = end; continue; }
+    }
+    out += token.raw;
+  }
+  return changed ? out : null;
+}
+
+function closingDiv(list, from) {
   let depth = 1;
-  for (let match; (match = tag.exec(html));) {
-    depth += match[1] ? -1 : 1;
-    if (!depth) return match.index;
+  for (let i = from; i < list.length; i++) {
+    if (list[i].tag !== 'div') continue;
+    depth += list[i].close ? -1 : 1;
+    if (!depth) return i;
   }
   return -1;
 }
@@ -54,10 +66,32 @@ function closingDiv(html, from) {
 // Its first number is replaced by the final value so the text says what visitors end up seeing.
 // Text pasted from a chat answer keeps its selection offsets (<p data-start="139" data-end="148">퇴실 11:00</p>):
 // a data-start beside data-end marks a range, not a counter, and a counter shows no other number before its own.
-const COUNTER = /(<[a-z][\w-]*\b[^>]*?\sdata-(?:value|count|count-?to|target|to|number|num|end)\s*=\s*["']?(\d[\d,.]*)["']?[^>]*>)((?:[^<]|<(?![a-z][^>]*\sdata-(?:value|count))[^>]*>){0,300}?>?)(\d[\d,.]*)(?=\s*<)/gi;
+const COUNTER_ATTR = /^data-(?:value|count|count-?to|target|to|number|num|end)$/i;
+const NESTED_COUNTER = /^data-(?:value|count)/i;
+const COUNTER_REACH = 300;
+const NUMBER = /\d[\d,.]*/;
 export function settleCounters(html = '') {
-  return html.replace(COUNTER, (match, open, target, before) =>
-    /\sdata-start\s*=/i.test(open) || /\d/.test(before.replace(/<[^>]*>/g, '')) ? match : open + before + target);
+  if (!/data-(?:value|count|target|to|number|num|end)/i.test(html)) return html;
+  const list = [...htmlTokens(html)];
+  const out = list.map(token => token.raw);
+  for (const [i, token] of list.entries()) {
+    if (!token.tag || token.close || Object.hasOwn(token.attrs, 'data-start')) continue;
+    const name = Object.keys(token.attrs).find(key => COUNTER_ATTR.test(key));
+    const target = name && /^\s*(\d[\d,.]*)/.exec(token.attrs[name])?.[1];
+    if (!target) continue;
+    // Its first number in the text that follows, ending a run of text, before another counter starts.
+    for (let j = i + 1, reach = 0; j < list.length && reach <= COUNTER_REACH; reach += list[j++].raw.length) {
+      const next = list[j];
+      if (next.tag && !next.close && Object.keys(next.attrs).some(key => NESTED_COUNTER.test(key))) break;
+      if (!next.text) continue;
+      const number = NUMBER.exec(next.raw);
+      if (!number) continue;
+      const after = next.raw.slice(number.index + number[0].length);
+      if (!after.trim() && j + 1 < list.length) out[j] = next.raw.slice(0, number.index) + target + after;
+      break;
+    }
+  }
+  return out.join('');
 }
 
 // The fetched HTML as a browser would show it without the site's own code having run.

@@ -91,6 +91,47 @@ function* without(html, drop, allowInert) {
   }
 }
 
+// Every tag, comment and text run in order, with its offset. Joined, the raw parts give back the HTML. For code that
+// rewrites the HTML in place; a tag written inside an attribute value stays part of that value (bgbrew, 23rd batch).
+export function* htmlTokens(html) {
+  let start = 0;
+  for (const token of tokens(String(html ?? ''))) {
+    yield { ...token, start };
+    start += token.raw.length;
+  }
+}
+
+// The tags of the page outside comments and inert containers (script, style, template, textarea, noscript).
+export function* liveTags(html) {
+  for (const token of without(html, () => false)) if (token.tag) yield token;
+}
+
+// Each script with its attributes and code. A script inside a template is not run.
+export function scriptElements(html) {
+  const scripts = [];
+  let templates = 0;
+  for (const { tag, close, attrs, body } of tokens(String(html ?? ''))) {
+    if (tag === 'template') templates = Math.max(0, templates + (close ? -1 : 1));
+    if (!templates && tag === 'script' && !close) scripts.push({ attrs, body: body ?? '' });
+  }
+  return scripts;
+}
+
+// What each noscript element holds, as HTML.
+export function noscriptBodies(html) {
+  return [...tokens(String(html ?? ''))].filter(token => token.tag === 'noscript' && !token.close).map(token => token.body ?? '');
+}
+
+// The language the html element declares, or null.
+export function htmlLang(html) {
+  return htmlElements(html, 'html')[0]?.lang?.trim() || null;
+}
+
+// The href of every link the HTML holds (shown or hidden), as written.
+export function linkHrefs(html) {
+  return htmlElements(html, 'a').map(attrs => attrs.href?.trim()).filter(Boolean);
+}
+
 export function stripInert(html) {
   return [...without(html, () => false)].map(token => token.raw).join('');
 }
@@ -144,6 +185,24 @@ export function sharedPartsText(html) {
 export function visibleText(html) {
   return [...without(html, hidden)].map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
     .join('').replace(/\s+/gu, ' ').trim();
+}
+
+// The page's own content: its main elements, or the body without the site-wide header, menus and footer.
+const SITE_PARTS = new Set(['header', 'nav', 'footer', 'aside']);
+const textOf = parts => parts.map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
+  .join('').replace(/\s+/gu, ' ').trim();
+export function ownContentText(html) {
+  const live = [...without(html, hidden)];
+  if (!live.some(token => token.tag === 'main' && !token.close)) {
+    return textOf([...without(html, token => hidden(token) || SITE_PARTS.has(token.tag))]);
+  }
+  let depth = 0;
+  const inside = [];
+  for (const token of live) {
+    if (token.tag === 'main') depth = Math.max(0, depth + (token.close ? -1 : 1));
+    else if (depth) inside.push(token);
+  }
+  return textOf(inside);
 }
 
 export function htmlElements(html, tag, { includeInert = false } = {}) {

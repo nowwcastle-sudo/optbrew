@@ -4,7 +4,8 @@
 // (write a better title, cite a source) tells the owner to polish the spam. The fix is to remove it, so these pages
 // get one finding that says so, and no other advice.
 import { normalizeUrl } from '../crawl.mjs';
-import { visibleText } from '../html.mjs';
+import { htmlElements, htmlLang, visibleText } from '../html.mjs';
+import { normalizePhone, phoneNumbers } from '../phones.mjs';
 import { pageUrl, result } from './crawl-index.mjs';
 import { localeSegment } from './page-context.mjs';
 import { seenOf } from '../page-text.mjs';
@@ -15,17 +16,18 @@ const MIN_LETTERS = 100;
 // A Korean page has Hangul in most of its letters; a page with almost none, which declares another language, is not
 // the Korean site's own page unless it says it is a language version (a /fr/ path, a Korean hreflang alternate).
 const FOREIGN_SHARE = 0.05;
-const htmlLang = html => /<html\b[^>]*\blang\s*=\s*["']?([a-z]{2,3})/i.exec(html ?? '')?.[1]?.toLowerCase() ?? null;
+const declaredLang = html => /^([a-z]{2,3})\b/i.exec(htmlLang(html) ?? '')?.[1].toLowerCase() ?? null;
 // The owner's own language version says so in one of two ways: it lists another language version among its hreflang
 // alternates (bloomandgreen, 8th-12th replay: a Japanese page naming its English twin), or it gives the same phone or
 // e-mail as the home page. A hacked page lists only itself (109i: a lone hreflang="fr-FR") and gives no owner contact.
-const hreflangs = html => [...(html ?? '').matchAll(/<link\b[^>]*\bhreflang\s*=\s*["']?([a-z]{2,3})\b/gi)].map(match => match[1].toLowerCase());
+const hreflangs = html => htmlElements(html, 'link').map(attrs => /^([a-z]{2,3})\b/i.exec(attrs.hreflang?.trim() ?? '')?.[1].toLowerCase())
+  .filter(Boolean);
 const namesOtherVersion = (html, declared) => hreflangs(html).some(code => code !== declared);
-const CONTACT_PHONE = /(?:\+82[\s.-]?\(?0?\)?|\b0)(\d{1,2})[\s.)-]{0,2}(\d{3,4})[\s.-]?(\d{4})\b/g;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[a-z]{2,})+/gi;
 export function contactsOf(html) {
-  const text = `${visibleText(html ?? '')} ${[...(html ?? '').matchAll(/href\s*=\s*["'](?:mailto|tel):([^"']+)/gi)].map(match => match[1]).join(' ')}`;
-  return new Set([...[...text.matchAll(CONTACT_PHONE)].map(match => `0${match[1]}${match[2]}${match[3]}`),
+  const linked = htmlElements(html, 'a').map(attrs => /^\s*(?:mailto|tel):(.+)/i.exec(attrs.href ?? '')?.[1]).filter(Boolean);
+  const text = `${visibleText(html ?? '')} ${linked.join(' ')}`;
+  return new Set([...phoneNumbers(text).map(normalizePhone),
     ...(text.match(EMAIL) ?? []).map(email => email.toLowerCase())]);
 }
 const localePath = page => {
@@ -34,7 +36,7 @@ const localePath = page => {
 
 export function foreignPage(page, lang, ownContacts = new Set()) {
   if (lang !== 'ko' || typeof page?.html !== 'string') return false;
-  const declared = htmlLang(page.html);
+  const declared = declaredLang(page.html);
   // English pages are common on Korean sites (a menu, a brochure) and need no marking to be the owner's.
   if (!declared || declared === 'ko' || declared === 'en' || namesOtherVersion(page.html, declared) || localePath(page)) return false;
   if ([...contactsOf(seenOf(page))].some(contact => ownContacts.has(contact))) return false;
@@ -45,21 +47,21 @@ export function foreignPage(page, lang, ownContacts = new Set()) {
 
 // A phone number the site does not show as its own, written again and again on one page: posts that advertise
 // another business. The site's own numbers are the ones on its home page or on half its pages or more.
-const PHONE = /0\d{1,2}[-. ]\d{3,4}[-. ]\d{4}/g;
 const SPAM_REPEATS = 8;
-const phonesOf = page => (visibleText(seenOf(page)).match(PHONE) ?? []).map(phone => phone.replace(/[. ]/g, '-'));
+// Each number as written, with the digits that identify it however it is written.
+const phonesOf = page => phoneNumbers(visibleText(seenOf(page))).map(shown => ({ key: normalizePhone(shown), shown: shown.trim() }));
 
 export function spamPosts(pages, home) {
-  const own = new Set(home ? phonesOf(home) : []);
+  const own = new Set(home ? phonesOf(home).map(phone => phone.key) : []);
   const spread = new Map();
-  for (const page of pages) for (const phone of new Set(phonesOf(page))) spread.set(phone, (spread.get(phone) ?? 0) + 1);
-  for (const [phone, count] of spread) if (count >= pages.length / 2) own.add(phone);
+  for (const page of pages) for (const key of new Set(phonesOf(page).map(phone => phone.key))) spread.set(key, (spread.get(key) ?? 0) + 1);
+  for (const [key, count] of spread) if (count >= pages.length / 2) own.add(key);
   const found = new Map();
   for (const page of pages) {
     const counts = new Map();
-    for (const phone of phonesOf(page)) if (!own.has(phone)) counts.set(phone, (counts.get(phone) ?? 0) + 1);
-    const [phone, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [];
-    if (count >= SPAM_REPEATS) found.set(page, { phone, count });
+    for (const { key, shown } of phonesOf(page)) if (!own.has(key)) counts.set(key, { shown, count: (counts.get(key)?.count ?? 0) + 1 });
+    const [, top] = [...counts].sort((a, b) => b[1].count - a[1].count)[0] ?? [];
+    if (top?.count >= SPAM_REPEATS) found.set(page, { phone: top.shown, count: top.count });
   }
   return found;
 }
@@ -76,7 +78,7 @@ export function injectedContent({ pages = [], lang, startUrl, enabled = () => tr
   const spam = spamPosts(rest, home);
   const checks = [];
   if (enabled('site-injected-content')) {
-    for (const page of foreign) checks.push(result('site-injected-content', page, 'fail', 'foreign_language_pages', { lang: htmlLang(page.html) }));
+    for (const page of foreign) checks.push(result('site-injected-content', page, 'fail', 'foreign_language_pages', { lang: declaredLang(page.html) }));
     for (const [page, evidence] of spam) checks.push(result('site-injected-content', page, 'fail', 'spam_posts', evidence));
   }
   const key = page => page.normalized_url ?? normalizeUrl(pageUrl(page));

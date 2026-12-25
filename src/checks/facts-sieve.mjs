@@ -1,3 +1,4 @@
+import { normalizePhone, phoneNumbers, phonePattern } from '../phones.mjs';
 import { sha256 } from '../cas.mjs';
 import { detectLocale } from '../config.mjs';
 import { extractAiMarkdown, htmlElements, jsonLdBlocks, metaTags, visibleText } from '../html.mjs';
@@ -5,7 +6,7 @@ import { isHtml, pageUrl, result } from './crawl-index.mjs';
 import { seenOf } from '../page-text.mjs';
 
 const factKeys = ['name', 'phone', 'address', 'founded'];
-export const phonePattern = /(?<!\d)(?:(?:\+\d{1,3}[ .-]?)?(?:\(?\d{1,4}\)?[ .-])\d{3,4}[ .-]\d{4}|(?:15|16|18)\d{2}-\d{4}|010\d{8}|\+82(?:10\d{8}|2\d{7,8}))(?!\d)/g;
+export { phonePattern };
 const year = /\b(?:19|20)\d{2}\b/g;
 export const entityType = /(?:Organization|Corporation|Business|Store|Restaurant|Hotel|School|College|Government|NGO|Hospital|Clinic|Dentist|ProfessionalService|Agency|ChildCare)$/i;
 
@@ -40,15 +41,7 @@ export function addressText(value) {
 
 export function normalizeFact(key, value) {
   const text = String(value ?? '').normalize('NFKC').trim().toLowerCase();
-  if (key === 'phone') {
-    const digits = text.replace(/\D/g, '');
-    if (text.startsWith('+82')) {
-      const rest = digits.slice(2).replace(/^0/, '');
-      // Nationwide numbers (1588-xxxx, 1670-xxxx) have no leading 0 at home; others (02, 031, 010) do.
-      return /^1[5-9]\d{6}$/.test(rest) ? rest : '0' + rest;
-    }
-    return text.startsWith('+1') && digits.length === 11 ? digits.slice(1) : digits;
-  }
+  if (key === 'phone') return normalizePhone(text);
   if (key === 'founded') return text.match(/\b(?:19|20)\d{2}\b/)?.[0] ?? text;
   return text.replace(/[\p{P}\p{Z}\s]+/gu, ' ').trim();
 }
@@ -79,8 +72,7 @@ export function visibleFacts(html) {
     if (match && match[1].length <= 300) facts[key].push(match[1]);
   }
   const text = visibleText(html);
-  // Year runs such as "2019 2020 2021" fit the digit shape of a phone number.
-  facts.phone.push(...(text.match(phonePattern) ?? []).filter(value => !/^(?:(?:19|20)\d{2}[ .-]?){3}$/.test(value.trim())));
+  facts.phone.push(...phoneNumbers(text));
   // A labelled fax number is a second line, not a conflicting phone number.
   facts.fax = [...text.matchAll(new RegExp('(?:fax|팩스|팩시밀리)\\s*[:：.]?\\s*(' + phonePattern.source + ')', 'giu'))]
     .map(match => match[1]);

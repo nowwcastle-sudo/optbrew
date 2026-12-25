@@ -1,4 +1,5 @@
 import { sha256 } from './cas.mjs';
+import { liveTags } from './html.mjs';
 
 const id = /^(?:\d+|\d{4}-\d{1,2}-\d{1,2}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})$/i;
 const slug = /^[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)+$/u;
@@ -25,7 +26,6 @@ function hashToken(token) {
 }
 
 export function domSimHash(html = '') {
-  const live = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
   const weights = new Int32Array(64);
   const parents = [];
   let count = 0;
@@ -33,10 +33,8 @@ export function domSimHash(html = '') {
     let bits = hashToken(token);
     for (let i = 0; i < 64; i++, bits >>= 1n) weights[i] += bits & 1n ? weight : -weight;
   }
-  for (const match of live.matchAll(/<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
-    const [, closing, name, attrs] = match;
-    const tag = name.toLowerCase();
-    if (closing) {
+  for (const { tag, close, attrs, raw, body } of liveTags(html)) {
+    if (close) {
       const index = parents.lastIndexOf(tag);
       if (index >= 0) parents.length = index;
       continue;
@@ -44,14 +42,14 @@ export function domSimHash(html = '') {
     if (++count > 200) break;
     add(tag, structural.has(tag) ? 3 : 1);
     if (parents.length) add(parents.at(-1) + '>' + tag, 2);
-    for (const attr of attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-      if (!/^(?:class|id)$/i.test(attr[1])) continue;
-      const hints = (attr[2] ?? attr[3] ?? attr[4] ?? '').toLowerCase().split(/\s+/).slice(0, 6);
+    for (const name of ['class', 'id']) {
+      const hints = (attrs[name] ?? '').toLowerCase().split(/\s+/).slice(0, 6);
       for (const hint of hints) {
         if (/^[a-z][a-z_-]{1,39}$/.test(hint)) add(tag + '.' + hint, 1);
       }
     }
-    if (!voidTags.has(tag) && !attrs.endsWith('/')) parents.push(tag);
+    // A title arrives whole, its closing tag included, so it never opens a parent.
+    if (!voidTags.has(tag) && body === undefined && !/\/\s*>$/.test(raw)) parents.push(tag);
   }
   let result = 0n;
   for (let i = 0; i < 64; i++) if (weights[i] > 0) result |= 1n << BigInt(i);

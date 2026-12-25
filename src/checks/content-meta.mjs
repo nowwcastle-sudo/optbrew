@@ -148,9 +148,10 @@ function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
         const values = claims.filter(value => typeof value === 'string' || typeof value === 'number');
         if (!actual.length) continue;
         if (key === 'price' && !seen.price.length && new Set(actual).size > 1) continue;
-        // A page that shows several addresses lists other places (partner lodgings, branches, venues): none of them is
-        // the business's own, so a claim that matches none is unconfirmed, not contradicted.
-        if (key === 'address' && new Set(actual).size > 1) continue;
+        // A page that shows several addresses or phone numbers lists other places (partner lodgings, branches,
+        // venues, a branch's line): none of them is known to be the business's own, so a claim that matches none is
+        // unconfirmed, not contradicted (wonjokongju, 23rd batch: ten branch numbers on one store list).
+        if ((key === 'address' || key === 'phone') && new Set(actual).size > 1) continue;
         const contradicts = values.length && values.every(value => {
           const claim = normalize(value);
           if (key === 'price' && !Number.isFinite(claim) || !claim && key !== 'price') return false;

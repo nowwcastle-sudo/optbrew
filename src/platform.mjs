@@ -1,6 +1,11 @@
 // Which site builder made the site, and where in that builder's admin screen an owner changes what a finding names.
 // Only menu paths confirmed in the builder's own help pages are written out; everything else points to that help page.
 
+import { metaTags } from './html.mjs';
+
+// A sign read from the page's generator meta tag through the shared HTML reader.
+const generator = name => ({ test: html => (metaTags(html).generator ?? []).some(value => name.test(value)) });
+
 const PLATFORMS = {
   imweb: {
     name: { ko: '아임웹', en: 'imweb' },
@@ -100,7 +105,7 @@ const PLATFORMS = {
   wix: {
     name: { ko: 'Wix', en: 'Wix' },
     doc: 'https://support.wix.com/ko/article/%EC%82%AC%EC%9D%B4%ED%8A%B8%EC%9D%98-%EA%B8%B0%EB%B3%B8-seo-%EC%84%A4%EC%A0%95-%EC%9D%B4%ED%95%B4%ED%95%98%EA%B8%B0-2519342',
-    signs: [/static\.wixstatic\.com/i, /<meta[^>]+generator[^>]+Wix\.com/i],
+    signs: [/static\.wixstatic\.com/i, generator(/Wix\.com/i)],
     steps: {
       meta: {
         ko: 'Wix 편집기에서 해당 페이지의 SEO 설정(페이지 제목·설명·색인 허용)을 고칩니다. 사이트 전체 기본값은 대시보드 > 마케팅 & SEO > SEO에 있습니다.',
@@ -120,7 +125,7 @@ const PLATFORMS = {
   wordpress: {
     name: { ko: 'WordPress', en: 'WordPress' },
     doc: 'https://wordpress.org/documentation/article/search-engine-optimization/',
-    signs: [/\/wp-content\//i, /\/wp-includes\//i, /<meta[^>]+generator[^>]+WordPress/i],
+    signs: [/\/wp-content\//i, /\/wp-includes\//i, generator(/WordPress/i)],
     steps: {
       meta: {
         ko: '제목·설명·noindex는 쓰고 있는 SEO 플러그인(Yoast SEO, Rank Math 등)의 글·페이지 편집 화면에서 고칩니다. 사이트 전체가 빠졌다면 설정 > 읽기의 「검색 엔진이 사이트를 색인하지 않도록 합니다」를 끕니다.',

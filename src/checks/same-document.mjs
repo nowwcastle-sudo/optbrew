@@ -8,7 +8,7 @@
 //     text at one path with and without a folder in front (board software served under / and /gnuboard/, 19th batch
 //     majornusu), a post opened in comment mode and a sign-in page with its return address (20th batch).
 import { normalizeUrl } from '../crawl.mjs';
-import { htmlForms, titleText, visibleText } from '../html.mjs';
+import { htmlForms, ownContentText, scriptElements, titleText, visibleText } from '../html.mjs';
 import { isHtml, pageUrl, safeUrl } from './crawl-index.mjs';
 import { alertExitPage, canonicalElsewhere, scriptShell } from './page-context.mjs';
 
@@ -81,21 +81,17 @@ function movesOnLoad(script) {
 
 // The page's own content: its main element, or the body without the site-wide header, menus and footer.
 const OWN_TEXT = 150;
-function ownText(html) {
-  const main = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html);
-  if (main) return visibleText(main[1]);
-  return visibleText(html.replace(/<(header|nav|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '));
-}
 
 // A page that sends every visitor elsewhere with a script and has next to nothing of its own: a 64-byte page of
 // location.replace('/') (19th batch jjscreen /config), or an old address that says the page moved and moves at once
 // (19th batch cwhearing). A site built by scripts that moves only on a click is still a page.
+// A script element with no type, or a JavaScript or module type, runs; other types (JSON, templates) are data.
+const runsAsScript = type => !type?.trim() || /^(?:(?:text|application)\/(?:java|ecma)script|module)/i.test(type.trim());
 export function scriptMovePage(page) {
   const html = page?.html ?? '';
-  if (!/<script\b/i.test(html) || ownText(html).length >= OWN_TEXT) return false;
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-    .some(([, attrs, body]) => !/\bsrc\s*=/i.test(attrs) && !/type\s*=\s*["']?(?!(?:text|application)\/(?:java|ecma)script|module)[^\s"'>]/i.test(attrs) &&
-      movesOnLoad(body));
+  const scripts = scriptElements(html);
+  if (!scripts.length || ownContentText(html).length >= OWN_TEXT) return false;
+  return scripts.some(({ attrs, body }) => attrs.src === undefined && runsAsScript(attrs.type) && movesOnLoad(body));
 }
 
 // A page visitors never read: it shows an alert and leaves, or its script moves on at once.
