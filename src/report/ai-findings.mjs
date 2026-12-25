@@ -26,16 +26,33 @@ export function aiPolish(report) {
   return (report.semantic_judgments ?? []).filter(row => row.status === 'partial');
 }
 
+// The same sentence judged the same way on several pages (a shared footer line, URL variants of one page) is one place
+// to polish. Groups keep the first row and the pages it was found on.
+export function aiPolishGroups(report) {
+  const groups = new Map();
+  for (const row of aiPolish(report)) {
+    const key = row.unit_id + '\u0000' + String(row.quote ?? row.url).replace(/\s+/gu, ' ').trim();
+    const group = groups.get(key) ?? { row, urls: [] };
+    if (!group.urls.includes(row.url)) group.urls.push(row.url);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 export function aiSummaryLine(report, lang = 'en') {
   const rows = report.semantic_judgments ?? [];
-  if (!rows.length) return null;
-  const partial = rows.filter(row => row.status === 'partial').length;
-  const unknown = rows.filter(row => row.status === 'unknown').length;
-  if (!partial && !unknown) return null;
+  const dropped = report.semantic_summary?.quote_mismatch_units ?? 0;
+  if (!rows.length && !dropped) return null;
+  const groups = aiPolishGroups(report);
+  const partialPages = new Set(groups.flatMap(group => group.urls)).size;
+  const unknown = rows.filter(row => row.status === 'unknown' && row.reason !== 'quote_mismatch').length;
+  if (!groups.length && !unknown && !dropped) return null;
   const ko = lang === 'ko';
-  const parts = ko ? [partial && '다듬으면 좋은 곳 ' + partial + '개', unknown && '확인 못 한 것 ' + unknown + '개']
-    : [partial && partial + ' worth polishing', unknown && unknown + ' not determined'];
+  const parts = ko ? [groups.length && '다듬으면 좋은 곳 ' + groups.length + '곳(' + partialPages + '쪽)', unknown && '확인 못 한 것 ' + unknown + '개',
+    dropped && '인용 문장이 페이지에 없어 뺀 판정 ' + dropped + '개']
+    : [groups.length && groups.length + ' worth polishing (' + partialPages + ' pages)', unknown && unknown + ' not determined',
+      dropped && dropped + ' dropped because the quoted sentence is not on the page'];
   return (ko ? 'AI 내용 검사: ' : 'AI content review: ') + parts.filter(Boolean).join(' · ') +
-    (ko ? '. 문제 목록에는 넣지 않았습니다. 문장과 이유는 ' + (partial ? 'fixes.md의 「다듬으면 좋은 곳」 절과 ' : '') + 'report.md의 「콘텐츠·AI 답변 검사 판정 근거」 절에 있습니다.'
-      : '. Not counted as problems. The sentences and reasons are in ' + (partial ? 'fixes.md ("Worth polishing") and ' : '') + 'report.md ("Semantic judgments").');
+    (ko ? '. 문제 목록에는 넣지 않았습니다. 문장과 이유는 ' + (groups.length ? 'fixes.md의 「다듬으면 좋은 곳」 절과 ' : '') + 'report.md의 「콘텐츠·AI 답변 검사 판정 근거」 절에 있습니다.'
+      : '. Not counted as problems. The sentences and reasons are in ' + (groups.length ? 'fixes.md ("Worth polishing") and ' : '') + 'report.md ("Semantic judgments").');
 }

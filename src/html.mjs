@@ -71,7 +71,7 @@ function* without(html, drop, allowInert) {
       }
       if (emit) yield token;
     } else {
-      const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token));
+      const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token, stack));
       if (!hidden && !hide) yield token;
       if (body === undefined && !voidTags.has(tag)) {
         if (!positions.has(tag)) positions.set(tag, []);
@@ -89,8 +89,11 @@ export function stripInert(html) {
 
 const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || Object.hasOwn(attrs, 'hidden') ||
   attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
-const boilerplate = token => hidden(token) || ['nav', 'footer', 'aside'].includes(token.tag) ||
-  token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation');
+// Site-wide menus, sidebars and footers are left out of the text the AI reads. An aside or footer inside the main
+// content (main or article) belongs to that content: an "event ended" note, a price box, a byline. Keep those.
+const boilerplate = (token, stack = []) => hidden(token) ||
+  (['footer', 'aside'].includes(token.tag) && !stack.some(open => open.tag === 'main' || open.tag === 'article')) ||
+  token.tag === 'nav' || token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation');
 
 export function visibleText(html) {
   return [...without(html, hidden)].map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')

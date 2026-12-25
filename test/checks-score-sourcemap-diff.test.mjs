@@ -774,3 +774,55 @@ test('search exclusions block release only on the start page or pages the owner 
   // A blocked page customers use to find or contact the business is important, not an improvement.
   assert.deepEqual([row('robots-allow-google', '/visit').status, row('robots-allow-google', '/visit').severity], ['fail', 'P1']);
 });
+
+test('a freshness problem counts only with a stated basis; a real outdated notice still counts', async () => {
+  const html = '<html><body><main><h1>공지</h1><p>2024년 3월 2일 봄맞이 행사가 열립니다.</p>' +
+    '<p>오늘(12월 25일) 기준 이용 인원은 40명입니다.</p><p>' + body + '</p></main></body></html>';
+  const pages = [page('/notice', html)];
+  const queue = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  assert.equal(queue.today, '2026-12-25');
+  const entry = (verdict, quote, basis) => ({ url: pages[0].url, unit_id: 'freshness_truth', verdict, quote,
+    reason: 'r', evidence_sha256: pages[0].decoded_sha256, ...(basis ? { basis } : {}) });
+  const judge = async row => (await applyJudgeFile({ queue, judgeFileData: { entries: [row] }, pages }))
+    .find(item => item.unit_id === 'freshness_truth');
+  // "No source to check the count against" is not a problem.
+  const unchecked = await judge(entry('partial', '오늘(12월 25일) 기준 이용 인원은 40명입니다.'));
+  assert.equal(unchecked.status, 'pass');
+  assert.equal(unchecked.reason, null);
+  // An urgent verdict without a basis is not turned into a pass: it is left for a person to check.
+  const urgent = await judge(entry('fail', '2024년 3월 2일 봄맞이 행사가 열립니다.'));
+  assert.equal(urgent.status, 'unknown');
+  assert.equal(urgent.basis_missing, true);
+  assert.equal(urgent.reason, 'r');
+  const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
+  assert.equal(passed.status, 'partial');
+  assert.equal(passed.basis, 'date_passed');
+});
+
+test('a quote keeps its verdict when it carries the Markdown marks we added, and a made-up quote is still dropped', async () => {
+  const html = '<html><body><main><h1>10월 17일(토) 가든파티에 가족분들을 초대합니다</h1><ul><li>점심 제공</li></ul><p>' +
+    body + '</p></main></body></html>';
+  const pages = [page('/party', html)];
+  const queue = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  const row = (unit_id, quote, extra = {}) => ({ url: pages[0].url, unit_id, verdict: 'fail', quote, reason: 'r',
+    evidence_sha256: pages[0].decoded_sha256, ...extra });
+  const results = await applyJudgeFile({ queue, pages, judgeFileData: { entries: [
+    row('freshness_truth', '# 10월 17일(토) 가든파티에 가족분들을 초대합니다', { basis: 'date_passed' }),
+    row('answer_clarity', '- 점심 제공'),
+    row('claim_support', '# 11월 3일 송년회를 엽니다'),
+  ] } });
+  const by = unit => results.find(item => item.unit_id === unit);
+  assert.equal(by('freshness_truth').status, 'fail');
+  assert.equal(by('freshness_truth').quote, '10월 17일(토) 가든파티에 가족분들을 초대합니다');
+  assert.equal(by('answer_clarity').status, 'fail');
+  assert.equal(by('claim_support').reason, 'quote_mismatch');
+});
+
+test('an "event ended" note in an aside inside the article reaches the AI; the site sidebar does not', async () => {
+  const html = '<html><body><aside>사이드 배너</aside><main><article><h1>10월 17일(토) 가든파티에 가족분들을 초대합니다</h1>' +
+    '<aside aria-label="지난 행사 안내">지난 행사 · 2026-10-17 종료</aside><p>' + body + '</p></article></main></body></html>';
+  const queue = await buildJudgeQueue({ pages: [page('/party-ended', html)], judgeMode: 'all' });
+  const sent = queue.batches[0].pages[0].text_utf8;
+  assert.match(sent, /지난 행사 · 2026-10-17 종료/);
+  assert.doesNotMatch(sent, /사이드 배너/);
+});

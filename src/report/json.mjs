@@ -149,9 +149,11 @@ export function buildReportJson({
       },
     };
   });
-  const semantic_judgments = judgeResults.filter(row => row && row.status && row.status !== 'unknown')
-    .map(({ url, cluster_id, unit_id, status, quote, reason }) => ({
+  // Unknown verdicts stay out, except a "needs fixing" the AI gave without a basis: it is shown so a person checks it.
+  const semantic_judgments = judgeResults.filter(row => row && row.status && (row.status !== 'unknown' || row.basis_missing))
+    .map(({ url, cluster_id, unit_id, status, quote, reason, basis, basis_missing }) => ({
       url, cluster_id: cluster_id ?? null, unit_id, status, quote: quote ?? '', reason: reason ?? null,
+      ...(basis ? { basis } : {}), ...(basis_missing ? { basis_missing: true } : {}),
     }))
     .sort((a, b) => (verdictRank[a.status] ?? 9) - (verdictRank[b.status] ?? 9) ||
       a.url.localeCompare(b.url) || a.unit_id.localeCompare(b.unit_id));
