@@ -14,6 +14,11 @@ import { canonicalElsewhere, loginPage } from './page-context.mjs';
 // batches: every finding judged unclear). They go to the "check by eye" list, not the fix list or the score, until
 // a batch shows they are right.
 export const REVIEW_ONLY_CHECKS = Object.freeze(['naver-channels-marked', 'sitemap-lastmod']);
+// One reason of a check that stays: a page that has its H1 but skips a level below it (H1, then H3). Search engines do
+// not rank on heading order, so it is worth a look, not a fix. A page with no H1 stays on the fix list.
+export const REVIEW_ONLY_REASONS = Object.freeze({ 'heading-h1-structure': ['heading_level_skipped'] });
+const reviewOnly = row => REVIEW_ONLY_CHECKS.includes(row.check_id) ||
+  (REVIEW_ONLY_REASONS[row.check_id] ?? []).includes(row.reason);
 
 const SNIPPET_ADVICE = ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
   'hreflang-valid', 'content-dates-present', 'images-alt-present', 'html-lang-declared'];
@@ -29,7 +34,7 @@ export function applyFindingGate(checks, pages) {
   const gated = gateRows(checks, pages);
   const review = [];
   const kept = gated.map(row => {
-    if (row.status !== 'fail' || !REVIEW_ONLY_CHECKS.includes(row.check_id)) return row;
+    if (row.status !== 'fail' || !reviewOnly(row)) return row;
     review.push({ ...row, status: 'unknown', review: true });
     return exempt(row, 'moved_to_review');
   });
