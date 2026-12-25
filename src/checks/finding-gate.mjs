@@ -1,0 +1,44 @@
+// One place every finding passes before it is reported. A check looks at one signal; this step asks what the page
+// itself says about that signal, so the same rule holds for every check:
+//   - a page search engines are asked to skip (noindex, or left out of a complete sitemap) needs no snippet, share card,
+//     canonical or heading advice;
+//   - a login page kept out of search is right;
+//   - a copy of another page (its canonical names another address on the site) is not a second page with that title,
+//     nor the page its hreflang set lists.
+// Network trouble (no answer, retried) is settled when the page is fetched and in crawl-index: it is unknown, not broken.
+import { normalizeUrl } from '../crawl.mjs';
+import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
+import { canonicalElsewhere, loginPage } from './page-context.mjs';
+
+const SNIPPET_ADVICE = ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
+  'hreflang-valid', 'content-dates-present', 'images-alt-present', 'html-lang-declared'];
+const exempt = (row, reason) => ({ ...row, status: 'pass', reason, severity: 'info', applicable: false,
+  excluded_status: row.status, excluded_reason: row.reason ?? null });
+
+const aliasFinding = row => (row.check_id === 'title-present-unique' && row.reason === 'title_duplicate') ||
+  (row.check_id === 'hreflang-valid' && (row.evidence?.issues ?? [{ reason: row.reason }])
+    .every(issue => issue.reason === 'hreflang_self_reference_missing'));
+
+export function applyFindingGate(checks, pages) {
+  const byKey = new Map();
+  for (const page of pages) {
+    const address = pageUrl(page);
+    if (!address) continue;
+    try { byKey.set(page.normalized_url ?? normalizeUrl(address), page); } catch { /* not an address */ }
+  }
+  const intentional = new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.normalized_url));
+  return checks.map(row => {
+    if (row.status === 'pass' || !row.normalized_url) return row;
+    const page = byKey.get(row.normalized_url);
+    const html = page && isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400;
+    const noindex = html && indexingDirectives(page).noindex;
+    if (row.check_id === 'index-meta-noindex' && noindex && loginPage(page)) return exempt(row, 'login_page_noindex');
+    if (intentional.has(row.normalized_url) && INDEX_ONLY_CHECKS.includes(row.check_id)) return exempt(row, 'excluded_from_search');
+    // Any other noindex page still shows in no result: advice on what a result would show is moot, while a signal
+    // that points elsewhere (a canonical to another site, a robots block) is still reported.
+    if (noindex && (SNIPPET_ADVICE.includes(row.check_id) ||
+      (row.check_id === 'canonical-consistent' && row.reason === 'canonical_missing'))) return exempt(row, 'excluded_from_search');
+    if (html && aliasFinding(row) && canonicalElsewhere(page, pageUrl(page))) return exempt(row, 'canonical_alias');
+    return row;
+  });
+}

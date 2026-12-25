@@ -155,6 +155,14 @@ function installObservers() {
         if (block) parts.push(' ');
       }
       if (body) collectText(body);
+      // A short inline note the page's own style switches off (cafe24 <span class="displaynone">(해외배송 가능상품)</span>)
+      // is not shown to visitors. Mark it so the AI review leaves it out of the drawn HTML. Block panels that a click
+      // opens (tabs, FAQ answers) stay readable: their text is on the page.
+      if (body) for (const element of body.querySelectorAll('span,em,strong,small,b,i,sup,sub,label,font')) {
+        if ((element.textContent || '').trim().length <= 80 && getComputedStyle(element).display === 'none') {
+          element.setAttribute('data-ob-hidden', '');
+        }
+      }
       return {
         rendered_text: (body?.innerText ?? '').slice(0, 1024 * 1024),
         // The drawn page as HTML, so the AI review can read its main content the same way as fetched HTML.

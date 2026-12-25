@@ -1,7 +1,8 @@
 import { detectLocale } from '../config.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { contentMetaChecks } from './content-meta.mjs';
-import { accessBlocked, crawlIndexChecks, INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, pageUrl } from './crawl-index.mjs';
+import { accessBlocked, crawlIndexChecks, pageUrl } from './crawl-index.mjs';
+import { applyFindingGate } from './finding-gate.mjs';
 import { runFactsSieve } from './facts-sieve.mjs';
 import { fieldCwvCheck, ownerExportChecks, renderChecks } from './render-perf.mjs';
 import { pageSignalChecks } from './page-signals.mjs';
@@ -82,13 +83,7 @@ export async function runAllChecks({
     ...pageSignalChecks({ pages: readable.filter(page => !page.fetch_failed && (page.status ?? 200) < 400), sitemaps, enabled }),
     ...[field[0], ...field[1]].filter(Boolean),
   ].map(row => ({ ...CHECK_CATALOG[row.check_id], applicable: true, ...row }));
-  const excluded = new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.normalized_url));
-  for (const [i, row] of checks.entries()) {
-    if (excluded.has(row.normalized_url) && INDEX_ONLY_CHECKS.includes(row.check_id) && row.status !== 'pass') {
-      checks[i] = { ...row, status: 'pass', reason: 'excluded_from_search', severity: 'info', applicable: false,
-        excluded_status: row.status, excluded_reason: row.reason ?? null };
-    }
-  }
-  return { checks, anomalies: [...stored.anomalies, ...render.anomalies], siteChrome: stored.chromeLines,
+  const gated = applyFindingGate(checks, allPages);
+  return { checks: gated, anomalies: [...stored.anomalies, ...render.anomalies], siteChrome: stored.chromeLines,
     site_chrome_hash: stored.site_chrome_hash, inferredFacts: stored.inferred_summary };
 }

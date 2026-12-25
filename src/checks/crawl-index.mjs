@@ -1,6 +1,7 @@
 import { normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
+import { httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -100,7 +101,8 @@ export function accessBlocked(page) {
     Buffer.isBuffer(page.body) ? page.body.subarray(0, 8192).toString('utf8') : String(page.body ?? '');
   return CHALLENGE.test(body.slice(0, 8192));
 }
-const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) &&
+// A page that gave no answer (timeout, reset) is unknown, not broken: one dropped connection is no broken link.
+const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) && !unreachable(page) &&
   (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
 const SHARED_SUBPATH_HOSTS = /(?:^|\.)(?:wixsite\.com|github\.io|weebly\.com|webflow\.io|godaddysites\.com)$/i;
@@ -147,6 +149,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         const call = /^javascript:\s*([\w$.]+)\s*\(/i.exec(raw)?.[1] ?? '';
         const pageArg = !/down|file|attach|print/i.test(call) && [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
           .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
+          .filter(arg => !selfOrHome(arg, url))
           .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
             !/\/(?:download|downloads|filedown|file_down|attach(?:ment)?s?)(?:[/?#]|$)/i.test(arg));
         if (!pageArg) continue;
@@ -185,6 +188,10 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // A redirect the audit refused to follow (another site, HTTPS to HTTP, often a login page) was not observed.
     if (page.fetch_failed && page.redirect_to) {
       add('http-status-ok', page, 'unknown', 'redirect_not_followed', { redirect_to: page.redirect_to });
+      continue;
+    }
+    if (unreachable(page)) {
+      add('http-status-ok', page, 'unknown', 'no_response', { status: null });
       continue;
     }
     const error = String(page.error ?? page.reason ?? '');
@@ -256,7 +263,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const target = safeUrl(canonical);
     const canonicalPage = target && index.get(normalizeUrl(target));
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
-      target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
+      target.origin !== url.origin && !httpsUpgrade(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
         canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
     // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
     const isStart = page === pages[0];

@@ -34,6 +34,11 @@ const rubric = [
   'Each page\'s title and the site-wide information (shared header and footer) are given for reference only: do not',
   'judge or quote them, but never call something missing that is there.',
   'If the main content has not loaded (only a loading notice where it should be), answer unknown for every unit.',
+  'A blank a script fills in for visitors is not loaded content: an empty date or month ("< 년 월 >"), a {{...}} mark,',
+  '  or a "no posts" line on a board or calendar whose items are listed nowhere else on the page. Answer unknown for',
+  '  anything that depends on it.',
+  'Tabs or panels shown one at a time (a timetable per route, a menu per day) are separate lists: do not add them up',
+  '  or call two of them contradictory.',
   'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
 ].join('\n');
 // An AI verdict's weight in the problem list. Outdated or unsupported content misleads customers: urgent (P1).
@@ -141,15 +146,17 @@ function renderedTextFor(rendered) {
   return map;
 }
 
-// A shell page that was not drawn borrows the drawing of a page at the same address that was a shell too
+// A shell page that was not drawn borrows the drawing of a page at the same address whose shell is the same
 // (/inquiry?about=a and /inquiry?about=b), so the form both show reaches the AI without drawing each one.
 function siblingDrawing(page, pages, renderedTexts, siteChrome) {
   const shell = normalize(fetchedAiText(page.html ?? '', siteChrome));
   if (shell.length >= SHELL_CHARS) return undefined;
   for (const other of pages) {
     const drawn = renderedTexts.get(pageUrl(other));
+    // Only an identical shell is the same page waiting for its script: view.php?id=1 and view.php?id=2 are
+    // different products whose short HTML differs, and one product's drawing would put its name and price on the other.
     if (drawn?.rendered_html && other !== page && addressOf(other) === addressOf(page) &&
-      normalize(fetchedAiText(other.html ?? '', siteChrome)).length < SHELL_CHARS) return drawn;
+      normalize(fetchedAiText(other.html ?? '', siteChrome)) === shell) return drawn;
   }
   return undefined;
 }

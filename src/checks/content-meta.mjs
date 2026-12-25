@@ -2,6 +2,7 @@ import { normalizeUrl } from '../crawl.mjs';
 import { alternateLinks, anchorTexts, headingOutline, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
+import { canonicalElsewhere } from './page-context.mjs';
 
 const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
@@ -85,9 +86,18 @@ function sameName(a, b) {
   return short.length > 0 && short.filter(word => words.has(word)).length / short.length >= 0.75;
 }
 
+function shownStreet(address, compactText) {
+  const street = typeof address === 'object' && address ? address.streetAddress : null;
+  const value = normalizeFact('address', typeof street === 'string' ? street : '').replace(/ /g, '');
+  return value.length >= 4 && compactText.includes(value);
+}
+
 function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
   const seen = visibleFacts(html);
   const text = visibleText(html);
+  // The page's own words with spaces and marks removed: a claimed street address printed anywhere on the page
+  // (its header or footer included, which the labelled facts leave out) is the business's address, shown.
+  const compactText = normalizeFact('address', text).replace(/ /g, '');
   const visiblePrices = text.match(/(?:[$₩€£]\s*\d[\d,.]*|\d[\d,.]*\s*원)/g) ?? [];
   const price = value => {
     const number = String(value).match(/\d[\d,.]*/)?.[0];
@@ -124,6 +134,7 @@ function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
           // The business address shown on another page of the site (its footer, contact page) confirms the claim even
           // where this page lists other addresses (branches, partners, venues).
           if (key === 'address' && siteAddresses.some(visible => visible.includes(claim) || claim.includes(visible))) return false;
+          if (key === 'address' && shownStreet(node.address, compactText)) return false;
           return !actual.some(visible => visible === claim ||
             (key === 'address' && (visible.includes(claim) || claim.includes(visible))) ||
             (key === 'name' && sameName(visible, claim)) ||
@@ -148,7 +159,8 @@ function landingPage(page, startUrl) {
 
 // Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design; count them as one
 // page when looking for duplicate titles.
-const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|sort|order|orderby|sort_method)$/i;
+// Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).
+const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows)$/i;
 function listingKey(value) {
   const url = safeUrl(value);
   if (!url) return normalizeUrl(value);
@@ -167,7 +179,8 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
   for (const [page, title] of titles) {
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
-    occurrences.get(key).add(listingKey(pageUrl(page)));
+    // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
+    occurrences.get(key).add(listingKey(canonicalElsewhere(page, pageUrl(page)) ?? pageUrl(page)));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;

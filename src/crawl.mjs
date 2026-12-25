@@ -15,6 +15,10 @@ import { createAimdController, createTransport, fetchScoped } from './transport.
 export function normalizeUrl(raw, base) {
   const url = new URL(raw, base);
   url.hash = '';
+  // %ec and %EC are one byte: one case for escapes, so one address is not counted twice.
+  url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
+  // %ec and %EC are one byte: write escapes in one case so one address is not counted twice.
+  url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
   }
@@ -295,6 +299,9 @@ function sitemapLinks(xml) {
   const opening = new RegExp('<' + entry + '>', 'iy');
   const closing = new RegExp('</' + entry + '\\s*>', 'iy');
   const spacing = /\s*/y;
+  // Namespaced extensions (xhtml:link hreflang alternates, image:image, video:video, news:news) sit beside <loc>
+  // in valid sitemaps: they add to an entry and never change which pages it lists.
+  const extension = /<([a-z][\w.-]*:[\w.-]+)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/iy;
   const exact = [];
   let cursor = 0;
   function read(expression) {
@@ -308,13 +315,14 @@ function sitemapLinks(xml) {
   let verifiedStructure = true;
   while (body.slice(cursor).trim()) {
     if (!read(opening)) { verifiedStructure = false; break; }
+    while (read(extension)) { /* extension before <loc> */ }
     const match = read(loc);
     if (!match || (!match[1] && /&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[0-9a-f]+;)/i.test(match[2] ?? ''))) {
       verifiedStructure = false;
       break;
     }
     const location = (match[1] ?? decodeEntities(match[2])).trim();
-    while (read(field)) { /* core optional metadata does not affect membership */ }
+    while (read(field) || read(extension)) { /* optional metadata and extensions do not affect membership */ }
     if (!location || !read(closing)) { verifiedStructure = false; break; }
     exact.push(location);
   }
