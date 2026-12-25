@@ -9,7 +9,7 @@ import { crawlSite, normalizeUrl } from '../src/crawl.mjs';
 import { extractAiMarkdown } from '../src/html.mjs';
 import { buildJudgeQueue } from '../src/judge.mjs';
 import { fixExample } from '../src/report/fix-examples.mjs';
-import { reasonSummary } from '../src/report/json.mjs';
+import { buildReportJson, reasonSummary } from '../src/report/json.mjs';
 import { createScope } from '../src/scope.mjs';
 import { createTransport } from '../src/transport.mjs';
 
@@ -456,4 +456,26 @@ test('a fix example names the page in the scheme it was read with: an http-only 
     '<link rel="canonical" href="http://www.soochang.com/">');
   assert.equal(fixExample('canonical-consistent', 'ko', { page: 'https://shop.example/stay' }),
     '<link rel="canonical" href="https://shop.example/stay">');
+});
+
+test('the fix example uses the address the page answered at: an http link to an https site gets https, an http-only site keeps http', () => {
+  const report = buildReportJson({ target: { url: 'https://clinic.example/', class: 'production', engines: ['google'] },
+    pages: [{ url: 'https://clinic.example/', normalized_url: 'http://clinic.example/', status: 200 },
+      { url: 'http://old.example/', normalized_url: 'http://old.example/', status: 200 }],
+    scores: { planes: {}, clusters: [] },
+    clusters: [{ id: 'a', check_id: 'canonical-consistent', severity: 'P2', roi_score: 1, affected_urls: ['http://clinic.example/'] },
+      { id: 'b', check_id: 'canonical-consistent', severity: 'P2', roi_score: 1, affected_urls: ['http://old.example/'] }] });
+  assert.deepEqual(report.clusters.map(cluster => cluster.example_url), ['https://clinic.example/', 'http://old.example/']);
+});
+
+test('a page missing only og:type is told to add og:type; a page with no Open Graph still gets every tag', () => {
+  const only = [{ check_id: 'naver-og-complete', status: 'fail', evidence: { missing: ['og:type'] } }];
+  assert.match(reasonSummary(only, 'naver-og-complete', 'ko'), /og:type/);
+  assert.doesNotMatch(reasonSummary(only, 'naver-og-complete', 'ko'), /og:image/);
+  assert.equal(fixExample('naver-og-complete', 'ko', { page: origin + '/', missing: ['og:type'] }), '<meta property="og:type" content="website">');
+  const none = [{ check_id: 'naver-og-complete', status: 'fail', evidence: { missing: ['og:title', 'og:description', 'og:image', 'og:url', 'og:type'] } }];
+  assert.equal(reasonSummary(none, 'naver-og-complete', 'ko'), null);
+  for (const tag of ['og:title', 'og:description', 'og:url', 'og:image']) {
+    assert.ok(fixExample('naver-og-complete', 'ko', { page: origin + '/' }).includes(tag), tag);
+  }
 });

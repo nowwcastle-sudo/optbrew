@@ -88,8 +88,21 @@ function buildPrivateBrokenLinks(pages, checks) {
 // Broken images by page: the image path and status the site answered. Paths only; query strings stay out.
 // Some checks fail for different reasons that need different advice: a sitemap with almost no dates
 // must not be told to stop stamping one build time on every address.
+// Every Open Graph key some page lacks, in the check's order.
+export function ogMissing(checks = []) {
+  return [...new Set(checks.filter(item => item.check_id === 'naver-og-complete' && item.status === 'fail')
+    .flatMap(item => item.evidence?.missing ?? []))];
+}
+
 export function reasonSummary(checks = [], check_id, lang) {
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
+  // Name the keys that are missing when the pages have some of the preview already.
+  if (check_id === 'naver-og-complete') {
+    const missing = ogMissing(checks);
+    if (missing.length && !['og:title', 'og:description', 'og:url', 'og:image'].every(key => missing.includes(key))) return lang === 'ko'
+      ? '링크 공유 미리보기(오픈 그래프) 정보 중 ' + missing.join(', ') + '이(가) 빠졌습니다. 이미 있는 태그는 두고 빠진 태그만 더하세요.'
+      : 'The link preview (Open Graph) lacks ' + missing.join(', ') + '. Keep the tags already there and add only the missing ones.';
+  }
   // robots.txt already lists sitemaps: name the one that does not open instead of asking to publish one.
   if (check_id === 'robots-has-sitemap' && row?.reason === 'sitemap_invalid' && row.evidence?.broken?.length) {
     const declared = new Set(row.evidence.directives ?? []);
@@ -173,11 +186,20 @@ export function buildReportJson({
   });
   // A local repo means the source files are the place to fix; the builder's admin screen matters only without one.
   const site_platform = repoDir ? null : detectPlatform(pages);
+  // Checks name a page by the address the crawl asked for; a site that moves http to https serves it at another one.
+  // A pasteable example must use the address the page answered at, or it tells the owner to write http on an https site.
+  const servedAt = new Map();
+  for (const page of pages) {
+    const served = page.url ?? page.final_url ?? page.normalized_url;
+    for (const key of [page.normalized_url, page.final_url, page.url]) if (key && !servedAt.has(key)) servedAt.set(key, served);
+  }
   const reportClusters = clusters.map(({ id, check_id, cluster_id, severity, roi_score, affected_urls, fix_spec }) => {
     const lens = CHECK_CATALOG[check_id]?.lenses[0] ?? 'ai';
     const steps = site_platform && platformSteps(site_platform, check_id, 'ko');
+    const example_url = affected_urls?.length ? servedAt.get(affected_urls[0]) ?? affected_urls[0] : undefined;
     return {
-      id, check_id, cluster_id, severity, roi_score, affected_urls,
+      id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
+      ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? { missing_tags: ogMissing(checks) } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
       summary_ko: reasonSummary(checks, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
       summary_en: reasonSummary(checks, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,

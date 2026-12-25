@@ -39,8 +39,20 @@ const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|static-preview\.invalid)$/
 // {origin} and {page} become the checked site's own public address, in the scheme the page was read with: a canonical
 // that names https on a site whose https does not answer would send search engines to a dead address. A local preview
 // has no public address yet, so the owner fills in the placeholder.
-export function fixExample(checkId, lang = 'en', { page } = {}) {
-  const text = (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
+// One tag per Open Graph key, so a page missing only og:type is not told to add the four it already has.
+const OG_TAGS = {
+  ko: { 'og:title': '<meta property="og:title" content="페이지 제목">', 'og:description': '<meta property="og:description" content="한두 문장 설명">',
+    'og:url': '<meta property="og:url" content="{page}">', 'og:image': '<meta property="og:image" content="{origin}/대표사진.jpg">',
+    'og:type': '<meta property="og:type" content="website">', viewport: '<meta name="viewport" content="width=device-width, initial-scale=1">' },
+  en: { 'og:title': '<meta property="og:title" content="Page title">', 'og:description': '<meta property="og:description" content="One or two sentences">',
+    'og:url': '<meta property="og:url" content="{page}">', 'og:image': '<meta property="og:image" content="{origin}/main-photo.jpg">',
+    'og:type': '<meta property="og:type" content="website">', viewport: '<meta name="viewport" content="width=device-width, initial-scale=1">' },
+};
+
+export function fixExample(checkId, lang = 'en', { page, missing } = {}) {
+  const tags = checkId === 'naver-og-complete' && missing?.length ? OG_TAGS[lang === 'ko' ? 'ko' : 'en'] : null;
+  const text = tags && missing.every(key => tags[key]) ? missing.map(key => tags[key]).join(' ')
+    : (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
   if (!text) return null;
   let url = null;
   try { url = page ? new URL(page) : null; } catch {}
