@@ -88,7 +88,10 @@ function rankFile(file, search) {
   const { layer, parts, tokens } = search;
   if (layer === 'edge_or_external' && !edge.test(file.path)) return null;
   const filePath = file.path.toLowerCase();
-  const route = [...parts].some(part => filePath.split(/[/.]/).includes(part));
+  // A route part keeps its extension (contact.html); match it whole, or by its name without the extension.
+  const segments = filePath.split(/[/.]/);
+  const route = [...parts].some(part => segments.includes(part) || segments.includes(part.replace(/\.[a-z0-9]{1,5}$/, '')) ||
+    filePath === part || filePath.endsWith('/' + part));
   const weight = layer === 'edge_or_external' ? 10 : layer === 'global' ? global.test(filePath) ? 10 : 0 :
     layer === 'template' ? (templates.test(filePath) ? 5 : 0) + (route ? 4 : 0) :
       route ? content.test(filePath) || templates.test(filePath) ? 10 : 5 : 0;

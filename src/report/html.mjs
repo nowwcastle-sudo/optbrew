@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
+import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 
 function viewer() {
   'use strict';
-  const { report, translations, initialLang, version } = JSON.parse(document.getElementById('optbrew-data').textContent);
+  const { report, translations, initialLang, version, howTo = {} } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
   const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
@@ -761,6 +762,8 @@ function viewer() {
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
     const platformSteps = fix['platform_steps_' + lang];
+    const how = howTo[fix.check_id]?.[lang];
+    if (how && !(platformSteps && report.site_platform)) content.append(el('p', how, 'fix-summary'));
     if (platformSteps && report.site_platform) content.append(el('p', (lang === 'ko' ? report.site_platform.name_ko + '에서 고치는 곳: ' :
       'Where to fix in ' + report.site_platform.name_en + ': ') + platformSteps, 'fix-summary'));
     if (fix.check_id === 'internal-links-healthy') {
@@ -1721,7 +1724,12 @@ summary::marker { color: var(--primary); }
 export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
-  const data = safeJson({ report, translations: { ko, en }, initialLang, version: VERSION });
+  // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
+  const howFor = (id, l) => isHostSetting(id) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l) : null;
+  const howTo = Object.fromEntries((report.clusters ?? []).map(fix => [fix.check_id, { ko: howFor(fix.check_id, 'ko'), en: howFor(fix.check_id, 'en') }])
+    .filter(([, how]) => how.ko));
+  const data = safeJson({ report, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +

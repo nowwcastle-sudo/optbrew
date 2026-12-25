@@ -111,8 +111,8 @@ export function compareCitations(before, after) {
 }
 
 const ENGINE_NAME = {
-  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
-  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
+  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', agy: 'Antigravity(agy)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
+  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', agy: 'Antigravity (agy)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
 };
 
 export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
@@ -126,7 +126,23 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
     ? `- 결과 · 질문 ${s.asked}개 중 ${s.cited}개 답변이 이 사이트를 출처로 인용했습니다. 링크 없이 이름만 나온 답변은 ${s.mentioned_only}개입니다.`
     : `- Result · ${s.cited} of ${s.asked} answers cited this site as a source; ${s.mentioned_only} named it without a link.`);
   if (s.failed) lines.push(ko ? `- 묻지 못한 질문 · ${s.failed}개` : `- Not asked · ${s.failed}`);
+  if (result.brand_terms?.length) lines.push((ko ? '- 이름으로 찾은 말 · ' : '- Names searched for · ') + result.brand_terms.join(', ') +
+    (ko ? ' (다른 이름은 `--brand "가게 이름"`으로 주세요)' : ' (give other names with `--brand "Business name"`)'));
   lines.push('');
+  if (s.asked && s.cited < s.asked) {
+    lines.push(ko ? '## 인용되게 하려면' : '## To get cited', '');
+    lines.push(...(ko ? [
+      '- AI는 위 「대신 인용된 곳」을 읽고 답합니다. 그곳(지도·블로그·리뷰 사이트)에 가게 이름·주소·사이트 주소가 정확히 올라가 있는지 확인하세요.',
+      '- 사이트 첫 페이지 글에 손님 질문의 낱말(지역·업종·대표 메뉴나 서비스·가격·영업시간)을 그대로 쓰세요.',
+      '- `optbrew <사이트> --ai auto`로 콘텐츠 검사를 돌리면 AI가 읽기 어려운 곳을 짚어 줍니다.',
+      '- 고친 뒤 몇 주 지나 `--baseline`으로 같은 질문을 다시 물어 변화를 보세요. AI가 새 내용을 읽기까지 시간이 걸립니다.',
+    ] : [
+      '- The AI answers from the "Cited instead" sites above. Check that your name, address and site link are correct there (maps, blogs, review sites).',
+      '- Use the words of the customer question (place, trade, main product or service, price, hours) in your home page text.',
+      '- Run `optbrew <site> --ai auto` for the content checks; they point out what an AI finds hard to read.',
+      '- A few weeks after a fix, ask the same questions with `--baseline`. AI engines take time to read new content.',
+    ]), '');
+  }
   if (result.change) {
     const c = result.change;
     lines.push(ko ? '## 지난 확인과 비교' : '## Since the last check', '');
@@ -147,7 +163,7 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
     if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
     // The start of the answer shows which businesses the AI recommended instead. It is web text: shown, never followed.
-    if (row.answer_excerpt) lines.push((ko ? '- 답변 앞부분 · ' : '- Start of the answer · ') + String(row.answer_excerpt).replace(/[<>`|]/g, ' ').slice(0, 300));
+    if (row.answer_excerpt) lines.push((ko ? '- 답변 앞부분 · ' : '- Start of the answer · ') + String(row.answer_excerpt).replace(/[<>`|]/g, ' ').replace(/^([\s\S]{300})[\s\S]+$/, '$1…'));
     lines.push('');
   }
   const naverRows = result.rows.filter(row => row.engine === 'naver');

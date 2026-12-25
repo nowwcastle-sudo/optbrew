@@ -221,7 +221,7 @@ export const messages = {
     'content-dates-present': ['글 작성·수정일', '글(Article) 구조화 데이터에 올바른 datePublished와 dateModified를 넣고 내용이 바뀔 때 dateModified를 갱신하세요.'],
     'sitemap-lastmod': ['사이트맵 수정일', '사이트맵의 각 주소에 실제 내용이 바뀐 날짜를 lastmod로 넣으세요. 배포 시각을 모든 주소에 같게 넣지 마세요.'],
     'images-alt-present': ['이미지 대체 텍스트', '내용을 전하는 이미지에 alt 설명을 넣으세요. 꾸밈용 이미지는 alt=""로 두세요.'],
-    'mobile-viewport': ['휴대폰 화면 설정', 'width=device-width viewport를 두고 확대를 막는 user-scalable=no·maximum-scale을 지우세요. 휴대폰용 m. 사이트를 따로 둔다면 PC 페이지에 <link rel="alternate" media="only screen and (max-width: 640px)">로 그 주소를 알리세요.'],
+    'mobile-viewport': ['휴대폰 화면 설정', '각 페이지 <head>에 width=device-width viewport 줄을 넣으세요. 이미 있으면 확대를 막는 user-scalable=no·maximum-scale만 지우세요. 휴대폰용 m. 사이트를 따로 둔다면 PC 페이지에 <link rel="alternate" media="only screen and (max-width: 640px)">로 그 주소를 알리세요.'],
     'https-secure': ['보안 연결(HTTPS)', '페이지와 이미지·스크립트를 모두 https 주소로 제공하세요.'],
     'html-lang-declared': ['페이지 언어 표시', '<html lang>에 본문 언어(한국어는 ko)를 정확히 적으세요.'],
     'lcp-image-eager': ['첫 화면 큰 이미지 지연 로딩', '첫 화면에서 가장 큰 이미지의 loading="lazy"를 지우고 fetchpriority="high"를 넣으세요.'],

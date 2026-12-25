@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onPath, run } from './judge-runner.mjs';
-import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize } from './cite.mjs';
+import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize, brandTerms } from './cite.mjs';
 
 export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'agy', 'anthropic']);
 const TIMEOUT_MS = 240_000;
@@ -157,7 +157,13 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
   brand, lang = 'ko', env = process.env, ask, fetchImpl, now = () => new Date(), onQuestion } = {}) {
   const host = siteHost(url);
   if (!host) throw new CiteError('Invalid site URL: ' + url);
-  if (!runner && !naverPages.length) {
+  if (runner && runner !== 'anthropic' && !ask && !onPath(runner, env)) {
+    throw new CiteError(lang === 'ko'
+      ? `${runner} 명령을 찾지 못했습니다. ${runner}를 설치하고 로그인한 뒤 다시 실행하거나, --ai auto로 있는 도구를 고르게 하세요.`
+      : `The ${runner} command was not found. Install and sign in to ${runner}, or use --ai auto to pick one that is installed.`);
+  }
+  // With --ai none and --question, only the Naver addresses to open by hand are written.
+  if (!runner && !naverPages.length && !questions.length) {
     throw new CiteError(lang === 'ko'
       ? 'AI 답변을 받을 도구가 없습니다. 로그인한 claude, codex 또는 agy 명령을 설치하거나, ANTHROPIC_API_KEY를 설정하거나, 저장한 네이버 검색 페이지를 --naver-html로 주세요.'
       : 'No answer engine found. Install a signed-in claude, codex or agy command, set ANTHROPIC_API_KEY, or pass a saved Naver search page with --naver-html.');
@@ -189,7 +195,7 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
       ? { engine: 'naver', question, ...judgeAnswer({ sources: briefing.sources, host, brand }) }
       : { engine: 'naver', question, error: lang === 'ko' ? '이 페이지에는 AI 브리핑이 없습니다' : 'No AI Briefing on this page' });
   }
-  const result = { version: CITE_VERSION, site: url, host, checked_at: now().toISOString(), runner, rows,
+  const result = { version: CITE_VERSION, site: url, host, checked_at: now().toISOString(), runner, rows, brand_terms: brandTerms({ host, brand }),
     summary: summarize(rows), naver_links: asked.map(question => ({ question, url: naverSearchUrl(question) })) };
   if (baseline) result.change = compareCitations(baseline, result);
   return result;

@@ -221,7 +221,7 @@ export const messages = {
     'content-dates-present': ['Article dates', 'Give Article structured data a valid datePublished and dateModified, and update dateModified when the content changes.'],
     'sitemap-lastmod': ['Sitemap last-modified dates', 'Give each sitemap URL a lastmod from its real last content change, not one build time for every URL.'],
     'images-alt-present': ['Image alternative text', 'Describe meaningful images with alt text; mark decorative images with alt="".'],
-    'mobile-viewport': ['Mobile viewport', 'Declare a width=device-width viewport and remove user-scalable=no or a low maximum-scale. If phones get a separate m. site, name it on the desktop page with <link rel="alternate" media="only screen and (max-width: 640px)">.'],
+    'mobile-viewport': ['Mobile viewport', 'Add a width=device-width viewport line to each page <head>; if one exists, only remove user-scalable=no or a low maximum-scale. If phones get a separate m. site, name it on the desktop page with <link rel="alternate" media="only screen and (max-width: 640px)">.'],
     'https-secure': ['Secure connection (HTTPS)', 'Serve the page and its images and scripts over https.'],
     'html-lang-declared': ['Page language', 'Declare the content language accurately in <html lang>.'],
     'lcp-image-eager': ['Lazy-loaded largest image', 'Remove loading="lazy" from the largest above-the-fold image and add fetchpriority="high".'],
