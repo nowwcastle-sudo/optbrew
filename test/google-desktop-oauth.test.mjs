@@ -70,6 +70,21 @@ test('CLI refuses to start consent from noninteractive input',async()=>{
  assert.notEqual(result.status,0);assert.match(result.stderr,/interactive terminal/i);
 });
 
+test('CLI Google site connection stops before prompts or files until the public app is verified',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const {mkdtemp,readdir}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const cli=fileURLToPath(new URL('../bin/optbrew.mjs',import.meta.url));
+ const cwd=await mkdtemp(join(tmpdir(),'optbrew-public-google-'));
+ const result=spawnSync(process.execPath,[cli,'performance','--site','https://example.com/','--provider','ga4',
+   '--start','2026-12-10','--end','2026-12-11','--out','never-created','--lang','ko'],{cwd,encoding:'utf8'});
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/Google의 앱 확인/);assert.match(result.stderr,/--import/);
+ assert.doesNotMatch(result.stderr,/interactive terminal/i);
+ assert.deepEqual(await readdir(cwd),[]);
+});
+
 test('public Desktop OAuth config can use PKCE without a client secret; only approved public config is default',async()=>{
  const {desktopClientConfig}=await import('../src/performance/google-desktop-oauth.mjs');
  const {publicGoogleClientConfig}=await import('../src/performance/google-public-client.mjs');
