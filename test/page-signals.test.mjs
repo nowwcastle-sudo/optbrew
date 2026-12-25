@@ -6,6 +6,7 @@ import {
   articleDateIssues, imagesWithoutAlt, insecureIssue, languageIssue, sitemapLastmodIssue, snippetDirectives, viewportIssue,
 } from '../src/checks/page-signals.mjs';
 import { renderChecks } from '../src/checks/render-perf.mjs';
+import { applyFindingGate } from '../src/checks/finding-gate.mjs';
 
 const origin = 'https://example.kr';
 const page = (path, html, extra = {}) => ({
@@ -129,4 +130,14 @@ test('broken image: an image the site answers with an error fails (P1 in the fir
   const rows = checks.filter(row => row.check_id === 'images-load');
   assert.deepEqual(rows.map(row => [row.url, row.status, row.severity]),
     [[origin + '/a', 'fail', 'P1'], [origin + '/b', 'fail', 'P2'], [origin + '/c', 'pass', undefined]]);
+});
+
+test('a lazy picture only a little larger than the text drawn without the site\'s fonts is one to check by eye; a far larger one stays a finding', () => {
+  const pages = [page('/a', '<p>a</p>'), page('/b', '<p>b</p>')];
+  const record = (path, size, text_size) => ({ url: origin + path, renderedChars: 10, rawChars: 10, unloaded_styles: 2,
+    lcp_element: { tag: 'img', loading: 'lazy', src: origin + '/hero.jpg', fetchpriority: null, size, text_size } });
+  const { checks } = renderChecks({ pages, rendered: { available: true, rendered: [record('/a', 105000, 99000), record('/b', 158000, 68000)] } });
+  const { checks: kept, review } = applyFindingGate(checks, pages);
+  assert.deepEqual(review.filter(row => row.check_id === 'lcp-image-eager').map(row => row.url), [origin + '/a']);
+  assert.deepEqual(kept.filter(row => row.check_id === 'lcp-image-eager' && row.status === 'fail').map(row => row.url), [origin + '/b']);
 });

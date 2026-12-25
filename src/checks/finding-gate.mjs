@@ -20,7 +20,10 @@ import { adminLogin, canonicalElsewhere, languageVersions, loginPage } from './p
 export const REVIEW_ONLY_CHECKS = Object.freeze(['naver-channels-marked', 'sitemap-lastmod']);
 // One reason of a check that stays: a page that has its H1 but skips a level below it (H1, then H3). Search engines do
 // not rank on heading order, so it is worth a look, not a fix. A page with no H1 stays on the fix list.
-export const REVIEW_ONLY_REASONS = Object.freeze({ 'heading-h1-structure': ['heading_level_skipped'] });
+// A lazy picture read as the largest element on a page whose fonts or stylesheets were not loaded (13th batch:
+// the heading visitors see in a web font was larger) is worth a look, not a fix.
+export const REVIEW_ONLY_REASONS = Object.freeze({ 'heading-h1-structure': ['heading_level_skipped'],
+  'lcp-image-eager': ['lcp_image_lazy_styles_unloaded'] });
 const reviewOnly = row => REVIEW_ONLY_CHECKS.includes(row.check_id) ||
   (REVIEW_ONLY_REASONS[row.check_id] ?? []).includes(row.reason);
 
