@@ -277,3 +277,14 @@ test('a 200 "One moment, please" bot-check screen is not the page; a page that o
   assert.equal(audit.checks.find(row => row.check_id === 'http-status-ok' && row.url === origin + '/a').status, 'unknown');
   assert.ok(on('/c').includes('meta-description-valid'));
 });
+
+test('a share button carrying a post that an ordinary link reaches hides nothing; a script-only page is still hidden', async () => {
+  const list = '<a href="/post/21">Post 21</a>' +
+    '<a href="javascript:kakaotalkMeSend(\'https://shop.example/post/21\')">Send</a>' +
+    '<a href="javascript:goPage(\'/news\')">news</a>';
+  const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1>' + list + '<p>' + text + '</p></body></html>', { depth: 0 });
+  const post = page('/post/21', doc('<title>Post 21</title>', '<h1>Post 21</h1><p>' + text + '</p>'));
+  const audit = await runAllChecks({ pages: [home, post], config });
+  const issues = rows(audit, 'internal-links-healthy').flatMap(row => row.evidence?.issues ?? []);
+  assert.deepEqual(issues.map(issue => issue.href), ["javascript:goPage('/news')"]);
+});

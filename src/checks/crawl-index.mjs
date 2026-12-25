@@ -148,13 +148,19 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         // A file argument (doImgPop('/upload/a.jpg'), a PDF or vCard download) is a popup or download, not a page.
         // A download call (file_download('/board/download/21'), fileDown(...)) hands over a file, whatever the address looks like.
         const call = /^javascript:\s*([\w$.]+)\s*\(/i.exec(raw)?.[1] ?? '';
-        const pageArg = !/down|file|attach|print/i.test(call) && [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
+        const pageArgs = /down|file|attach|print/i.test(call) ? [] : [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
           .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
           .filter(arg => !selfOrHome(arg, url))
-          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
+          .filter(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
             !/\/(?:download|downloads|filedown|file_down|attach(?:ment)?s?)(?:[/?#]|$)/i.test(arg));
-        if (!pageArg) continue;
-        issues.push({ reason: 'javascript_link', href: link.href });
+        if (!pageArgs.length) continue;
+        // A page that an ordinary link also reaches is not hidden (a share button passing a post's address): kept
+        // here with its targets and dropped below once every page's ordinary links are known.
+        const targets = pageArgs.map(arg => safeUrl(arg, url)).filter(Boolean).map(target => {
+          const record = index.get(normalizeUrl(target));
+          return record ? normalizeUrl(pageUrl(record)) : normalizeUrl(target);
+        });
+        issues.push({ reason: 'javascript_link', href: link.href, targets });
         continue;
       }
       if (link.url === null) {
@@ -280,7 +286,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       // Step 2-1 puts sitemap-discovered pages at depth zero.
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
       const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
-      const issues = pageLinks.get(page) ?? [];
+      const issues = (pageLinks.get(page) ?? []).filter(issue => issue.reason !== 'javascript_link' ||
+        !issue.targets.length || !issue.targets.every(target => incoming.has(target)))
+        .map(({ targets, ...issue }) => issue);
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       // javascript: links still work for visitors; only links that lead nowhere are broken.
       const scriptOnly = issues.length && issues.every(issue => ['javascript_link', 'malformed_link'].includes(issue.reason));
