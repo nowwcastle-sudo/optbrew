@@ -102,3 +102,28 @@ test('--obey-robots keeps the crawl out of disallowed pages; the default own-sit
   assert.ok(!(await crawl(true)).includes('shop.example/private'));
   assert.ok((await crawl(false)).includes('shop.example/private'));
 });
+
+test('a sitemap page is not called an orphan when the menus are built from client-side link templates', async () => {
+  const home = links => page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1>' + links + '<p>' + text + '</p></body></html>',
+    { depth: 0 });
+  const listed = page('/guarantee', '<html><head><title>Guarantee</title></head><body><h1>Guarantee</h1><p>' + text + '</p></body></html>',
+    { from_sitemap: true });
+  const audit = async links => {
+    const pages = [home(links), listed];
+    return runAllChecks({ pages, config, discoveredCount: pages.length });
+  };
+  const templated = await audit('<a href="{{landingUrl}}">menu</a>');
+  assert.equal(rows(templated, 'internal-links-healthy').length, 0);
+  const plain = await audit('<a href="/about">about</a>');
+  assert.equal(rows(plain, 'internal-links-healthy').find(row => row.url.endsWith('/guarantee'))?.reason, 'orphan_sitemap_page');
+});
+
+test('JSON-LD address: a page listing other places does not contradict it, one different address does', async () => {
+  const ld = '<script type="application/ld+json">{"@type":"LocalBusiness","name":"Shop","address":"강원도 철원군 동송읍 창동로 2409-1"}</script>';
+  const html = body => '<html><head><title>Shop</title>' + ld + '</head><body><h1>Shop</h1>' + body + '<p>' + text + '</p></body></html>';
+  const partners = await runAllChecks({ pages: [page('/', html('<p>주소: 강원도 철원군 동송읍 학마을길 4</p>' +
+    '<p>주소: 강원 철원군 동송읍 한탄강길 189</p>'), { depth: 0 })], config });
+  assert.equal(rows(partners, 'jsonld-valid-truth').length, 0);
+  const moved = await runAllChecks({ pages: [page('/', html('<p>주소: 강원 철원군 동송읍 한탄강길 189</p>'), { depth: 0 })], config });
+  assert.equal(rows(moved, 'jsonld-valid-truth').length, 1);
+});

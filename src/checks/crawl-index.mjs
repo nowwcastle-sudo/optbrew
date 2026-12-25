@@ -129,13 +129,16 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   const incoming = new Set();
   const pageLinks = new Map();
   const needLinks = enabled('internal-links-healthy');
+  // A page whose links are client-side templates ({{landingUrl}}) builds its menus in the browser: the raw HTML shows
+  // only part of the link graph, so a sitemap page no raw link reaches is not known to be an orphan.
+  let scriptBuiltLinks = false;
   if (needLinks) for (const page of htmlPages) {
     const url = safeUrl(pageUrl(page));
     if (!url) continue;
     const issues = [];
     for (const link of anchorTexts(page.html, url)) {
       const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
-      if (templateHref(link.href) || templateHref(raw)) continue;
+      if (templateHref(link.href) || templateHref(raw)) { scriptBuiltLinks = true; continue; }
       if (/^javascript:/i.test(raw)) {
         // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
         // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
@@ -268,7 +271,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       const isSeed = start && [page.normalized_url, key].includes(normalizeUrl(start));
       // Step 2-1 puts sitemap-discovered pages at depth zero.
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
-      const orphan = crawlComplete && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
+      const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
       const issues = pageLinks.get(page) ?? [];
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       // javascript: links still work for visitors; only links that lead nowhere are broken.
