@@ -25,6 +25,34 @@ export function extractUrls(text) {
   return [...found];
 }
 
+// Links an answer gives as its sources: markdown link targets, "[1]: url" notes, and every URL under a
+// sources heading ("SOURCES:", "### 출처", "참고:"). A bare address written in the prose is not a source:
+// "the answer wrote the site's address" and "the answer cited the site" are told apart.
+const SOURCES_HEAD = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(?:sources?|references?|citations?|출처|참고(?:\s*자료)?|인용)(?:\s*(?:urls?|링크))?\s*(?:\*\*)?\s*(?:[:：]|$)/i;
+export function linkedUrls(text) {
+  const found = new Set();
+  const add = raw => { try { found.add(new URL(trimUrl(raw)).href); } catch {} };
+  let inSources = false;
+  for (const line of String(text ?? '').split('\n')) {
+    if (SOURCES_HEAD.test(line)) inSources = true;
+    else if (/^\s*#{1,6}\s/.test(line)) inSources = false;
+    for (const match of line.matchAll(/\]\((https?:\/\/[^\s)]+)\)/g)) add(match[1]);
+    const note = /^\s*\[\d+\]:\s*(https?:\/\/\S+)/.exec(line);
+    if (note) add(note[1]);
+    if (inSources) for (const url of extractUrls(line)) found.add(url);
+  }
+  return [...found];
+}
+
+// Answer engines that hand out their sources through a redirect (agy/Gemini: vertexaisearch.cloud.google.com).
+// Such a link names no site until it is resolved; cite-runner resolves it before judging.
+export function isRedirectLink(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname === 'vertexaisearch.cloud.google.com' && parsed.pathname.startsWith('/grounding-api-redirect/');
+  } catch { return false; }
+}
+
 export function belongsTo(url, host) {
   const own = siteHost(url);
   return Boolean(own && host && (own === host || own.endsWith('.' + host)));
@@ -40,22 +68,27 @@ export function brandTerms({ host, brand }) {
   return [...new Set(terms)];
 }
 
-export function judgeAnswer({ text = '', sources = [], host, brand }) {
-  const urls = [...new Set([...sources, ...extractUrls(text)])];
-  const own = urls.filter(url => belongsTo(url, host));
+// sources: links the engine reported (already resolved); unresolved: redirect links that could not be resolved.
+export function judgeAnswer({ text = '', sources = [], host, brand, unresolved = 0 }) {
+  const linked = [...new Set([...sources, ...linkedUrls(text)])].filter(url => !isRedirectLink(url));
+  const written = extractUrls(text).filter(url => !isRedirectLink(url) && !linked.includes(url));
+  const own = linked.filter(url => belongsTo(url, host));
   const lower = text.toLowerCase();
   const mentioned = brandTerms({ host, brand }).some(term => lower.includes(term.toLowerCase()));
   const others = new Map();
-  for (const url of urls) {
+  for (const url of linked) {
     const other = siteHost(url);
     if (other && !belongsTo(url, host)) others.set(other, (others.get(other) ?? 0) + 1);
   }
   return {
     cited: own.length > 0,
     mentioned,
+    // The site's address appears in the answer text, but not as one of its sources.
+    address_written: !own.length && written.some(url => belongsTo(url, host)),
     cited_urls: own,
     other_sites: [...others.keys()].slice(0, 10),
-    source_count: urls.length,
+    source_count: linked.length + unresolved,
+    ...(unresolved ? { unresolved_sources: unresolved } : {}),
   };
 }
 
@@ -80,7 +113,10 @@ export function summarize(rows) {
   return {
     asked: asked.length,
     cited: asked.filter(row => row.cited).length,
-    mentioned_only: asked.filter(row => !row.cited && row.mentioned).length,
+    // Not cited, but some sources could not be checked: not counted as "not cited".
+    unsure: asked.filter(row => !row.cited && row.unresolved_sources).length,
+    address_only: asked.filter(row => !row.cited && !row.unresolved_sources && row.address_written).length,
+    mentioned_only: asked.filter(row => !row.cited && !row.unresolved_sources && !row.address_written && row.mentioned).length,
     failed: rows.length - asked.length,
   };
 }
@@ -123,8 +159,10 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
   lines.push((ko ? '- 사이트 · ' : '- Site · ') + result.site);
   lines.push((ko ? '- 확인 시각 · ' : '- Checked · ') + result.checked_at);
   lines.push(ko
-    ? `- 결과 · 질문 ${s.asked}개 중 ${s.cited}개 답변이 이 사이트를 출처로 인용했습니다. 링크 없이 이름만 나온 답변은 ${s.mentioned_only}개입니다.`
-    : `- Result · ${s.cited} of ${s.asked} answers cited this site as a source; ${s.mentioned_only} named it without a link.`);
+    ? `- 결과 · 질문 ${s.asked}개 중 ${s.cited}개 답변이 이 사이트를 출처로 인용했습니다. 출처가 아니라 답변 글에 사이트 주소만 적힌 답변은 ${s.address_only ?? 0}개, 링크 없이 이름만 나온 답변은 ${s.mentioned_only}개입니다.` +
+      (s.unsure ? ` 출처를 확인하지 못해 인용 여부를 정하지 못한 답변은 ${s.unsure}개입니다.` : '')
+    : `- Result · ${s.cited} of ${s.asked} answers cited this site as a source; ${s.address_only ?? 0} wrote its address in the text but not as a source; ${s.mentioned_only} named it without a link.` +
+      (s.unsure ? ` For ${s.unsure}, some sources could not be checked, so citation is undecided.` : ''));
   if (s.failed) lines.push(ko ? `- 묻지 못한 질문 · ${s.failed}개` : `- Not asked · ${s.failed}`);
   if (result.brand_terms?.length) lines.push((ko ? '- 이름으로 찾은 말 · ' : '- Names searched for · ') + result.brand_terms.join(', ') +
     (ko ? ' (다른 이름은 `--brand "가게 이름"`으로 주세요)' : ' (give other names with `--brand "Business name"`)'));
@@ -160,7 +198,10 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
     if (row.error) { lines.push((ko ? '- 묻지 못함 · ' : '- Not asked · ') + row.error, ''); continue; }
     lines.push(row.cited
       ? (ko ? '- 인용됨 · ' : '- Cited · ') + row.cited_urls.join(', ')
+      : row.unresolved_sources ? (ko ? `- 정하지 못함 · 출처 ${row.unresolved_sources}개를 확인하지 못했습니다. 그중에 이 사이트가 있을 수 있습니다.` : `- Undecided · ${row.unresolved_sources} sources could not be checked; this site may be among them.`)
+      : row.address_written ? (ko ? '- 주소만 적힘 · 답변 글에 사이트 주소가 있지만 출처 링크는 아닙니다' : '- Address only · the answer writes the site address, but not as a source')
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
+    if (row.cited && row.unresolved_sources) lines.push(ko ? `- 확인 못 한 출처 · ${row.unresolved_sources}개` : `- Sources not checked · ${row.unresolved_sources}`);
     if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
     if (row.sources_from_text) lines.push(ko ? '- 출처 확인 · 답변 글에 적힌 링크입니다. 실제 검색으로 연 곳인지 기억으로 쓴 곳인지는 구분하지 못합니다.'
       : '- Sources · links written in the answer; whether the search opened them or the model wrote them from memory is not known.');

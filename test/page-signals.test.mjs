@@ -107,3 +107,16 @@ test('LCP image: lazy loading the largest painted image fails, an eager one pass
   assert.deepEqual(lcp.map(row => [row.url, row.status, row.reason ?? null]),
     [[origin + '/a', 'fail', 'lcp_image_lazy'], [origin + '/b', 'pass', null]]);
 });
+
+test('broken image: an image the site answers with an error fails (P1 in the first screen); a page without one passes', () => {
+  const pages = [page('/a', '<p>a</p>'), page('/b', '<p>b</p>'), page('/c', '<p>c</p>')];
+  const record = (path, broken_images) => ({ url: origin + path, renderedChars: 10, rawChars: 10, broken_images });
+  const { checks } = renderChecks({ pages, rendered: { available: true, rendered: [
+    record('/a', [{ src: origin + '/hero.jpg', status: 404, first_screen: true }]),
+    record('/b', [{ src: origin + '/footer.png', status: 404, first_screen: false }]),
+    record('/c', []),
+  ] } });
+  const rows = checks.filter(row => row.check_id === 'images-load');
+  assert.deepEqual(rows.map(row => [row.url, row.status, row.severity]),
+    [[origin + '/a', 'fail', 'P1'], [origin + '/b', 'fail', 'P2'], [origin + '/c', 'pass', undefined]]);
+});

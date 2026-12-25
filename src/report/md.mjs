@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
+import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
+import { problemChanges, problemsOf } from './problems.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -18,7 +19,6 @@ function code(value) {
 }
 const finish = lines => lines.join('\n') + '\n';
 const score = (plane, m) => plane?.score ?? m.unknown;
-const rank = report => [...report.clusters].sort((a, b) => b.roi_score - a.roi_score);
 const knownText = (map, key) => Object.hasOwn(map ?? {}, key) ? map[key] : literal(key);
 function route(value, report) {
   try {
@@ -29,16 +29,6 @@ function route(value, report) {
     if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !/[<>\[\]!`"\s]/u.test(value)) return code(value);
   } catch {}
   return literal(value);
-}
-function groupedFindings(report) {
-  const groups = new Map();
-  for (const fix of rank(report)) {
-    const key = JSON.stringify([fix.check_id,fix.severity]);
-    const group = groups.get(key) ?? [];
-    group.push(fix);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
 }
 const checkTitle = (fix,m) => Object.hasOwn(m.checks,fix.check_id) ? m.checks[fix.check_id][0] : literal(fix.check_id);
 // A report may be supplied by the caller, so do not trust a summary unless it exactly matches our dictionary.
@@ -85,21 +75,12 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
   if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
     (m[comparison.score_comparison] ?? m.unknown));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
-  // Name each finding by its kind of problem, counted over page groups; the group ids stay in compare.json.
-  const findings = rows => {
-    const counts = new Map();
-    for (const row of rows) {
-      const [, check] = String(row).split('|');
-      // Names from the dictionary are our own text; anything else is escaped.
-      const label = check && m.checks?.[check] ? m.checks[check][0] : literal(check ?? row);
-      counts.set(label, (counts.get(label) ?? 0) + 1);
-    }
-    return [...counts].map(([label, n]) => '- ' + label + (n > 1 ? ' ×' + n : ''));
-  };
   const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
-  for (const key of ['resolved_clusters', 'new_clusters', 'persisting_clusters', 'common_urls']) {
-    const rows = comparison[key];
-    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...(key === 'common_urls' ? rows.map(row => '- ' + url(row)) : findings(rows)));
+  // Counted in problems, like the terminal; the page-group keys stay in compare.json.
+  const changes = problemChanges(comparison);
+  const named = check => '- ' + (check && m.checks?.[check] ? m.checks[check][0] : literal(check));
+  for (const [key, rows] of [['resolved_clusters', changes.fixed], ['new_clusters', changes.added], ['persisting_clusters', changes.left], ['common_urls', comparison.common_urls]]) {
+    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...(key === 'common_urls' ? rows.map(row => '- ' + url(row)) : rows.map(named)));
   }
   if (comparison.citations) lines.push('', ...citationLines(comparison.citations, lang));
   return finish(lines);
@@ -135,7 +116,7 @@ function readinessLine(state, lang) {
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const staticFiles = report.target.preview_source === 'static_files';
-  const groups = groupedFindings(report);
+  const problems = problemsOf(report);
   const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
     '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang), ''];
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
@@ -147,15 +128,13 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     for (const warning of handoff.warnings ?? []) lines.push('- ' + m.sitebrew[warning.code]);
     lines.push('');
   }
-  lines.push(...customerPaths(report, lang), '## ' + (lang === 'ko' ? '확인된 문제 유형' : 'Confirmed finding types'), '',
-    lang === 'ko' ? '링크 오류는 고객 이동 경로, 메타 설명은 검색 결과 안내를 확인하는 검사입니다. 같은 기술 등급이어도 사업 영향은 다릅니다. 같은 검사 유형으로 묶었으며 원인이 같다는 뜻은 아닙니다.' :
-    'Link checks concern navigation; description checks concern search-result information. The same technical severity does not establish equal business impact. Grouped by check type, not assumed to share a root cause.', '');
-  for (const group of groups) {
-    const first=group[0];
-    const affected=new Set(group.flatMap(fix=>fix.affected_urls??[])).size;
-    lines.push('- **' + checkTitle(first,m) + '** — ' + m.severities[first.severity] + ' (' + (lang==='ko' ? m.affected + ' ' + affected + '개' : affected + ' affected pages') + ')');
+  lines.push(...customerPaths(report, lang), '## ' + (lang === 'ko' ? '확인된 문제 ' + problems.length + '가지' : problems.length + ' problems found'), '',
+    lang === 'ko' ? '터미널·fixes.md·report.html과 같은 순서입니다. 중요(P1)가 개선(P2)보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다. 등급은 검색 기술 기준이며 매출 영향을 뜻하지 않습니다.' :
+    'Same order as the terminal, fixes.md and report.html: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings. Levels follow search technical criteria, not business impact.', '');
+  for (const problem of problems) {
+    lines.push('- **' + checkTitle(problem,m) + '** — ' + m.severities[problem.severity] + ' (' + (lang==='ko' ? m.affected + ' ' + problem.affected_urls.length + '개' : problem.affected_urls.length + ' affected pages') + ')');
   }
-  if (!groups.length) lines.push(m.noFindings);
+  if (!problems.length) lines.push(m.noFindings);
   lines.push('', '## ' + m.planes, '', scoreExplanation(lang), '');
   if (report.render?.lab_cwv) {
     const { lcp_ms, cls } = report.render.lab_cwv;
@@ -170,7 +149,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       ' · ' + m.coverage + ' ' + plane.coverage + '% (' + (Math.max(0, (plane.applicable??0)-(plane.unknown??0))) + '/' + (plane.applicable??0) +
       (lang==='ko' ? '개 검사)' : ' checks assessed)'));
     if (key === 'plane1_technical' && plane.failed > 0) {
-      lines.push('  - ' + m.failed + ' ' + plane.failed + ' · ' + m.clusters + ' ' + report.clusters.length);
+      lines.push('  - ' + (lang === 'ko' ? '문제 ' + problems.length + '가지 · 페이지마다 세면 ' + plane.failed + '건' : problems.length + ' problems · ' + plane.failed + ' when counted per page'));
     } else if (key === 'plane2_semantic' && aiReviewFailureNote(report.ai_review, lang)) {
       lines.push('  - **' + literal(aiReviewFailureNote(report.ai_review, lang)) + '**');
     } else if (key === 'plane2_semantic' && report.semantic_summary?.skipped_cluster_units) {
@@ -194,17 +173,12 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     }
   }
   lines.push('', '## ' + m.clusters, '');
-  for (const group of groups) {
-    const first=group[0];
-    if (group.length > 1) lines.push('- **' + m.severities[first.severity] + '** — ' + checkTitle(first,m) + ' — ' + checkSummary(first,m,lang) +
-      ' (' + group.length + (lang==='ko' ? '개 수정 항목)' : ' fix records)'));
-    for (const fix of group) {
-      const urls=fix.affected_urls??[];
-      const rest=urls.length-3;
-      const samples=urls.length ? ' · ' + urls.slice(0,3).map(url=>route(url,report)).join(', ') + (rest>0?' (+'+rest+')':'') : '';
-      lines.push((group.length>1?'  - ':'- **'+m.severities[fix.severity]+'** · ') + code(fix.id) + ' · ' + code(fix.check_id) +
-        (group.length>1?'':' · '+checkSummary(fix,m,lang)) + ' (' + urls.length + ' ' + m.affected + samples + ')');
-    }
+  for (const [index, problem] of problems.entries()) {
+    const urls=problem.affected_urls;
+    const rest=urls.length-3;
+    const samples=urls.length ? ' · ' + urls.slice(0,3).map(url=>route(url,report)).join(', ') + (rest>0?' (+'+rest+')':'') : '';
+    lines.push((index + 1) + '. **' + m.severities[problem.severity] + '** — ' + checkTitle(problem,m) + ' — ' + checkSummary(problem,m,lang) +
+      ' (' + (lang === 'ko' ? m.affected + ' ' + urls.length + '개' : urls.length + ' ' + m.affected) + samples + ')');
   }
   const exclusions = report.search_exclusions ?? [];
   if (exclusions.length) {
@@ -259,39 +233,36 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
 
 export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
-  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters, ''];
-  for (const group of groupedFindings(report)) {
-    const first=group[0];
-    if (group.length>1) lines.push('### '+checkTitle(first,m)+' — '+m.severities[first.severity], '',
-      checkSummary(first,m,lang),'',lang==='ko' ? '같은 검사 유형입니다. 아래 수정 번호와 검증 방법은 각각 유지됩니다.' :
-      'Same check type; each fix ID and verification method is retained.', '');
-    for (const fix of group) {
-    const spec = fix.fix_spec;
-    const urls = fix.affected_urls ?? [];
-    lines.push((group.length>1?'#### ':'### ') + code(fix.id) + ' · ' + code(fix.check_id) + (group.length>1?'':' · '+checkTitle(fix,m)),
-      '',...(group.length>1?[]:[checkSummary(fix,m,lang),'']),
-      '- ' + (lang==='ko'?'기술 등급 (사업 영향 아님)':'Technical severity (not business impact)') + ' · ' + m.severities[fix.severity],
-      '- ' + m.roi + ' · ' + fix.roi_score,
-      '- ' + m.layer + ' · ' + knownText(m.layers,spec.layer),
-      '- ' + m.affected + ' · ' + urls.length,
-      '- ' + (lang==='ko'?'수정 위치 근거':'Evidence for fix location') + ' · ' + knownText(m.confidences,spec.confidence??'unknown'),
-      '- ' + m.verify + ' · ' + code(spec.verify_cmd));
-    if (urls.length) {
-      lines.push('- URL (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report)));
-      if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
+  const ko = lang === 'ko';
+  const problems = problemsOf(report);
+  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
+    ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 중요(P1)가 개선(P2)보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
+      'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', ''];
+  for (const [index, problem] of problems.entries()) {
+    const urls = problem.affected_urls;
+    lines.push('### ' + (index + 1) + '. ' + checkTitle(problem,m) + ' — ' + m.severities[problem.severity], '', checkSummary(problem,m,lang), '');
+    const steps = ko ? problem.platform_steps_ko : problem.platform_steps_en;
+    if (steps) lines.push('- ' + (ko ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
+    else if (isHostSetting(problem.check_id)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
+    else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: urls[0] })));
+    lines.push('- ' + (ko ? '이 문제가 있는 페이지' : 'Pages with this problem') + ' (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report)));
+    if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
+    if (problem.check_id === 'images-load') {
+      const images = (report.private_broken_images ?? []).flatMap(row => row.images ?? []);
+      const seen = new Set();
+      lines.push('- ' + (ko ? '안 나오는 사진' : 'Images that do not load'), ...images.filter(image => !seen.has(image.path) && seen.add(image.path)).slice(0, 10)
+        .map(image => '  - ' + code(image.path) + ' (HTTP ' + image.status + (image.first_screen ? (ko ? ', 첫 화면' : ', first screen') : '') + ')'));
     }
-    const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
-    if (steps) lines.push('- ' + (lang === 'ko' ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
-    else if (isHostSetting(fix.check_id)) lines.push('- ' + (lang === 'ko' ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
-    else if (fixExample(fix.check_id, lang)) lines.push('- ' + (lang === 'ko' ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(fix.check_id, lang)));
-    if (spec.candidate_files.length) {
-      lines.push('- ' + m.candidates, ...spec.candidate_files.map(({ path, line, confidence }) =>
+    if (fixFile(problem.check_id)) lines.push('- ' + (ko ? '고칠 파일' : 'File to edit') + ' · ' + code(fixFile(problem.check_id)));
+    else if (problem.candidate_files.length) {
+      lines.push('- ' + (ko ? '고칠 파일 후보' : 'Files to look at'), ...problem.candidate_files.map(({ path, line, confidence }) =>
         '  - ' + code(path + ':' + line) + ' · ' + knownText(m.confidences,confidence)));
     }
-    lines.push('');
-    }
+    lines.push('- ' + (ko ? '고친 뒤 이 문제만 다시 확인' : 'Recheck after fixing') + ' · ' + code(problem.fix_spec.verify_cmd));
+    // Fix record ids (fix-1, fix-6, ...) are for agents and compare.json; one problem can have several.
+    lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
-  if (!report.clusters.length) lines.push(m.noFindings);
+  if (!problems.length) lines.push(m.noFindings);
   return finish(lines);
 }
 

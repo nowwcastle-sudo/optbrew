@@ -10,6 +10,7 @@ export function renderChecks({ pages, rendered }) {
   const byUrl = new Map(rows.map(row => [pageUrl(row), row]));
   const anomalies = [];
   const lcpRows = [];
+  const imageRows = [];
   const checks = html.map(page => {
     const record = byUrl.get(pageUrl(page)) ?? page.render;
     const renderedChars = record?.renderedChars ??
@@ -31,9 +32,16 @@ export function renderChecks({ pages, rendered }) {
       lcpRows.push(result('lcp-image-eager', page, lazy ? 'fail' : 'pass', lazy ? 'lcp_image_lazy' : null,
         lazy ? { src: element.src, fetchpriority: element.fetchpriority } : null));
     }
+    // Images the server answered with an error status show as a broken picture to every visitor.
+    if (Array.isArray(record?.broken_images)) {
+      const broken = record.broken_images;
+      imageRows.push(result('images-load', page, broken.length ? 'fail' : 'pass', broken.length ? 'image_http_error' : null,
+        broken.length ? { images: broken.slice(0, 20) } : null,
+        broken.length ? { severity: broken.some(image => image.first_screen) ? 'P1' : 'P2' } : undefined));
+    }
     return check;
   });
-  return { checks: [...checks, ...lcpRows], anomalies };
+  return { checks: [...checks, ...lcpRows, ...imageRows], anomalies };
 }
 
 const cruxMetrics = ['largest_contentful_paint', 'interaction_to_next_paint', 'cumulative_layout_shift'];

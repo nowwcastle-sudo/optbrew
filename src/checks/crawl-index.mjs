@@ -66,6 +66,16 @@ export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-
   'robots-allow-ai-search', 'title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
   'hreflang-valid', 'ai-snippet-allowed', 'content-dates-present', 'images-alt-present', 'html-lang-declared']);
 
+// A page a customer looks for before calling or visiting (contact, directions, booking). Kept out of search,
+// it is a missed customer, so a robots block on it is more than a deliberate trim of a deep page.
+const CUSTOMER_PAGE = /contact|location|direction|map|booking|reserv|inquir|문의|오시는|찾아오|위치|약도|예약|연락|상담/i;
+function customerPage(url, html) {
+  const title = /<title[^>]*>([^<]{0,200})<\/title>/i.exec(String(html ?? ''))?.[1] ?? '';
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch {}
+  return CUSTOMER_PAGE.test(path) || CUSTOMER_PAGE.test(title);
+}
+
 // Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
 const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
 export function accessBlocked(page) {
@@ -180,7 +190,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
           serverError ? 'robots_unreachable' : pageDenied ? 'robots_disallowed' : denied.length ? 'robots_resources_blocked' :
             unknown ? 'robots_unavailable' : null,
           denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null,
-          !serverError && denied.length && (!pageDenied || minor) ? { severity: 'P2' } : undefined);
+          !serverError && denied.length && (!pageDenied || minor) ?
+            { severity: pageDenied && customerPage(url, page.html) ? 'P1' : 'P2' } : undefined);
       }
       for (const [bot, verdict] of Object.entries(matrix)) {
         if (bot !== '*' && engines.includes('ai') && verdict.severity === 'info' && observed && !verdict.allowed) {

@@ -180,7 +180,10 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.doesNotMatch(VIEWER_SCRIPT, /\r|\uFEFF|\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval)\b|document\.write/);
   assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
-  assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
+  // The page carries the report with fix records merged into one card per problem (check).
+  const embedded = JSON.parse(scripts[0][2]).report;
+  assert.deepEqual({ ...embedded, clusters: report.clusters }, report);
+  assert.equal(embedded.clusters.length, new Set(report.clusters.map(fix => fix.check_id)).size);
   assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Result · Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
   assert.equal(previews.google_serp.title.length, 60);
@@ -244,14 +247,15 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     assert.ok(markdown.includes('RAW'));
     assert.doesNotMatch(markdown, /\[click\]\(|!\[image\]|```|<script>/);
     assert.match(markdown, /\\\[click\\\]/);
-    assert.match(markdown, /` fix-1 ` · ` index-meta-noindex `/);
     assert.ok(markdown.includes(escapedSample));
   }
+  // fixes.md keeps the fix record id for agents; report.md names the problem only.
+  assert.match(fixesMarkdown, /` fix-1 ` · ` index-meta-noindex `/);
   assert.match(reportMarkdown, /sample-3 ` \(\+3\)\)/);
   assert.doesNotMatch(reportMarkdown, /sample-4/);
   assert.ok(reportMarkdown.includes('name: \\[old\\] \\!= \\<new\\>'));
   assert.ok(reportMarkdown.includes('600 -\\> 0'));
-  assert.ok(fixesMarkdown.includes('- URL (6)\n  - ' + escapedSample));
+  assert.ok(fixesMarkdown.includes('- Pages with this problem (6)\n  - ' + escapedSample));
   assert.match(fixesMarkdown, /sample-5 `\n  - \.\.\. \(\+1\)/);
   assert.doesNotMatch(fixesMarkdown, /sample-6/);
 
@@ -378,7 +382,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
       { url: targetUrl + 'b', unit_id: 'answer_clarity', status: 'unknown', reason: 'skipped_by_cluster' },
     ],
   });
-  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit --only technical');
+  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit https://audit.example/ --only technical');
   assert.equal(remoteBuild.field_telemetry.cwv.reason, 'field_data_unavailable');
   assert.deepEqual(remoteBuild.semantic_summary, {
     judged_pages: 1, skipped_cluster_pages: 1, skipped_cluster_units: 1,

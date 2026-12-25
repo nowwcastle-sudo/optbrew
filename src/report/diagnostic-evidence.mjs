@@ -14,7 +14,7 @@ const groups = {
   page_markup: ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
     'images-alt-present', 'mobile-viewport', 'https-secure', 'html-lang-declared'],
   structured_claims: ['jsonld-valid-truth', 'facts-consistency', 'content-dates-present'],
-  rendered_dom: ['render-content-loss', 'conversion-routes-present', 'lcp-image-eager'],
+  rendered_dom: ['render-content-loss', 'conversion-routes-present', 'lcp-image-eager', 'images-load'],
   field_data: ['field-cwv-vitals'],
   owner_export: ['owner-export-signal'],
   semantic_review: EVALUATION_UNITS,

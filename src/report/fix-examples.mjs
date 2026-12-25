@@ -11,9 +11,12 @@ const EXAMPLES = {
   'index-meta-noindex': '<meta name="robots" content="noindex"> 줄을 지웁니다',
   'html-lang-declared': '<html lang="ko">',
   'images-alt-present': '<img src="..." alt="사진이 보여 주는 것">',
-  'robots-has-sitemap': 'robots.txt 끝에 Sitemap: https://내사이트주소/sitemap.xml',
-  'canonical-consistent': '<link rel="canonical" href="https://내사이트주소/이 페이지 주소">',
-  'naver-og-complete': '<meta property="og:title" content="..."> og:description · og:url · og:image 도 같은 형식',
+  'robots-has-sitemap': 'robots.txt 끝에 Sitemap: {origin}/sitemap.xml',
+  'canonical-consistent': '<link rel="canonical" href="{page}">',
+  'robots-allow-google': 'robots.txt에서 이 페이지를 막는 줄(예: Disallow: {path})을 지웁니다',
+  'robots-allow-naver': 'robots.txt에서 이 페이지를 막는 줄(예: Disallow: {path})을 지웁니다',
+  'robots-allow-ai-search': 'robots.txt에서 이 페이지를 막는 줄(예: Disallow: {path})을 지웁니다. AI 검색에서 빼려던 것이면 그대로 둡니다',
+  'naver-og-complete': '<meta property="og:title" content="페이지 제목"> <meta property="og:description" content="한두 문장 설명"> <meta property="og:url" content="{page}"> <meta property="og:image" content="{origin}/대표사진.jpg">',
 };
 
 const EXAMPLES_EN = {
@@ -22,13 +25,32 @@ const EXAMPLES_EN = {
   'index-meta-noindex': 'delete the <meta name="robots" content="noindex"> line',
   'html-lang-declared': '<html lang="en">',
   'images-alt-present': '<img src="..." alt="what the picture shows">',
-  'robots-has-sitemap': 'add Sitemap: https://your-site/sitemap.xml at the end of robots.txt',
-  'canonical-consistent': '<link rel="canonical" href="https://your-site/this-page">',
-  'naver-og-complete': '<meta property="og:title" content="..."> and the same for og:description, og:url, og:image',
+  'robots-has-sitemap': 'add Sitemap: {origin}/sitemap.xml at the end of robots.txt',
+  'canonical-consistent': '<link rel="canonical" href="{page}">',
+  'robots-allow-google': 'delete the robots.txt line that blocks this page (e.g. Disallow: {path})',
+  'robots-allow-naver': 'delete the robots.txt line that blocks this page (e.g. Disallow: {path})',
+  'robots-allow-ai-search': 'delete the robots.txt line that blocks this page (e.g. Disallow: {path}), unless you meant to keep it out of AI search',
+  'naver-og-complete': '<meta property="og:title" content="Page title"> <meta property="og:description" content="One or two sentences"> <meta property="og:url" content="{page}"> <meta property="og:image" content="{origin}/main-photo.jpg">',
 };
 
-export function fixExample(checkId, lang = 'en') {
-  return (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
+const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|static-preview\.invalid)$/;
+
+// {origin} and {page} become the checked site's own public address. A local preview has no public
+// address yet, so the owner fills in the placeholder.
+export function fixExample(checkId, lang = 'en', { page } = {}) {
+  const text = (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
+  if (!text) return null;
+  let url = null;
+  try { url = page ? new URL(page) : null; } catch {}
+  const local = !url || !/^https?:$/.test(url.protocol) || LOCAL.test(url.hostname);
+  const origin = local ? (lang === 'ko' ? 'https://내사이트주소' : 'https://your-site') : 'https://' + url.host;
+  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : 'https://' + url.host + url.pathname;
+  return text.replaceAll('{origin}', origin).replaceAll('{page}', pageUrl).replaceAll('{path}', url?.pathname ?? '/');
+}
+
+// The file to edit when it is not the page itself.
+export function fixFile(checkId) {
+  return /^robots-/.test(checkId) ? 'robots.txt' : null;
 }
 
 // Fixed in the hosting or server settings, not by editing a page.

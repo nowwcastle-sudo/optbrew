@@ -6,6 +6,7 @@ import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
+import { problemsOf } from './problems.mjs';
 
 function viewer() {
   'use strict';
@@ -15,7 +16,8 @@ function viewer() {
   const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
   const priorityRank={P0:0,P1:1,P2:2,info:3};
-  const fixes = [...report.clusters].sort((a,b)=>(priorityRank[a.severity]??3)-(priorityRank[b.severity]??3)||b.roi_score-a.roi_score);
+  // report.clusters here are problems, already in the order the terminal and fixes.md use.
+  const fixes = [...report.clusters];
   const dashboardLabels = {
     en: {
       eyebrow: 'Site diagnostic monograph', light: 'Light', dark: 'Dark', theme: 'Color theme',
@@ -606,8 +608,8 @@ function viewer() {
     let jump = null;
     if (key === 'plane1_technical') {
       if (plane.failed > 0) {
-        text = lang === 'ko' ? '실패 ' + plane.failed + '건이 아래 ' + report.clusters.length + '개 근본 원인으로 묶였습니다.' :
-          plane.failed + ' failures grouped into ' + report.clusters.length + ' fix clusters below.';
+        text = lang === 'ko' ? '고칠 문제 ' + report.clusters.length + '가지 (페이지마다 세면 ' + plane.failed + '건)' :
+          report.clusters.length + ' problems to fix (' + plane.failed + ' when counted per page)';
         jump = ['clusters', m.viewFixes];
       } else {
         text = plane.unknown > 0 ? m.unknown + ' ' + plane.unknown + ' · ' + m.reasons.chrome_not_found :
@@ -720,7 +722,7 @@ function viewer() {
   }
   function promptFor(fix) {
     const spec = fix.fix_spec;
-    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
+    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
     if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) || !verifyPattern.test(spec.verify_cmd)) return '';
     const locations = spec.candidate_files.filter(file =>
       /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N} _./@()[\]-]+$/u.test(file.path) &&
@@ -747,18 +749,13 @@ function viewer() {
     const spec = fix.fix_spec;
     const row = el('article', null, 'fix-row sev-' + fix.severity);
     const rail = el('div', null, 'fix-rail');
-    const roiLine = el('span', null, 'roi');
-    roiLine.append(el('span', m.roi + ' ' + fix.roi_score));
-    const roiDot = helpDot('roi', m.roi);
-    if (roiDot) roiLine.append(roiDot);
-    rail.append(el('span',lang==='ko'?'기술 등급':'Technical severity'),el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'),
-      el('code', fix.id), el('code', fix.check_id), roiLine);
+    // The number is the problem's place in the shared order (terminal, fixes.md); search filters keep it.
+    rail.append(el('span', (lang === 'ko' ? '문제 ' : 'Problem ') + (fixes.indexOf(fix) + 1)), el('strong', m.severities[fix.severity] ?? fix.severity, 'severity'));
     const content = el('div', null, 'fix-content');
     const metadata = el('div', null, 'fix-meta');
     metadata.append(
-      el('span', m.layer + ' · ' + (m.layers[spec.layer] ?? spec.layer)),
       el('span', m.affected + ' · ' + fix.affected_urls.length),
-      el('span', m.confidence + ' · ' + (m.confidences[spec.confidence] ?? m.unknown)),
+      el('span', (lang === 'ko' ? '참고 번호 · ' : 'Reference ids · ') + [...(fix.fix_ids ?? [fix.id]), fix.check_id].join(', '), 'muted'),
     );
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
@@ -1226,7 +1223,7 @@ function fallback(report, m, lang) {
   const planes = Object.entries(report.planes).map(([key, plane]) =>
     '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(plane.score ?? '—') +
     '</td><td>' + esc(m.coverage) + ' ' + esc(plane.coverage) + '%</td></tr>').join('');
-  const clusters = [...report.clusters].sort((a, b) => b.roi_score - a.roi_score).map(fix =>
+  const clusters = [...report.clusters].map(fix =>
     '<article class="fix-row sev-' + esc(fix.severity) + '"><div class="fix-rail"><strong class="severity">' +
     esc(m.severities[fix.severity] ?? fix.severity) + '</strong><code>' + esc(fix.id) + '</code><code>' + esc(fix.check_id) +
     '</code><span class="roi">' + esc(m.roi) + ' ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
@@ -1726,15 +1723,20 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
-  const howFor = (id, l) => isHostSetting(id) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
-    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l) : null;
-  const howTo = Object.fromEntries((report.clusters ?? []).map(fix => [fix.check_id, { ko: howFor(fix.check_id, 'ko'), en: howFor(fix.check_id, 'en') }])
-    .filter(([, how]) => how.ko));
-  const data = safeJson({ report, translations: { ko, en }, initialLang, version: VERSION, howTo });
+  const howFor = (id, l, page) => isHostSetting(id) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page }) : null;
+  // The page shows one card per problem: fix records of one check (one per page template) are merged,
+  // so the count and the order match the terminal and fixes.md. report.json keeps every record.
+  const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
+    fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
+  const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
+    { ko: howFor(fix.check_id, 'ko', fix.affected_urls[0]), en: howFor(fix.check_id, 'en', fix.affected_urls[0]) }]).filter(([, how]) => how.ko));
+  const view = { ...report, clusters: problems };
+  const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(report, m, initialLang) +
+    '</title><style>' + css + '</style></head><body>' + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }

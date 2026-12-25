@@ -85,6 +85,22 @@ function buildPrivateBrokenLinks(pages, checks) {
   }));
 }
 
+// Broken images by page: the image path and status the site answered. Paths only; query strings stay out.
+function buildPrivateBrokenImages(checks) {
+  const rows = [];
+  for (const row of checks) {
+    if (row.check_id !== 'images-load' || row.status !== 'fail') continue;
+    const images = (row.evidence?.images ?? []).flatMap(image => {
+      try {
+        const url = new URL(image.src);
+        return /^https?:$/.test(url.protocol) && Number.isInteger(image.status) ? [{ path: url.pathname.slice(0, 300), status: image.status, first_screen: image.first_screen === true }] : [];
+      } catch { return []; }
+    });
+    if (images.length) rows.push({ page_url: row.url, images: images.slice(0, 10) });
+  }
+  return rows.slice(0, 100);
+}
+
 export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
@@ -144,6 +160,7 @@ export function buildReportJson({
     normalized_urls: knownUrls,
     search_exclusions: [...new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.url))].sort(),
     private_broken_links: buildPrivateBrokenLinks(pages, checks),
+    private_broken_images: buildPrivateBrokenImages(checks),
     diagnostic_evidence: buildDiagnosticEvidence({ pages, checks, judgeResults, sitemapCoverage, seedPaths, target }),
     ...buildComparisonEvidence({ checks, target, knownUrls, renderedPages: renderedByUrl.size, method, only }),
   };
