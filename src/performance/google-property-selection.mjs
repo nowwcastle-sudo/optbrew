@@ -31,11 +31,17 @@ export function matchingSearchConsoleProperties(target,payload){
   return [...candidates.values()].sort((a,b)=> (a.scopeMatch==='exact'?0:1)-(b.scopeMatch==='exact'?0:1)||(a.kind==='url-prefix'?0:1)-(b.kind==='url-prefix'?0:1)||b.property.length-a.property.length||a.property.localeCompare(b.property));
 }
 
+// Only explicitly configured, canonical, unescaped directory paths qualify.
+export const validAnalyticsPath = path => typeof path === 'string' && path.length <= 160 &&
+ /^(?:\/[A-Za-z0-9_-]+)+\/$/.test(path);
+
 export function gaScopeFilter(binding){
- const {host,streamId}=binding??{};
+ const {host,streamId,pagePath}=binding??{};
+ if(pagePath!==undefined&&!validAnalyticsPath(pagePath))throw new TypeError('Invalid exact GA4 page path');
  if(!validPublicHost(host)||typeof streamId!=='string'||! /^[1-9]\d{0,19}$/.test(streamId))throw new TypeError('An exact website host and web stream are required');
  return {andGroup:{expressions:[
   {filter:{fieldName:'hostName',stringFilter:{matchType:'EXACT',value:host,caseSensitive:false}}},
   {filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:streamId,caseSensitive:true}}},
+  ...(pagePath?[{filter:{fieldName:'pagePath',stringFilter:{matchType:'EXACT',value:pagePath,caseSensitive:true}}}]:[]),
  ]}};
 }

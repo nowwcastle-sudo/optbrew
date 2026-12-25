@@ -132,7 +132,7 @@ test('site matching refuses ambiguous prefix path and Analytics cannot label a s
  assert.deepEqual(matchingSearchConsoleProperties('https://example.com/app/settings',response).map(x=>x.property),['https://example.com/app/','https://example.com/app']);
  const {runAnalyticsSelection}=await import('../src/performance/google-operator.mjs');
  const client={installed:{client_id:'fixture.apps.googleusercontent.com',client_secret:'fixture-secret'}};
- await assert.rejects(runAnalyticsSelection({target:'https://example.com/customer/',client,confirmListing:async()=>assert.fail('subpath must not list properties'),confirm:async()=>true,choose:async()=>null}),/root|host/i);
+ await assert.rejects(runAnalyticsSelection({target:'https://example.com/customer/%2F/',client,confirmListing:async()=>assert.fail('subpath must not list properties'),confirm:async()=>true,choose:async()=>null}),/canonical/i);
 });
 test('valid empty provider response is distinct from malformed; public website hostname is validated',async()=>{
  const {validPublicHost}=await import('../src/performance/google-property-selection.mjs');
@@ -164,4 +164,46 @@ test('GA4 advanced untrusted binding, even missing both scope fields, fails befo
      confirm:async()=>assert.fail('must not approve unverified GA4 scope'),authorize:async()=>assert.fail('must not authorize'),
      fetcher:async()=>assert.fail('must not send')}),/binding/i);
  }
+});
+
+test('GA4 exact-page QA matches configured URI only and enforces case-sensitive pagePath',async()=>{
+ const {runAnalyticsSelection}=await import('../src/performance/google-operator.mjs');
+ const target='https://www.example.com/site/qa/';
+ const property='properties/123';
+ const requested=[];
+ const mk=(id,defaultUri)=>({name:property+'/dataStreams/'+id,type:'WEB_DATA_STREAM',webStreamData:{defaultUri}});
+ const fetcher=async(input,opts)=>{
+  const path=new URL(input).pathname;
+  let packet;
+  if(path.endsWith('/accountSummaries')) packet={accountSummaries:[{propertySummaries:[{property}]}]};
+  else if(path.endsWith('/dataStreams')) packet={dataStreams:[
+   mk('321',target),mk('322','https://www.example.com/'),mk('323',target+'child/'),mk('324',target.slice(0,-1)+'-sibling/'),mk('325',target.replace('https:','http:')),
+   mk('326',target.slice(0,-1)),mk('327',target+'?query=1'),mk('328',target.replace('/qa/','/QA/'))]};
+  else if(path.endsWith('/123')) packet={name:property,timeZone:'Asia/Seoul'};
+  else {
+   assert.equal(path,'/v1beta/properties/123:runReport');
+   requested.push(JSON.parse(opts.body));
+   packet={rows:[],rowCount:0,metadata:{timeZone:'Asia/Seoul'}};
+  }
+  return new Response(JSON.stringify(packet),{headers:{'content-type':'application/json'}});
+ };
+ const {mkdtemp,readFile,rm}=await import('node:fs/promises'); const {join}=await import('node:path'); const {tmpdir}=await import('node:os');
+ const root=await mkdtemp(join(tmpdir(),'optbrew-ga-exact-'));
+ try{
+  const opts={target,client:{installed:{client_id:'fixture.apps.googleusercontent.com',client_secret:'fixture-secret'}},
+   start:'2026-12-01',end:'2026-12-02',outDir:join(root,'exact'),lang:'en',confirmListing:async()=>true,
+   choose:async c=>{assert.equal(c.length,1);assert.equal(c[0].streamId,'321');assert.equal(c[0].pagePath,'/site/qa/');return c[0];},
+   confirm:async x=>{assert.equal(x.pagePath,'/site/qa/');return true;},
+   authorize:async({binding})=>({property:binding.property,scopes:[binding.scope],expiresAt:new Date(Date.now()+60_000).toISOString(),accessToken:'fixture-access-token'}),fetcher};
+  await assert.rejects(runAnalyticsSelection({...opts,choose:async c=>({...c[0],pagePath:undefined})}),/No matching/);
+  assert.equal(requested.length,0);
+  await runAnalyticsSelection(opts);
+  assert.equal(requested.length,1);
+  const expr=requested[0].dimensionFilter.andGroup.expressions.map(x=>x.filter);
+  assert.deepEqual(expr.map(x=>x.fieldName),['hostName','streamId','pagePath']);
+  assert.deepEqual(expr[2].stringFilter,{matchType:'EXACT',caseSensitive:true,value:'/site/qa/'});
+  const html=await readFile(join(opts.outDir,'performance.html'),'utf8');
+  assert.match(html,/exact page activity/);
+  assert.match(html,/Unknown/);
+ }finally{await rm(root,{recursive:true,force:true});}
 });
