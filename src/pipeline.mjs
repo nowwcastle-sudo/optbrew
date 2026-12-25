@@ -41,6 +41,11 @@ function redactStaticOrigin(report, origin) {
   return walk(report);
 }
 
+function sameAddress(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); }
+  catch { return false; }
+}
+
 export async function readReportInput(path) {
   const report = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
   const list = value => Array.isArray(value) && value.every(item => typeof item === 'string');
@@ -287,7 +292,11 @@ export async function runAuditPipeline(options = {}) {
     }
     const { pages } = crawled;
     stage('crawl');
-    if (!pages.length || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
+    // The start address itself leaving the site (us.amorepacific.com for a visitor abroad) means the pages found
+    // through the sitemap are not what a visitor gets; auditing them alone misleads, so stop with the move message.
+    const startMoved = !staticPreview && config.targetClass !== 'preview' &&
+      crawled.skipped?.find(row => row.redirect_to && sameAddress(row.url, url))?.redirect_to;
+    if (!pages.length || startMoved || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
       const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
@@ -303,7 +312,7 @@ export async function runAuditPipeline(options = {}) {
           'Check the preview folder has an entry document and that this host permits local loopback. Do not disable security controls; retry in an authorized local environment.')
         : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
           'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
-      const moved = !staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to;
+      const moved = startMoved || (!staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to);
       // A bot check (cafe24 challenge, captcha) is not another address to audit: say so instead of offering its one-time URL.
       const challenge = moved && (() => {
         try { const url = new URL(moved); return /challenge|captcha|cf_chl|bot-?check|verify-human/i.test(url.pathname + url.search) ? url.host : null; }
@@ -317,9 +326,9 @@ export async function runAuditPipeline(options = {}) {
       }
       if (moved) {
         throw new Error(ko ? '시작 주소가 ' + moved + ' (으)로 이동합니다. 다른 사이트로 가거나 https 보안 연결이 풀리는 이동이라 따라가지 않았습니다. ' +
-          '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
+          '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 해외에서 실행하면 나라별 사이트로 보내는 사이트도 있으니, 그때는 한국 컴퓨터에서 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
           'The start address redirects to ' + moved + '. It leaves the site or drops the HTTPS connection, so it was not followed. ' +
-          'To audit that address, run again with ' + moved + ' as the start address. No report was generated.');
+          'To audit that address, run again with ' + moved + ' as the start address. Some sites send visitors from abroad to a country site; then run from a computer in the site\'s country. No report was generated.');
       }
       const network = !staticPreview && !preview && await networkFailureText(reason, url, ko);
       if (network) throw new Error(network);
