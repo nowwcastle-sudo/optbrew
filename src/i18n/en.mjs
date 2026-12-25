@@ -227,9 +227,9 @@ export const messages = {
     'html-lang-declared': ['Page language', 'Declare the content language accurately in <html lang>.'],
     'images-load': ['Broken images', 'The server answered some images with an error. Upload the image again or point <img src> at the real file.'],
     'lcp-image-eager': ['Lazy-loaded largest image', 'Remove loading="lazy" from the largest above-the-fold image and add fetchpriority="high".'],
-    answer_clarity: ['Answer clarity', 'Answer the relevant question directly.'],
-    claim_support: ['Claim support', 'Provide concrete evidence for material claims.'],
-    freshness_truth: ['Freshness and accuracy', 'Update time-sensitive claims and verify them against confirmed facts.'],
-    source_transparency: ['Source transparency', 'Identify the author, publication and supporting sources.'],
+    answer_clarity: ['Answers visitor questions directly', 'Put what visitors come to this page for (price, location, how to use or apply) in the first one or two sentences.'],
+    claim_support: ['Evidence behind claims', 'Next to claims such as "best", "No. 1" or "trusted", add evidence: numbers, qualifications, certifications or real cases.'],
+    freshness_truth: ['No outdated or wrong information', 'Remove notices, prices or events whose date has passed, or update them. Also correct phone numbers, addresses, prices or opening hours that differ from the real ones.'],
+    source_transparency: ['Shows who is behind the information', 'Show the business or author name, contact details and where referenced information comes from.'],
   },
 };

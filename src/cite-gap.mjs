@@ -18,19 +18,24 @@ const plain = text => squash(text).toLowerCase().replace(/[“”"'‘’`·.,!?
 // One public page, read the way optbrew reads a competitor: its own user agent and robots.txt.
 // For the operator's own site, pages > 1 reads the start page and the pages it links to, so a fact that is on
 // another page of the site (a price page) is not reported as missing.
-export async function readPublicPage(url, { transport, resolve, pages = 1 } = {}) {
+export async function readPublicPage(url, { transport, resolve, pages = 1, onFail } = {}) {
   try {
     const start = normalizeUrl(new URL(url));
     const scope = createScope('competitor', { targetUrl: start, maxPages: pages, concurrency: 2 });
     const crawled = await crawlSite({ startUrl: start, scope, transport: transport ?? createTransport({ timeoutMs: 15_000 }),
       resolve, maxPages: pages, obeyRobots: true });
     const read = crawled.pages.filter(page => page.status < 400 && page.html);
-    if (!read.length) return null;
+    if (!read.length) {
+      onFail?.(crawled.skipped?.some(row => row.reason === 'robots_disallowed') ? 'robots' : 'unreadable');
+      return null;
+    }
     const texts = read.map(page => squash(visibleText(page.html)));
     // The AI sees a share of each page; the check that a quote is not on the site reads every page whole.
     const text = texts.map(page => page.slice(0, pages > 1 ? 2_400 : MAX_TEXT)).join('\n').slice(0, MAX_TEXT * 2);
+    if (text.length < 200) onFail?.('too_short');
     return text.length >= 200 ? { url: read[0].url ?? start, text, full: texts.join('\n'), ...(read.length > 1 ? { pages: read.length } : {}) } : null;
   } catch {
+    onFail?.('unreadable');
     return null;
   }
 }
@@ -75,25 +80,33 @@ export function verifyGaps(gaps, theirs, ours) {
   return kept;
 }
 
-// Rows the site was not cited for, each with the pages cited instead.
-export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = readPublicPage }) {
-  const open = rows.filter(row => !row.error && !row.cited && !row.unresolved_sources && row.other_urls?.length).slice(0, MAX_QUESTIONS);
+// Rows the site was not cited for, each with the pages cited instead. notes gets one reason for every question
+// that ends with no comparison, so the report can say why the section is empty instead of leaving it out.
+export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = readPublicPage, notes = [] }) {
+  const answered = rows.filter(row => !row.error);
+  if (!answered.length) { notes.push({ reason: 'none_answered' }); return []; }
+  const uncited = answered.filter(row => !row.cited);
+  if (!uncited.length) { notes.push({ reason: 'all_cited' }); return []; }
+  const open = uncited.filter(row => !row.unresolved_sources && row.other_urls?.length).slice(0, MAX_QUESTIONS);
+  for (const row of uncited.filter(row => row.unresolved_sources || !row.other_urls?.length)) notes.push({ question: row.question, reason: 'no_cited_page' });
   if (!open.length) return [];
   const ours = await readPage(siteUrl, { pages: 10 });
-  if (!ours) return [];
+  if (!ours) { notes.push({ reason: 'own_unreadable' }); return []; }
   const gaps = [];
   for (const row of open) {
     let theirs = null;
+    let why = 'unreadable';
     for (const url of row.other_urls.filter(url => !isRedirectLink(url) && !belongsTo(url, host)).slice(0, 2)) {
-      theirs = await readPage(url);
+      theirs = await readPage(url, { onFail: reason => { why = reason; } });
       if (theirs) break;
     }
-    if (!theirs) continue;
+    if (!theirs) { notes.push({ question: row.question, reason: 'cited_' + why }); continue; }
     try {
       const items = verifyGaps(parseGaps(await ask(gapPrompt(row.question, theirs, ours))), theirs, ours);
       if (items.length) gaps.push({ engine: row.engine, question: row.question, cited_url: theirs.url, cited_site: siteHost(theirs.url),
         our_url: ours.url, ...(ours.pages ? { our_pages: ours.pages } : {}), items });
-    } catch {}
+      else notes.push({ question: row.question, reason: 'no_verified_difference' });
+    } catch { notes.push({ question: row.question, reason: 'compare_failed' }); }
   }
   return gaps;
 }

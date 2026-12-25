@@ -1,3 +1,4 @@
+import { isUrgent, problemSource, problemsOf } from './problems.mjs';
 // One wording for a start page that is a login form or a bot check, used by the terminal, report.md and report.html.
 export function entryGateNote(gate, lang = 'en') {
   if (!gate) return null;
@@ -65,13 +66,53 @@ export function compareGateNote(comparison, lang = 'en') {
 
 // What fixing the first problems is worth, said the same way in the terminal, report.md, fixes.md and report.html.
 // Nothing when the score is not shown (a partial run or a login/bot-check first screen) or the numbers are not plain.
+const sourceName = (source, lang) => ({ content: lang === 'ko' ? 'AI 내용 검사' : 'the AI content review',
+  field: lang === 'ko' ? '실제 방문자 속도 자료' : 'real-visitor speed data' })[source];
+
+// The fixes that would raise the technical score are only the technical problems among the first three; a content
+// or field problem there is named as not counting, so the sentence never says it raises the score.
 export function ifFixedNote(report, lang = 'en') {
   const fixed = report.if_fixed;
   const before = report.planes?.plane1_technical?.score;
   const after = fixed?.technical_score;
-  const count = Array.isArray(fixed?.problems) ? fixed.problems.length : 0;
-  if (report.entry_gate || partialRunNote(report) || !count || !Number.isFinite(before) || !Number.isFinite(after) || after <= before) return null;
-  return lang === 'ko'
-    ? '먼저 볼 문제 ' + count + '개(1~' + count + '번)를 고치면 이 검사의 기술 점수가 ' + before + '점에서 ' + after + '점이 됩니다(같은 계산식으로 다시 매긴 값). 검색 순위나 AI 인용이 그만큼 오른다는 뜻은 아닙니다.'
-    : 'Fixing the first ' + count + ' problems (1–' + count + ') takes this audit\'s technical score from ' + before + ' to ' + after + ' (same formula, recomputed). It does not promise higher rankings or AI citations.';
+  if (report.entry_gate || partialRunNote(report) || !Array.isArray(fixed?.problems) || !fixed.problems.length ||
+    !Number.isFinite(before) || !Number.isFinite(after) || after <= before) return null;
+  const first = problemsOf(report).slice(0, 3);
+  const numbers = first.map((problem, i) => problemSource(problem.check_id) === 'technical' ? i + 1 : null).filter(Boolean);
+  const others = first.map((problem, i) => problemSource(problem.check_id) === 'technical' ? null : [i + 1, problemSource(problem.check_id)]).filter(Boolean);
+  if (!numbers.length) return null;
+  const ko = lang === 'ko';
+  const all = numbers.length === first.length;
+  const which = all ? (numbers.length === 1 ? (ko ? '먼저 볼 문제 1개(1번)' : 'the first problem (1)')
+    : ko ? '먼저 볼 문제 ' + numbers.length + '개(1~' + numbers.length + '번)' : 'the first ' + numbers.length + ' problems (1–' + numbers.length + ')')
+    : (ko ? '먼저 볼 문제 중 기술 항목 ' + numbers.length + '개(' + numbers.join('·') + '번)' : 'the ' + numbers.length + ' technical problem' + (numbers.length > 1 ? 's' : '') + ' among the first three (' + numbers.join(', ') + ')');
+  const skipped = others.map(([number, source]) => ko ? number + '번은 ' + sourceName(source, lang) + ' 문제라 기술 점수에 들어가지 않습니다.'
+    : 'Problem ' + number + ' comes from ' + sourceName(source, lang) + ' and does not count in the technical score.').join(' ');
+  return (ko
+    ? which + '를 고치면 이 검사의 기술 점수가 ' + before + '점에서 ' + after + '점이 됩니다(같은 계산식으로 다시 매긴 값). 검색 순위나 AI 인용이 그만큼 오른다는 뜻은 아닙니다.'
+    : 'Fixing ' + which + ' takes this audit\'s technical score from ' + before + ' to ' + after + ' (same formula, recomputed). It does not promise higher rankings or AI citations.') +
+    (skipped ? ' ' + skipped : '');
+}
+
+// Problems further down the list that do not count in the technical score, said where the list says "N more".
+export function outsideScoreNote(problems, lang = 'en') {
+  const outside = problems.filter(problem => problemSource(problem.check_id) !== 'technical');
+  if (!outside.length) return null;
+  const sources = [...new Set(outside.map(problem => sourceName(problemSource(problem.check_id), lang)))].join(lang === 'ko' ? '·' : ' and ');
+  return lang === 'ko' ? '이 중 ' + outside.length + '가지는 ' + sources + ' 문제라 기술 점수에 들어가지 않습니다.'
+    : outside.length + ' of them come' + (outside.length === 1 ? 's' : '') + ' from ' + sources + ' and do' + (outside.length === 1 ? 'es' : '') + ' not count in the technical score.';
+}
+
+// The readiness word; under 「급한 문제 없음」 it names the urgent problems the list still has. The verdict itself (exit codes, CI gate) is
+// computed from technical checks only; an urgent problem from the AI content review must still not sit under
+// "no urgent problem".
+export function readinessText(report, lang = 'en', m) {
+  const state = report.ship_readiness;
+  const base = m?.[state] ?? state;
+  const urgent = problemsOf(report).filter(isUrgent);
+  if (state !== 'ready' || !urgent.length || report.entry_gate) return base;
+  const ko = lang === 'ko';
+  const sources = [...new Set(urgent.map(problem => sourceName(problemSource(problem.check_id), lang)).filter(Boolean))].join(ko ? '·' : ' and ');
+  return ko ? '급한 문제 ' + urgent.length + '가지(' + sources + '에서 찾음 · 기술 항목에는 급한 문제 없음)'
+    : urgent.length + ' urgent problem' + (urgent.length > 1 ? 's' : '') + ' (from ' + sources + '; none in the technical checks)';
 }

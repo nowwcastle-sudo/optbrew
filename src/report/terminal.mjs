@@ -3,8 +3,9 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
-import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
+import { isUrgent, problemChanges, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
+import { aiEvidence, evidenceLine } from './ai-findings.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -85,6 +86,8 @@ function renderGatedSummary(report, { lang, paths, m, gateNote }) {
   return lines.join('\n') + '\n';
 }
 
+const pathOf = url => { try { const { pathname, search } = new URL(url); return pathname + search; } catch { return url; } };
+
 export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, cwd } = {}) {
   // Paths under the folder the command ran in are shown relative to it, so the printed commands stay short.
   const paths = cwd ? Object.fromEntries(Object.entries(given).map(([key, value]) => [key, shorten(value, cwd)])) : given;
@@ -116,13 +119,13 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   // A gated run checked a login or bot-check screen: no score, no fix list, only what to do next.
   if (gateNote) return renderGatedSummary(report, { lang, paths, m, gateNote });
   const lines = partial ? [partial, t.checked(report.pages?.length ?? 0)] :
-    [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0) +
+    [m.readiness + ': ' + readinessText(report, lang, m) + ' · ' + t.checked(report.pages?.length ?? 0) +
     (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')];
   const aiFailed = aiReviewFailureNote(report.ai_review, lang);
   if (aiFailed) lines.push('※ ' + aiFailed);
   if (!partial && technicalPlane?.score != null) lines.push(lang === 'ko'
     ? '  기술 점수는 검색엔진·AI가 사이트를 읽는 데 필요한 기술 항목 중 통과한 비율입니다. 손님 수나 매출이 아닙니다.' +
-      (report.ship_readiness === 'ready' && problemsOf(report).length ? ' 「급한 문제 없음」이어도 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' : '')
+      (report.ship_readiness === 'ready' && problemsOf(report).length && !problemsOf(report).some(isUrgent) ? ' 「급한 문제 없음」이어도 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' : '')
     : '  The technical score is the share of technical checks search engines and AI need that passed. It is not visitors or sales.');
   if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push('※ ' + t.thin);
   // Without --ai no content check runs at all; say so next to the score, not at the end.
@@ -142,13 +145,17 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       if (steps) lines.push('     ' + steps);
       else if (isHostSetting(fix.check_id)) lines.push('     ' + hostNote(lang));
       else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.affected_urls[0] }));
+      const found = aiEvidence(report, fix.check_id);
+      if (found.length) lines.push('     ' + evidenceLine(found[0], lang, pathOf(found[0].url)) +
+        (found.length > 1 ? (lang === 'ko' ? ' 외 ' + (found.length - 1) + '곳' : ' and ' + (found.length - 1) + ' more') : ''));
     }
     const worth = ifFixedNote(report, lang);
     if (worth) lines.push('  ' + worth);
-    if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
-    lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
-      : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
+    if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md') +
+      (outsideScoreNote(fixes.slice(3), lang) ? ' ' + outsideScoreNote(fixes.slice(3), lang) : ''));
   }
+  if (fixes.length) lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
+    : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
   const technical = report.planes?.plane1_technical;
   if (report.ship_readiness === 'blocked' && !report.p0_fail_count && technical?.coverage < 80) lines.push(t.coverage(technical.coverage));
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));

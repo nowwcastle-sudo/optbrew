@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runAuditPipeline } from '../src/pipeline.mjs';
+import { renderTerminalSummary } from '../src/report/terminal.mjs';
+import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
+import { renderReportHtml } from '../src/report/html.mjs';
+
+// youthdc.com with --ai (2026-12-25): the first line said 「급한 문제 없음」 above a [급함] AI content problem, and the
+// "fix the first 3 → 100" sentence counted that AI problem, which does not move the technical score.
+test('AI content problems: readable with their sentence and reason, counted in the first line, not in the score promise', async t => {
+  const body = '<p>지역 최고의 돌봄 서비스를 제공합니다. 어르신 주간보호와 방문요양을 함께 운영합니다.</p>';
+  const http = createServer((req, res) => {
+    if (req.url === '/robots.txt') return res.end('User-agent: *\nAllow: /');
+    if (req.url !== '/') { res.statusCode = 404; return res.end('no'); }
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>청춘 돌봄</title></head><body><h1>청춘 돌봄</h1>' + body.repeat(4) + '</body></html>');
+  });
+  http.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  await once(http, 'listening');
+  const url = 'http://127.0.0.1:' + http.address().port + '/';
+  const root = await mkdtemp(join(tmpdir(), 'optbrew-ai-findings-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const judgeAsk = async () => JSON.stringify({ entries: [
+    { url, unit_id: 'claim_support', verdict: 'fail', quote: '지역 최고의 돌봄 서비스를 제공합니다', reason: '「최고」라는 말에 근거가 없습니다.' },
+    { url, unit_id: 'answer_clarity', verdict: 'pass', quote: '어르신 주간보호와 방문요양을 함께 운영합니다', reason: '' },
+  ] });
+  const receipt = await runAuditPipeline({ mode: 'preview', target: url, cwd: root, noRepo: true, noRender: true, offline: true,
+    ai: 'claude', env: { PATH: '' }, judgeAsk });
+  const report = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
+  const first = report.clusters.find(cluster => cluster.check_id === 'claim_support');
+  assert.equal(first?.severity, 'P1');
+  const surfaces = r => ({ terminal: renderTerminalSummary(r, { lang: 'ko' }), report: renderReportMarkdown(r, { lang: 'ko' }),
+    fixes: renderFixesMarkdown(r, { lang: 'ko' }), html: renderReportHtml(r, { lang: 'ko' }) });
+  for (const [name, text] of Object.entries(surfaces(report))) {
+    assert.match(text, /내세운 말에 근거가 있는지/, name);
+    assert.match(text, /지역 최고의 돌봄 서비스를 제공합니다/, name);
+    assert.match(text, /「최고」라는 말에 근거가 없습니다/, name);
+    assert.doesNotMatch(text, /\*\*fail\*\*|주장 근거 —/, name);
+  }
+  // The score sentence names only technical problems; the AI one is said not to count.
+  const terminal = surfaces(report).terminal;
+  const aiNumber = terminal.split('\n').find(line => /내세운 말에 근거가 있는지/.test(line)).trim()[0];
+  assert.match(terminal, new RegExp(aiNumber + '번은 AI 내용 검사 문제라 기술 점수에 들어가지 않습니다'));
+  assert.doesNotMatch(terminal, /먼저 볼 문제 3개\(1~3번\)를 고치면/);
+  // A site whose technical checks have no urgent problem is still not shown as 「급한 문제 없음」 above an urgent AI problem.
+  const technicalOnly = { ...report, ship_readiness: 'ready', p1_fail_count: 0,
+    clusters: report.clusters.filter(cluster => cluster.check_id === 'claim_support' || cluster.severity === 'P2') };
+  for (const [name, text] of Object.entries(surfaces(technicalOnly)).filter(([name]) => name !== 'fixes')) {
+    assert.match(text, /급한 문제 1가지\(AI 내용 검사에서 찾음 · 기술 항목에는 급한 문제 없음\)/, name);
+    assert.doesNotMatch(text, /점검 결과(:| ·) 급한 문제 없음/, name);
+  }
+  assert.equal(receipt.exit_code, 0);
+});
