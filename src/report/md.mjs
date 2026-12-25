@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -74,19 +75,30 @@ function citationLines(c, lang) {
 export function renderCompareMarkdown(comparison, { lang } = {}) {
   const m = dictionary(lang);
   const lines = ['# ' + m.compare, '',
-    '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta ?? m.unknown),
+    '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta == null ? m.unknown :
+      (comparison.plane1_before != null ? comparison.plane1_before + ' → ' + comparison.plane1_after + ' (' : '') +
+      (comparison.plane1_delta > 0 ? '+' : '') + comparison.plane1_delta + (comparison.plane1_before != null ? ')' : '')),
     '- ' + m.regression + ' · ' + (comparison.regression ? m.yes : m.no),
     '- ' + m.new_p0_count + ' · ' + comparison.new_p0_count,
     '- ' + m.new_p1_count + ' · ' + comparison.new_p1_count];
   if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
     (m[comparison.score_comparison] ?? m.unknown));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
-  // Name each finding by its kind of problem; the page-group id stays as a code span for tracing.
-  const finding = row => { const [group, check] = String(row).split('|');
-    return check ? (m.checks?.[check]?.[0] ?? check) + ' · ' + code(group) : literal(row); };
+  // Name each finding by its kind of problem, counted over page groups; the group ids stay in compare.json.
+  const findings = rows => {
+    const counts = new Map();
+    for (const row of rows) {
+      const [, check] = String(row).split('|');
+      // Names from the dictionary are our own text; anything else is escaped.
+      const label = check && m.checks?.[check] ? m.checks[check][0] : literal(check ?? row);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts].map(([label, n]) => '- ' + label + (n > 1 ? ' ×' + n : ''));
+  };
+  const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
   for (const key of ['resolved_clusters', 'new_clusters', 'persisting_clusters', 'common_urls']) {
     const rows = comparison[key];
-    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + (key === 'common_urls' ? literal(row) : finding(row))));
+    lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...(key === 'common_urls' ? rows.map(row => '- ' + url(row)) : findings(rows)));
   }
   if (comparison.citations) lines.push('', ...citationLines(comparison.citations, lang));
   return finish(lines);
@@ -111,12 +123,20 @@ function customerPaths(report, lang) {
   return [...lines, ''];
 }
 
+function readinessLine(state, lang) {
+  const ko = { ready: '이번에 본 페이지는 기술 기준을 모두 충족했습니다.', needs_work: '고치면 좋은 항목이 있습니다. 아래 목록의 위쪽부터 보세요. 할 일 목록은 fixes.md에 있습니다.',
+    blocked: '검색 노출을 막을 수 있는 긴급 문제(P0)가 있거나, 확인하지 못한 항목이 많아 판단을 보류했습니다. 긴급 항목부터 보세요.' };
+  const en = { ready: 'The checked pages meet the technical criteria.', needs_work: 'Some items are worth fixing. Start at the top of the list below; the to-do list is fixes.md.',
+    blocked: 'An urgent problem (P0) can keep pages out of search, or too much was unchecked to judge. Start with the urgent items.' };
+  return (lang === 'ko' ? ko : en)[state] ?? '';
+}
+
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const staticFiles = report.target.preview_source === 'static_files';
   const groups = groupedFindings(report);
   const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
-    '## ' + m.readiness + ' · ' + m[report.ship_readiness], ''];
+    '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang), ''];
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
   if (handoff) {
@@ -259,6 +279,8 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     }
     const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
     if (steps) lines.push('- ' + (lang === 'ko' ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
+    else if (isHostSetting(fix.check_id)) lines.push('- ' + (lang === 'ko' ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
+    else if (fixExample(fix.check_id, lang)) lines.push('- ' + (lang === 'ko' ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(fix.check_id, lang)));
     if (spec.candidate_files.length) {
       lines.push('- ' + m.candidates, ...spec.candidate_files.map(({ path, line, confidence }) =>
         '  - ' + code(path + ':' + line) + ' · ' + knownText(m.confidences,confidence)));

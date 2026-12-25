@@ -101,6 +101,9 @@ export function compareReports(beforeReport, afterReport) {
   const afterMeasured = Array.isArray(afterReport.comparison_measured) ? new Set(afterReport.comparison_measured) : null;
   const sameChecks = !beforeMeasured || !afterMeasured || (beforeMeasured.size === afterMeasured.size &&
     [...beforeMeasured].every(key => afterMeasured.has(key)));
+  // A fix can make a check measurable for the first time (a new sitemap): nothing measured before was lost,
+  // so the two scores still describe the same pages.
+  const gainedOnly = Boolean(beforeMeasured && afterMeasured) && [...beforeMeasured].every(key => afterMeasured.has(key));
   const newFindings = new Map();
   const escalations = [];
   let unverifiedSeverity = 0;
@@ -125,7 +128,7 @@ export function compareReports(beforeReport, afterReport) {
       ? 'scope_unknown' :
     !common.size || common.size !== beforeUrls.size || common.size !== after.urls.size ? 'different_sample' :
     beforeProfile && (beforeProfile.rendered_pages !== afterProfile.rendered_pages ||
-      beforeProfile.technical_measured !== afterProfile.technical_measured || !sameChecks)
+      (!gainedOnly && (beforeProfile.technical_measured !== afterProfile.technical_measured || !sameChecks)))
       ? 'different_coverage' :
     previous == null || current == null ? 'score_unavailable' : 'comparable';
   // A cluster key carries the page template, so editing a page can rename its cluster.
@@ -143,6 +146,7 @@ export function compareReports(beforeReport, afterReport) {
   return {
     common_urls: [...common].sort(), plane1_delta: previous == null || current == null ? null :
       Math.round((current - previous) * 10) / 10,
+    plane1_before: previous ?? null, plane1_after: current ?? null,
     score_comparison: scoreComparison,
     resolved_clusters: [...beforeClusters].filter(key => !afterClusters.has(key) && !renamedResolved.has(key)).sort(),
     new_clusters: [...afterClusters].filter(key => !beforeClusters.has(key) && !renamedNew.has(key)).sort(),

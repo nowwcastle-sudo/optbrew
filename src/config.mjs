@@ -182,13 +182,19 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
   let url = overrides.url ?? (preview ? undefined : project.url);
   if (url && !preview && typeof url === 'string' && !url.includes('://')) url = 'https://' + url;
   if (!preview && url === undefined && handoff?.siteUrl !== undefined) url = handoff.siteUrl;
-  if (url !== undefined && !validateUrl(url, defaults.targetClass)) throw new ConfigError('Invalid audit target URL');
+  if (url !== undefined && !validateUrl(url, defaults.targetClass)) {
+    throw new ConfigError(preview
+      ? 'Invalid preview target: preview checks a site on this computer, such as http://localhost:3000/, or a build folder with --dir <folder>.'
+      : 'Invalid audit target URL: ' + String(url).slice(0, 200) + '\nGive the public address of the website, such as https://example.com. ' +
+        'A site on this computer (localhost) or on a private network cannot be checked this way; for a local build use optbrew preview --dir <folder>.\n' +
+        '웹사이트 공개 주소(예: https://example.com)를 주세요. 내부망 주소는 검사하지 못합니다. 이 컴퓨터의 빌드 폴더는 optbrew preview --dir <폴더>로 검사합니다.');
+  }
   let dir = overrides.dir;
   if (preview && url === undefined && dir === undefined && handoff?.siteDir !== undefined) {
     dir = resolveSiteDir(root, handoff.siteDir);
   }
   if (preview ? Boolean(dir) === Boolean(url) : !url) {
-    throw new ConfigError(preview ? 'Preview requires exactly one loopback URL or build directory' : 'Audit target URL required');
+    throw new ConfigError(preview ? 'Preview requires exactly one loopback URL or build directory' : 'Audit target URL required. Example: optbrew https://example.com (more: optbrew --help)\n검사할 사이트 주소를 주세요. 예: optbrew https://내사이트.com (도움말: optbrew --help)');
   }
   const pages = overrides.maxPages ?? overrides.pages ?? overrides.max_pages ?? project.max_pages ?? defaults.maxPages;
   if (!Number.isInteger(pages)) throw new ConfigError('Page cap must be an integer');

@@ -180,7 +180,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(scripts[0][2].includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'));
   assert.ok(scripts[0][2].includes('\\u0026\\u2028\\u2029'));
   assert.deepEqual(JSON.parse(scripts[0][2]).report, report);
-  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Technical risk in audited scope[\s\S]*Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
+  assert.match(html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1], /Result · Urgent finding[\s\S]*Technical &amp; structural checks[\s\S]*&lt;script&gt;/);
   const previews = report.pages[0].previews;
   assert.equal(previews.google_serp.title.length, 60);
   assert.equal(previews.naver_serp.title.length, 38);

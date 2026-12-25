@@ -5,9 +5,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onPath, run } from './judge-runner.mjs';
-import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize } from './cite.mjs';
+import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize, brandTerms } from './cite.mjs';
 
-export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'anthropic']);
+export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'agy', 'anthropic']);
 const TIMEOUT_MS = 240_000;
 
 const ANSWER_SYSTEM = [
@@ -43,6 +43,7 @@ export function pickCiteRunner(choice = 'auto', env = process.env) {
   if (choice !== 'auto') return choice;
   if (onPath('claude', env)) return 'claude';
   if (onPath('codex', env)) return 'codex';
+  if (onPath('agy', env)) return 'agy';
   if (env.ANTHROPIC_API_KEY) return 'anthropic';
   return null;
 }
@@ -78,6 +79,44 @@ async function askCodex(prompt, { env, system }) {
   });
 }
 
+// Antigravity CLI (agy, Gemini), as measured with agy 1.6.1: `agy -p <prompt> --output-format json` prints one
+// JSON object {status, response (markdown), denied_actions, ...}. It has no list of sources, so the links are
+// read from the answer text, and nothing tells a link the search returned from one written from memory.
+// Headless agy turns down every tool that needs approval (terminal commands); such a run can end with
+// status SUCCESS, exit code 0 and an empty response, so an empty response is a failed run, not "not cited".
+const AGY_TOOLS = 'Do not run terminal commands. Use only your built-in web search and web page reading tools. ' +
+  'Do not open search.naver.com.';
+
+export function parseAgyOutput(out) {
+  let result = null;
+  for (const line of String(out).split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const data = JSON.parse(line);
+      if (data.event === 'result') result = data.result ?? data;
+      else if (typeof data.status === 'string') result = data;
+    } catch {}
+  }
+  if (!result) throw new Error('agy: no result in its output');
+  if (result.status !== 'SUCCESS') throw new Error('agy: ' + String(result.error || result.status).slice(0, 300));
+  const response = String(result.response ?? '').trim();
+  if (!response) {
+    const denied = Array.isArray(result.denied_actions) && result.denied_actions.length ? ' (denied: ' +
+      result.denied_actions.map(action => typeof action === 'string' ? action : action?.tool ?? action?.name ?? 'tool').join(', ') + ')' : '';
+    throw new Error('agy: empty answer' + denied);
+  }
+  return response;
+}
+
+async function askAgy(prompt, { env, system }) {
+  const args = ['-p', system + ' ' + AGY_TOOLS + '\n\n' + prompt, '--output-format', 'json', '--print-timeout', '300s'];
+  if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
+  return inTemp(async cwd => {
+    const out = await run('agy', args, '', { env, cwd, timeoutMs: 320_000 });
+    return { text: parseAgyOutput(out), sources: [], sources_from_text: true };
+  });
+}
+
 // Claude API with the web search tool: sources are the pages the answer cites, not every result.
 export async function askAnthropic(prompt, { env, system, fetchImpl = fetch }) {
   const messages = [{ role: 'user', content: prompt }];
@@ -104,13 +143,13 @@ export async function askAnthropic(prompt, { env, system, fetchImpl = fetch }) {
   return { text: texts.join(''), sources: [...sources] };
 }
 
-const askers = { claude: askClaude, codex: askCodex, anthropic: askAnthropic };
+const askers = { claude: askClaude, codex: askCodex, agy: askAgy, anthropic: askAnthropic };
 
 export async function askEngine(runner, prompt, { env = process.env, system = ANSWER_SYSTEM, ask = askers[runner], fetchImpl } = {}) {
   const answer = await ask(prompt, { env, system, fetchImpl });
   // The listed sources are what the engine says it used; URLs elsewhere in the text count too.
   const sources = [...new Set([...answer.sources, ...extractUrls(answer.text)])];
-  return { text: answer.text, sources };
+  return { text: answer.text, sources, ...(answer.sources_from_text ? { sources_from_text: true } : {}) };
 }
 
 export const naverSearchUrl = question => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(question);
@@ -125,10 +164,16 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
   brand, lang = 'ko', env = process.env, ask, fetchImpl, now = () => new Date(), onQuestion } = {}) {
   const host = siteHost(url);
   if (!host) throw new CiteError('Invalid site URL: ' + url);
-  if (!runner && !naverPages.length) {
+  if (runner && runner !== 'anthropic' && !ask && !onPath(runner, env)) {
     throw new CiteError(lang === 'ko'
-      ? 'AI 답변을 받을 도구가 없습니다. 로그인한 claude 또는 codex 명령을 설치하거나, ANTHROPIC_API_KEY를 설정하거나, 저장한 네이버 검색 페이지를 --naver-html로 주세요.'
-      : 'No answer engine found. Install a signed-in claude or codex command, set ANTHROPIC_API_KEY, or pass a saved Naver search page with --naver-html.');
+      ? `${runner} 명령을 찾지 못했습니다. ${runner}를 설치하고 로그인한 뒤 다시 실행하거나, --ai auto로 있는 도구를 고르게 하세요.`
+      : `The ${runner} command was not found. Install and sign in to ${runner}, or use --ai auto to pick one that is installed.`);
+  }
+  // With --ai none and --question, only the Naver addresses to open by hand are written.
+  if (!runner && !naverPages.length && !questions.length) {
+    throw new CiteError(lang === 'ko'
+      ? 'AI 답변을 받을 도구가 없습니다. 로그인한 claude, codex 또는 agy 명령을 설치하거나, ANTHROPIC_API_KEY를 설정하거나, 저장한 네이버 검색 페이지를 --naver-html로 주세요.'
+      : 'No answer engine found. Install a signed-in claude, codex or agy command, set ANTHROPIC_API_KEY, or pass a saved Naver search page with --naver-html.');
   }
   // A recheck asks the same questions as the run it is compared with, so the two can be compared.
   let asked = (questions.length ? questions : baseline ? [...new Set(baseline.rows.filter(row => row.engine !== 'naver').map(row => row.question))] : []).slice(0, 20);
@@ -143,7 +188,7 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
       try {
         const answer = await askEngine(runner, question, { env, ask, fetchImpl });
         rows.push({ engine: runner, question, ...judgeAnswer({ text: answer.text, sources: answer.sources, host, brand }),
-          answer_excerpt: answer.text.replace(/\s+/g, ' ').slice(0, 400) });
+          answer_excerpt: answer.text.replace(/\s+/g, ' ').slice(0, 400), ...(answer.sources_from_text ? { sources_from_text: true } : {}) });
       } catch (error) {
         rows.push({ engine: runner, question, error: String(error.message).slice(0, 300) });
       }
@@ -157,7 +202,7 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
       ? { engine: 'naver', question, ...judgeAnswer({ sources: briefing.sources, host, brand }) }
       : { engine: 'naver', question, error: lang === 'ko' ? '이 페이지에는 AI 브리핑이 없습니다' : 'No AI Briefing on this page' });
   }
-  const result = { version: CITE_VERSION, site: url, host, checked_at: now().toISOString(), runner, rows,
+  const result = { version: CITE_VERSION, site: url, host, checked_at: now().toISOString(), runner, rows, brand_terms: brandTerms({ host, brand }),
     summary: summarize(rows), naver_links: asked.map(question => ({ question, url: naverSearchUrl(question) })) };
   if (baseline) result.change = compareCitations(baseline, result);
   return result;

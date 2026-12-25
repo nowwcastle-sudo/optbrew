@@ -52,3 +52,29 @@ test('Claude API sources are the pages the answer cites, not every search result
   const answer = await askAnthropic('q', { env: { ANTHROPIC_API_KEY: 'test' }, system: 's', fetchImpl });
   assert.deepEqual(answer.sources, ['https://other.example/a']);
 });
+
+test('agy: answer links come from the text, and an empty answer is a failure, not "not cited"', async () => {
+  const { mkdtemp, writeFile, chmod, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { askEngine, parseAgyOutput } = await import('../src/cite-runner.mjs');
+  // agy 1.6.1 with a denied terminal tool: SUCCESS, exit 0, empty response.
+  assert.throws(() => parseAgyOutput('{"status":"SUCCESS","response":"","denied_actions":["run_command"]}'), /empty answer.*run_command/);
+  assert.throws(() => parseAgyOutput('{"status":"ERROR","error":"not signed in"}'), /not signed in/);
+  // The fake agy below is a POSIX script; Windows starts agy through its own launcher.
+  if (process.platform === 'win32') return;
+  const dir = await mkdtemp(join(tmpdir(), 'fake-agy-'));
+  try {
+    const log = join(dir, 'log.json');
+    await writeFile(join(dir, 'agy'), `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));
+console.log(JSON.stringify({ conversation_id: 'c1', status: 'SUCCESS', response: '추천합니다.\\n\\n### 출처 URL\\n- https://a.com/menu', num_turns: 3 }));`);
+    await chmod(join(dir, 'agy'), 0o755);
+    const answer = await askEngine('agy', '전주 카페 추천해 줘', { env: { ...process.env, PATH: dir + ':' + process.env.PATH } });
+    assert.deepEqual(answer.sources, ['https://a.com/menu']);
+    assert.equal(answer.sources_from_text, true);
+    const args = JSON.parse(await readFile(log, 'utf8'));
+    assert.equal(args[0], '-p');
+    assert.match(args[1], /Do not run terminal commands/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
