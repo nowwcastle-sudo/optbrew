@@ -1,4 +1,4 @@
-import { entryGateNote } from './gate-note.mjs';
+import { entryGateNote, gateNextSteps, gateStatus } from './gate-note.mjs';
 import {onboardingCss,renderStartGuide} from './report-onboarding.mjs';
 import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -58,7 +58,7 @@ const brief = {
     title:'홈페이지 점검 결과', sub:'확인된 문제와 아직 판단할 수 없는 항목을 분리했습니다. 먼저 고칠 문제부터 보세요.',
     sample:'합성 자료 · 디자인 검토용', actual:'공유용 보고서', date:'점검 시각 (한국 시간)', pages:'검사한 페이지',
     scope:'검사 환경', production:'운영 사이트', preview:'미리보기', unknown:'미확인',
-    fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'판정 보류 유형',
+    fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'아직 판단하지 못한 항목 종류',
     catalog:'검사 항목', action:'01 / 조치 순서', check:'02 / 확인 과제', evidence:'03 / 검사 근거',
     actionHint:'지금 수정 근거가 있는 항목입니다. 우선순위가 높은 순서로 정리했습니다.',
     verificationHint:'자료나 수집 범위가 부족합니다. 바로 수정하거나 통과로 처리하지 마세요.',
@@ -103,6 +103,12 @@ const esc = raw => String(raw ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
 
 export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, pages, created_at, entry_gate }, { lang = 'en', visuals = [], sample = false } = {}) {
   lang = lang === 'ko' ? 'ko' : 'en';
+  // A gated run checked a login or bot-check screen: a briefing of that screen's problems would mislead whoever reads it.
+  if (entry_gate) return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
+    '<title>Optbrew</title></head><body style="font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.6">' +
+    '<h1>' + esc(gateStatus(entry_gate, lang)) + '</h1><p><strong>' + esc(entryGateNote(entry_gate, lang)) + '</strong></p><ul>' +
+    gateNextSteps(entry_gate, entry_gate.url ?? target?.url, lang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></body></html>\n';
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
   const pair = lang === 'ko' ? 2 : 0;

@@ -7,6 +7,29 @@ const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색�
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
 const bookingHost = /^(?:[\w-]+\.)*(?:calendly\.com|cal\.com|wa\.me|pf\.kakao\.com|open\.kakao\.com|talk\.kakao\.com|channel\.kakao\.com|booking\.naver\.com|talk\.naver\.com)$/i;
 
+// Which ways to reach the business a page offers: a phone link or number, an inquiry/booking link, a form.
+// The terminal reports these for every audit, because "can a customer get in touch" is what owners ask first.
+export function contactSignals(html, url) {
+  const kinds = new Set();
+  if (visibleText(html).match(phonePattern)) kinds.add('phone');
+  for (const link of anchorTexts(html, url)) {
+    if (/^(?:tel|sms):\s*[^?\s]/i.test(link.href)) kinds.add('phone');
+    else if (/^mailto:\s*[^?\s]/i.test(link.href)) kinds.add('inquiry');
+    const target = safeUrl(link.url);
+    if (!target) continue;
+    let path = target.pathname;
+    try { path = decodeURIComponent(path); } catch {}
+    if (bookingHost.test(target.hostname) || inquiry.test(path) || (inquiry.test(link.text) && !link.href.startsWith('#'))) kinds.add('inquiry');
+  }
+  if (htmlForms(html).some(({ attrs, controls }) => !(attrs.role?.toLowerCase().split(/\s+/).includes('search') ||
+      /(?:^|\/)(?:search|search-results)\/?(?:[?#]|$)/i.test(attrs.action ?? '')) &&
+      controls.some(control => !/^(?:hidden|submit|reset|button|image|search)$/i.test(control.type ?? '') && !queryName.test(control.name ?? '')))) kinds.add('form');
+  return kinds;
+}
+
+// A path that looks like the page customers use to ask, book or order.
+export const contactPathPattern = inquiry;
+
 function hasConversionRoute(html, url) {
   if (visibleText(html).match(phonePattern)) return true;
   for (const link of anchorTexts(html, url)) {
