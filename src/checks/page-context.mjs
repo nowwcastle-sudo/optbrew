@@ -24,7 +24,24 @@ function homeCanonical(page, address, pages) {
   if (!target || !sameSite(url, target) || !homePath(target) || target.search || homePath(url)) return { kind: false };
   const home = pages.find(other => other !== page && other.html && [other.normalized_url, other.final_url, other.url]
     .some(value => { const at = toUrl(value); return at && normalizeUrl(at) === normalizeUrl(target); }));
-  return { kind: true, home, same: Boolean(home) && (titleText(home.html) ?? '').trim() === (titleText(page.html ?? '') ?? '').trim() };
+  return { kind: true, home, same: Boolean(home) && ((titleText(home.html) ?? '').trim() === (titleText(page.html ?? '') ?? '').trim() ||
+    sameBody(home.html, page.html ?? '')) };
+}
+
+// A theme that shows the home's body at every address (daeryudo, 21st batch: /menu/, /home/, a sample post and an
+// author page all showed the home menu) makes those addresses copies of the home: the canonical to the home is right,
+// whatever the title says. An empty script shell is not a body, so it proves nothing.
+const SAME_BODY_CHARS = 200;
+function sameBody(a, b) {
+  const words = html => String(visibleText(html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/giu, '')) ?? '').split(/\s+/u).filter(Boolean);
+  const left = words(a);
+  const right = words(b);
+  if (left.join(' ').length < SAME_BODY_CHARS || right.join(' ').length < SAME_BODY_CHARS) return false;
+  const counts = new Map();
+  for (const word of left) counts.set(word, (counts.get(word) ?? 0) + 1);
+  let shared = 0;
+  for (const word of right) if (counts.get(word) > 0) { shared++; counts.set(word, counts.get(word) - 1); }
+  return shared / Math.max(left.length, right.length) >= 0.95;
 }
 
 // A theme or plugin setting that sends every page's canonical to the home asks search engines to drop those pages:
@@ -144,5 +161,31 @@ export const removedNotice = page => alertExitPage(page) &&
 export function archiveListing(page) {
   const body = /<body\b[^>]*\bclass\s*=\s*["']([^"']*)["']/i.exec(page?.html ?? '')?.[1] ?? '';
   if (/(?:^|\s)archive(?:\s|$)/.test(body)) return true;
+  if (boardListing(page)) return true;
   try { return /\/(?:category|tag|author)\/[^/]+\/?(?:page\/\d+\/?)?$/i.test(new URL(page.url ?? page.final_url).pathname); } catch { return false; }
+}
+
+// A board's list page (board.php?b_id=faq, /board/qna): rows of post titles, each opening its own post. A question
+// listed there has its answer on the post's page (isabang, 21st batch), so the list is not read as a page of its own.
+// Known by its links: at least BOARD_ROWS posts of this same board, at this address with a post number added.
+const BOARD_ROWS = 5;
+const POST_PARAM = /^(?:num|no|idx|seq|uid|wr_id|document_srl|article_?id|post_?id|bbs_?id|board_?id|id)$/i;
+export function boardListing(page) {
+  let here;
+  try { here = new URL(page.url ?? page.final_url); } catch { return false; }
+  if (POST_PARAM_IN(here)) return false;
+  const posts = new Set();
+  for (const match of String(page?.html ?? '').matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"'#]+)["']/giu)) {
+    let link;
+    try { link = new URL(match[1].replaceAll('&amp;', '&'), here); } catch { continue; }
+    if (link.origin !== here.origin) continue;
+    const samePath = link.pathname === here.pathname && POST_PARAM_IN(link) &&
+      [...here.searchParams].every(([key, value]) => !/^b_?id|^bo_table$|^board$|^code$|^bbs$/i.test(key) || link.searchParams.get(key) === value);
+    const below = link.pathname.startsWith(here.pathname.replace(/\/?$/u, '/')) && /^\/\d+(?:\/|$)/u.test(link.pathname.slice(here.pathname.replace(/\/?$/u, '').length));
+    if (samePath || below) posts.add(link.pathname + '?' + [...link.searchParams].filter(([key]) => POST_PARAM.test(key)).map(pair => pair.join('=')).join('&'));
+  }
+  return posts.size >= BOARD_ROWS;
+}
+function POST_PARAM_IN(url) {
+  return [...url.searchParams].some(([key, value]) => POST_PARAM.test(key) && /^\d+$/u.test(value));
 }

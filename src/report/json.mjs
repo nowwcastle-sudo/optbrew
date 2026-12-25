@@ -212,6 +212,15 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '사이트맵에는 있지만 사이트의 메뉴·목록 어디에서도 링크하지 않는 페이지가 있습니다. 손님과 검색엔진이 찾을 수 있게 관련 메뉴나 목록에서 링크하세요. 일부러 숨긴 페이지면 사이트맵에서 빼세요.'
       : 'Some pages are in the sitemap but no menu or list on the site links to them. Link them from a related menu or list so visitors and search engines find them, or take them out of the sitemap if they are hidden on purpose.';
   }
+  // A link that runs a script (javascript:goPage(2)) opens for visitors; only search crawlers cannot follow it. Saying
+  // "links that do not open" sent the owner hunting for a broken link (sumteo, 21st batch).
+  const scriptIssues = checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail').flatMap(item => item.evidence?.issues ?? []);
+  if (check_id === 'internal-links-healthy' && scriptIssues.some(issue => issue.reason === 'javascript_link') &&
+    scriptIssues.every(issue => ['javascript_link', 'orphan_sitemap_page'].includes(issue.reason))) {
+    return lang === 'ko'
+      ? '일부 링크가 자바스크립트로만 열립니다(예: 목록 쪽 넘김 javascript:…). 손님에게는 열리지만 검색 로봇은 따라가지 못해 그 뒤 쪽을 찾지 못합니다. 같은 주소를 일반 링크(<a href="주소">)로도 걸어 주세요.'
+      : 'Some links open only through a script (for example list paging with javascript:…). Visitors can use them, but search crawlers cannot follow them and miss the pages behind them. Link the same addresses with ordinary links (<a href="address">) too.';
+  }
   // A link to a removed post opens only an alert: name the posts, since the page list shows only where the links are.
   const removed = [...new Set(checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail')
     .flatMap(item => (item.evidence?.issues ?? []).filter(issue => issue.reason === 'removed_post_link').map(issue => issue.href)))];

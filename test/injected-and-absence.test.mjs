@@ -15,6 +15,8 @@ const page = (path, html, extra = {}) => ({ url: origin + path, normalized_url: 
 const config = { url: origin + '/', lang: 'ko', engines: ['google', 'naver', 'ai'], offline: true };
 const fails = (audit, id, path) => audit.checks.filter(row => row.check_id === id && row.status === 'fail' &&
   (!path || row.url === origin + path));
+// Each page drawn in the browser exactly as its HTML reads.
+const drawnAs = pages => ({ rendered: pages.map(row => ({ url: row.url, rendered_html: row.html })) });
 const korean = '우리 가게는 매일 아침 열 시에 문을 열고 저녁 여덟 시에 닫습니다. 수리 문의는 전화로 받습니다. '.repeat(6);
 const french = 'Lame de scie à ruban pour le bois, livraison rapide et prix bas pour toute la famille. '.repeat(6);
 const shell = (lang, body, head = '') => '<html lang="' + lang + '"><head><title>' + body.slice(0, 20) + '</title>' + head +
@@ -87,7 +89,7 @@ test('a "no answer" finding is dropped only when the full page answers it, and k
   const siteChrome = new Set([answer]);
   const queue = await buildJudgeQueue({ pages, siteChrome, judgeMode: 'all' });
   assert.ok(queue.batches[0].pages[0].text_utf8.includes(answer));
-  const bodies = fullBodies({ queue, pages, siteChrome });
+  const bodies = fullBodies({ queue, pages, siteChrome, rendered: drawnAs(pages) });
   assert.equal(bodies.get(pages[0].url).unseen, 0);
   assert.ok(bodies.get(pages[0].url).full.includes(answer.slice(0, 40)));
   const entry = (n, unit_id, extra = {}) => ({ url: pages[n].url, unit_id, verdict: 'partial', quote: '비용은 얼마인가요?',
@@ -116,7 +118,7 @@ test('a "no answer" finding is dropped only when the full page answers it, and k
 test('the same "missing" finding on several pages is checked again even when nothing was taken out', async () => {
   const pages = [1, 2, 3].map(n => page('/faq' + n, '<html><body><main><h1>안내 ' + n + '</h1><p>' + korean.slice(n) + '</p></main></body></html>'));
   const queue = await buildJudgeQueue({ pages, judgeMode: 'all' });
-  const bodies = fullBodies({ queue, pages });
+  const bodies = fullBodies({ queue, pages, rendered: drawnAs(pages) });
   const entries = pages.map(row => ({ url: row.url, unit_id: 'source_transparency', verdict: 'partial', quote: '안내', reason: '출처 없음',
     evidence_sha256: row.decoded_sha256 }));
   let asked = 0;

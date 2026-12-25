@@ -59,11 +59,12 @@ test('AI content problems: readable with their sentence and reason, counted in t
     assert.match(text, /급한 문제 1가지\(AI 내용 검사에서 찾음 · 기술 항목에는 급한 문제 없음\)/, name);
     assert.doesNotMatch(text, /점검 결과(:| ·) 급한 문제 없음/, name);
   }
-  // A "partial" verdict is not a problem, but the terminal says it exists and fixes.md shows the sentence and reason.
-  assert.match(terminal, /AI 내용 검사: 다듬으면 좋은 곳 2곳(?!\()/);
-  assert.match(surfaces(report).fixes, /## 다듬으면 좋은 곳 \(AI 내용 검사, 2곳\)/);
-  assert.match(surfaces(report).fixes, /「최고」라는 말에 근거가 없습니다/);
-  assert.match(surfaces(report).fixes, /누가 쓴 정보인지 보이는지[\s\S]*운영하는 곳의 연락처가 없습니다/);
+  // The page was not drawn (no browser here), so the "unsupported" and "no source" findings are not confirmed: they go
+  // to the check-by-eye list with what the AI said, and the outdated statement still stands.
+  const undrawn = report.sieve_anomalies.filter(row => row.review_note === 'absence_undrawn');
+  assert.deepEqual(undrawn.map(row => row.check_id).sort(), ['claim_support', 'source_transparency']);
+  assert.match(surfaces(report).report, /손님이 보는 화면으로 다시 확인하지 못했습니다[\s\S]*운영하는 곳의 연락처가 없습니다/);
+  assert.doesNotMatch(surfaces(report).fixes, /## 다듬으면 좋은 곳/);
   assert.equal(receipt.exit_code, 0);
 });
 

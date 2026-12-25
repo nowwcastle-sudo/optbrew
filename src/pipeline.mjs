@@ -4,18 +4,17 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, parse, resolve as absolute } from 'node:path';
 import { createCas } from './cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
-import { accessBlocked, isHtml, regionBlocked } from './checks/crawl-index.mjs';
+import { accessBlocked, isHtml, pageUrl, regionBlocked } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
 import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
 import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue, fullBodies, pagesToDraw } from './judge.mjs';
-import { recheckAbsences } from './absence-recheck.mjs';
+import { recheckAbsences, absent } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { runSecondCheck } from './second-check.mjs';
-import { demoteWeakRules } from './checks/weak-rules.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
@@ -369,7 +368,7 @@ export async function runAuditPipeline(options = {}) {
     const pageClusters = clusterPages(pages);
     // The current renderer uses direct scoped requests. Keep audits explicitly routed through a proxy on that route.
     let rendered = staticPreview ? {available:false, reason: 'static_preview_no_render', rendered: []} : undefined;
-    if (!staticPreview && !hasProxy && config.render && !options.noRender && options.render !== false) {
+    if (renderAllowed) {
       const drawable = pages.filter(page => isHtml(page) && page.status < 400);
       // With an AI review coming, also draw a few pages the AI would otherwise get as an empty script shell.
       const aiReview = options.judge ? options.judge !== 'none' : Boolean(options.ai || options.emitJudgeQueue || options.judgeFile) || config.judge !== 'none';
@@ -415,7 +414,7 @@ export async function runAuditPipeline(options = {}) {
       judgment_keys: [...judgmentKeys] });
     let judgeResults;
     if (judgeMode !== 'none') {
-      const judgeRendered = rendered?.ai_rendered?.length ? { ...rendered, rendered: [...rendered.rendered, ...rendered.ai_rendered] } : rendered;
+      let judgeRendered = rendered?.ai_rendered?.length ? { ...rendered, rendered: [...rendered.rendered, ...rendered.ai_rendered] } : rendered;
       const queue = await buildJudgeQueue({ pages, rendered: judgeRendered, clusters: pageClusters, anomalies: evaluated.anomalies,
         siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, siteFacts: evaluated.inferredFacts,
         config, judgeMode, cas: auditCas, aiSkip: evaluated.aiSkip });
@@ -442,6 +441,19 @@ export async function runAuditPipeline(options = {}) {
           failures: judgeFileData.failures, ...(judgeFileData.stopped && { stopped: judgeFileData.stopped }) };
         // A "missing" finding stands only after the AI has read the page in full (see absence-recheck.mjs).
         if (!judgeFileData.stopped) {
+          // A page the AI found something missing on is drawn now if it was not: the finding stands only on the page a
+          // visitor sees (see absence-recheck.mjs). A page that cannot be drawn sends the finding to the check-by-eye list.
+          const drawnUrls = new Set((judgeRendered?.rendered ?? []).map(row => row?.url));
+          const wanted = new Set(judgeFileData.entries.filter(absent).map(entry => entry.url));
+          const toDraw = pages.filter(page => isHtml(page) && page.status < 400 && wanted.has(pageUrl(page)) && !drawnUrls.has(pageUrl(page)));
+          if (toDraw.length && renderAllowed && rendered?.available) {
+            const started = Date.now();
+            const extra = await renderPages({ pages: toDraw, alsoDraw: toDraw, maxRenderPages: 0, tabConcurrency: config.maxRenderTabs,
+              scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+            const added = extra?.ai_rendered ?? [];
+            judgeRendered = { ...(judgeRendered ?? rendered), rendered: [...(judgeRendered?.rendered ?? []), ...added] };
+            receipt.ai_review.absence_draw = { pages: toDraw.length, drawn: added.length, ms: Date.now() - started };
+          }
           const { log, ...recheck } = await recheckAbsences({ judgeFileData, queue, runner, env: options.env ?? process.env, lang,
             ask: options.recheckAsk, bodies: fullBodies({ queue, pages, rendered: judgeRendered, siteChrome: evaluated.siteChrome }) });
           receipt.ai_review.absence_recheck = recheck;
@@ -452,6 +464,13 @@ export async function runAuditPipeline(options = {}) {
       }
       if (judgeFileData || queue.cached.length) {
         judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas, judgeFileData });
+        // A "missing" finding that could not be checked on the drawn page goes to the check-by-eye list, with what the AI said.
+        for (const entry of judgeFileData?.entries ?? []) {
+          if (entry.reason !== 'absence_unverified') continue;
+          evaluated.anomalies.push({ check_id: entry.unit_id, url: entry.url, normalized_url: entry.url, plane: 'plane2', severity: 'P2',
+            status: 'unknown', reason: 'absence_unverified', review: true, review_note: 'absence_undrawn',
+            ...(entry.unverified_reason && { review_why: String(entry.unverified_reason).slice(0, 300) }) });
+        }
         for (const record of queue.cached) {
           if (judgeResults.some(row => row.url === record.url && row.unit_id === record.unit_id && row.status !== 'unknown')) {
             const page = pages.find(item => item.url === record.url);
@@ -472,14 +491,6 @@ export async function runAuditPipeline(options = {}) {
         receipt.second_check = second.receipt;
         stage('second_check');
       }
-    }
-    // Without a second check that answered, findings of rules often wrong on unseen sites go to the "check by eye" list.
-    // A local preview reads the owner's own files, where a missing file is certain: it keeps them.
-    if (!staticPreview && config.targetClass === 'production' && (!receipt.second_check || receipt.second_check.failed)) {
-      const weak = demoteWeakRules(evaluated.checks, evaluated.anomalies);
-      evaluated.checks = weak.checks;
-      evaluated.anomalies = weak.anomalies;
-      if (weak.moved) receipt.weak_rules_moved = weak.moved;
     }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';

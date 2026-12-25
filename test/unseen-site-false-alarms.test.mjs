@@ -323,7 +323,8 @@ test('every page sending its canonical to the home is reported, and its duplicat
   const canon = '<link rel="canonical" href="https://shop.example">';
   const html = (title, extra = '') => '<html><head><title>' + title + '</title>' + extra + '</head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
   const pages = [page('/', html('Center', canon), { depth: 0 }),
-    page('/day/guide/', html('Center » Guide', canon)), page('/gym/guide/', html('Center » Guide', canon).replace('<p>', '<p>Gym. ')),
+    page('/day/guide/', html('Center » Guide', canon).replace('<p>', '<p>Day care runs weekday mornings with lunch, a nap room, two teachers per group and pickup by six. ')),
+    page('/gym/guide/', html('Center » Guide', canon).replace('<p>', '<p>Gym members book courts online, bring indoor shoes, and pay monthly or per visit at the desk. ')),
     page('/index.html', html('Center', canon))];
   const audit = await runAllChecks({ pages, config });
   const failed = id => audit.checks.filter(row => row.check_id === id && row.status === 'fail');

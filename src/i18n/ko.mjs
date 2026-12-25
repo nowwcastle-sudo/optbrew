@@ -24,7 +24,7 @@ export const messages = {
   reason: '사유', common_urls: '공통 URL', resolved_clusters: '고쳐진 문제',
   new_clusters: '새로 생긴 문제', persisting_clusters: '남은 문제',
   new_p0_count: '새 P0 항목', new_p1_count: '새 P1 항목', regression: '품질 저하',
-  yes: '있음', no: '없음', reviewNotes: { screen_unconfirmed: '화면을 그려 확인하지 못했습니다. 이 사이트는 스크립트가 쪽 내용을 채우므로 HTML만으로는 단정할 수 없습니다', ai_doubt: 'AI 두 번째 확인이 이 쪽에 맞지 않는다고 봤습니다', weak_rule: '이 규칙은 처음 보는 사이트에서 자주 틀렸습니다. --ai 없이 실행해 쪽과 대조하지 못했으니 직접 확인하세요' }, sieve: '눈으로 확인해 볼 곳(자동 규칙이 찾은 후보이며 고칠 문제 목록과 별개)',
+  yes: '있음', no: '없음', reviewNotes: { absence_undrawn: 'AI가 「없다」고 했지만 손님이 보는 화면으로 다시 확인하지 못했습니다. 쪽을 열어 직접 확인하세요', screen_unconfirmed: '화면을 그려 확인하지 못했습니다. 이 사이트는 스크립트가 쪽 내용을 채우므로 HTML만으로는 단정할 수 없습니다', ai_doubt: 'AI 두 번째 확인이 이 쪽에 맞지 않는다고 봤습니다' }, sieve: '눈으로 확인해 볼 곳(자동 규칙이 찾은 후보이며 고칠 문제 목록과 별개)',
   portableEvidence: '공유용 검사 근거 보고서 열기',
   evidence: '판정 근거', semanticJudgments: '콘텐츠·AI 답변 검사 판정 근거',
   fieldTelemetry: 'Plane 3 · 실제 사용자·검색 지표', suggestedConfig: '추천 optbrew.config.json',
