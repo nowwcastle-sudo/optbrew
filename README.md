@@ -1,6 +1,6 @@
 # optbrew 1.3
 
-[Product website](https://nowwcastle-sudo.github.io/optbrew/) · [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [Terms](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [Offline privacy](PRIVACY.md) · [Offline terms](TERMS.md)
+[Product website](https://optbrew.abrdns.com/) · [한국어](README.ko.md) · [Agent installation](AGENT_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Privacy](https://optbrew.abrdns.com/privacy.html) · [Terms](https://optbrew.abrdns.com/terms.html) · [Offline privacy](PRIVACY.md) · [Offline terms](TERMS.md)
 
 **Find out why people cannot find your website on Google, Naver or in AI answers, and what to fix first.**
 

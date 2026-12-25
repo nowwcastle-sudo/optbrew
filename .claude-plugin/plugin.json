@@ -4,12 +4,12 @@
   "version": "1.3.0",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "author": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
-  "homepage": "https://nowwcastle-sudo.github.io/optbrew/",
+  "homepage": "https://optbrew.abrdns.com/",
   "repository": "https://github.com/nowwcastle-sudo/optbrew",
   "documentationUrl": "https://github.com/nowwcastle-sudo/optbrew#readme",
   "supportUrl": "https://github.com/nowwcastle-sudo/optbrew/issues",
-  "privacyPolicyUrl": "https://nowwcastle-sudo.github.io/optbrew/privacy.html",
-  "termsOfServiceUrl": "https://nowwcastle-sudo.github.io/optbrew/terms.html",
+  "privacyPolicyUrl": "https://optbrew.abrdns.com/privacy.html",
+  "termsOfServiceUrl": "https://optbrew.abrdns.com/terms.html",
   "license": "MIT",
   "network": {
     "hosts": [

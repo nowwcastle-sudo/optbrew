@@ -85,7 +85,7 @@ Performance data (#61, #65, #68, #69, #71)
 - GA4 key-event totals are shown for reference but excluded from period comparisons; freshness uses the property's own calendar.
 - `optbrew performance --google` reads one approved property and period with your own Desktop OAuth client, a loopback PKCE consent, one read-only scope and no stored token. The simpler `--site` connection stays disabled until Google verifies the public app.
 - Until then, `--site` without `--oauth-client` stops before any prompt, file or network call and says in the chosen language to use `--import` instead.
-- Every plugin manifest, the npm package and the directory README now point to the product site (`nowwcastle-sudo.github.io/optbrew/`) and its privacy and terms pages.
+- Every plugin manifest, the npm package and the directory README now point to the product site (`optbrew.abrdns.com`, the address submitted for Google review) and its privacy and terms pages.
 - The GA4 report also shows page views for the 20 most viewed page paths of the selected web stream and host, under the same approval. Paths exclude query strings; an unverifiable answer is shown as unknown, not zero.
 - A GA4 web stream set up on a directory (for example `https://example.github.io/shop/`) can now be selected by entering that exact directory URL. Its report covers only that page (case-sensitive, pages under it excluded) and leaves out the top-20 list, which would repeat that one page. Contributed by the watcher agent, rebased on the top-20 report.
 
