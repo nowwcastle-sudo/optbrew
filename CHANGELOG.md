@@ -3,6 +3,10 @@
 ## 1.3.0
 
 First run
+- `--ai` review sends its page batches to the AI tool side by side (at most three at once) and spreads pages evenly over batches of at most three. With the same 6-page site the review took about half as long (Claude: 23 s → 12 s); the verdicts and the quote check are unchanged, and the site gets no extra requests.
+- Every run writes `timings.json` (crawl, render, checks, Google field data, AI review, reports) and the terminal prints one line of where the time went, so a slow run can be traced to its stage.
+- Google field data (CrUX, then PageSpeed) is fetched while the site is crawled and rendered instead of after it.
+- Plugin icons are 47 KB instead of 606 KB each (same 1024 px image, flat background); the npm package is 367 KB instead of 1.5 MB.
 - Add `optbrew cite <site-url>`: ask an AI answer engine (the `claude`, `codex` or `agy` (Antigravity CLI, Gemini) command the operator is signed in to, or `ANTHROPIC_API_KEY`; `agy` gets the question on stdin as one stream-json message) the questions a customer would ask and record whether the answer cites or only names the site. `--naver-html` reads the sources of a saved Naver AI briefing page. `compare` shows citation changes when both folders hold a `cite.json`.
 - Detect the site builder (imweb, cafe24, godomall, Wix, WordPress, Shopify) and give fixes as the admin menu steps of that builder.
 - Add `--pdf` to write the report as a PDF, and a GitHub Action (`action.yml` at the repository root, not shipped in the npm package) to run an audit in CI.

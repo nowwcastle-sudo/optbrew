@@ -499,7 +499,7 @@ test('Judge batches bound UTF-8 bytes, verify evidence, isolate siblings and reu
   assert.equal(queue.batches.flatMap(batch => batch.pages).length, 2);
   for (const { nonce, pages } of queue.batches) {
     assert.match(nonce, /^[0-9a-f]+$/);
-    assert(pages.length <= 5);
+    assert(pages.length <= 3);
     assert(pages.reduce((total, item) => total + Buffer.byteLength(item.text_utf8), 0) <= 24576);
     for (const item of pages) {
       assert(item.text_utf8.startsWith('<OB_PAGE_' + nonce + '>'));
@@ -528,7 +528,8 @@ test('Judge batches bound UTF-8 bytes, verify evidence, isolate siblings and reu
   const ci = await buildJudgeQueue({ ...input, config: { disableJudgeCache: true },
     cas: { ...cas, getJudgment: () => assert.fail('CI cache read') }, judgeMode: 'all' });
   assert.equal(ci.cached.length, 0);
-  assert.equal(ci.batches[0].pages.length, 5);
+  // Nine pages spread evenly over batches of at most three, so batches run side by side end together.
+  assert.deepEqual(ci.batches.map(batch => batch.pages.length).slice(0, 2), [3, 3]);
   assert.equal(ci.batches[0].pages[0].units.length, EVALUATION_UNITS.length);
 });
 

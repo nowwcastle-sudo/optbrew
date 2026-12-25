@@ -152,6 +152,12 @@ function previousPreviewOrigin(previous, currentOrigin) {
     }) };
 }
 
+// The field check runs unless --only leaves out every lens it belongs to.
+function fieldCheckWanted(config) {
+  const only = (Array.isArray(config.only) ? config.only : String(config.only ?? '').split(',')).map(lens => lens.trim()).filter(Boolean);
+  return !only.length || CHECK_CATALOG['field-cwv-vitals'].lenses.some(lens => only.includes(lens));
+}
+
 export async function runAuditPipeline(options = {}) {
   const mode = options.mode ?? options.preset ?? 'audit';
   const only = validateOptions(options, mode);
@@ -220,14 +226,40 @@ export async function runAuditPipeline(options = {}) {
       return key;
     },
   };
+  // How long each stage took, so a slow run shows where the time went (written to timings.json and the receipt).
+  const timings = {};
+  let stageStart = performance.now();
+  const stage = name => {
+    const now = performance.now();
+    timings[name] = (timings[name] ?? 0) + Math.round(now - stageStart);
+    stageStart = now;
+  };
+  // Google field data (CrUX, then PageSpeed) waits on Google, not on the site, and each source may use its whole
+  // timeout. Start it beside the crawl and render, and let the check use that answer when the origin is the same.
+  const prefetched = new Map();
+  const timedFieldFetch = (origin, context) => {
+    const start = performance.now();
+    return Promise.resolve().then(() => options.fieldDataFetcher(origin, context))
+      .finally(() => { timings.field_data = Math.round(performance.now() - start); });
+  };
+  const fieldDataFetcher = typeof options.fieldDataFetcher === 'function' ? (origin, context) =>
+    prefetched.get(origin) ?? timedFieldFetch(origin, context) : options.fieldDataFetcher;
   let server;
   try {
     if (config.dir && !staticPreview) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
     const url = normalizeUrl(staticPreview?.url ?? server?.url ?? config.url);
     const scope = createScope(config.targetClass, { startUrl: url, maxPages: config.maxPages, concurrency: config.concurrency });
+    if (!staticPreview && !hasProxy && !options.offline && config.targetClass !== 'preview' && config.targetClass !== 'competitor' &&
+      typeof options.fieldDataFetcher === 'function' && fieldCheckWanted(config)) {
+      const origin = new URL(url).origin;
+      const early = timedFieldFetch(origin, { config: { ...config, url } });
+      early.catch(() => {});
+      prefetched.set(origin, early);
+    }
     const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
       cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
     const { pages } = crawled;
+    stage('crawl');
     if (!pages.length || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
@@ -275,8 +307,9 @@ export async function runAuditPipeline(options = {}) {
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
         scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh });
     }
+    stage('render');
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
-    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : options.fieldDataFetcher,
+    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : fieldDataFetcher,
       ownerExports: { gsc: local(options.gsc), naver: local(options.naver) } });
     if (staticPreview) {
       const httpChecks = new Set(['http-status-ok', 'redirect-chain-clean', 'robots-allow-google',
@@ -302,6 +335,7 @@ export async function runAuditPipeline(options = {}) {
         return {...rest, status: 'unknown', reason: 'static_preview_no_live_evidence'};
       });
     }
+    stage('checks');
     const judgeMode = staticPreview ? 'none' : options.judge ?? (options.ai ? 'all' : options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
     const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
     const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
@@ -315,6 +349,8 @@ export async function runAuditPipeline(options = {}) {
         siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, config, judgeMode, cas: auditCas });
       if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
       if (options.emitJudgeQueue) {
+        stage('judge_queue');
+        receipt.timings_ms = timings;
         receipt.status = 'judge_queue';
         await manifest();
         return receipt;
@@ -325,11 +361,13 @@ export async function runAuditPipeline(options = {}) {
         if (!runner) throw new ConfigError(options.ai === 'auto'
           ? '--ai auto found no claude or codex command and no ANTHROPIC_API_KEY'
           : 'Unknown --ai runner');
+        stage('judge_queue');
         judgeFileData = await runJudge({ queue, runner, env: options.env ?? process.env, ask: options.judgeAsk,
           onBatch: options.onJudgeBatch });
         receipt.ai_review = { runner, batches: queue.batches.length, entries: judgeFileData.entries.length,
           failures: judgeFileData.failures };
         await writeJsonFile(join(outDir, 'judgments.json'), judgeFileData);
+        stage('ai_review');
       }
       if (judgeFileData || queue.cached.length) {
         judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas, judgeFileData });
@@ -341,6 +379,7 @@ export async function runAuditPipeline(options = {}) {
         }
       }
     }
+    stage('judge_queue');
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
@@ -368,9 +407,12 @@ export async function runAuditPipeline(options = {}) {
     ]);
     const pdf = options.pdf ? await writeReportPdf(outDir) : null;
     await manifest();
+    stage('reports');
+    timings.total = Object.entries(timings).reduce((sum, [name, ms]) => name === 'field_data' ? sum : sum + ms, 0);
+    const timingsPath = await writeJsonFile(join(outDir, 'timings.json'), timings);
     if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
     return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
-      planes: report.planes, reports: { json, md, fixes, html, evidence, ...(pdf ? { pdf: pdf.path, ...(pdf.reason ? { pdf_reason: pdf.reason } : {}) } : {}) }, exit_code: gate?.exit_code ?? 0 };
+      planes: report.planes, timings_ms: timings, timings: timingsPath, reports: { json, md, fixes, html, evidence, ...(pdf ? { pdf: pdf.path, ...(pdf.reason ? { pdf_reason: pdf.reason } : {}) } : {}) }, exit_code: gate?.exit_code ?? 0 };
   } finally {
     await server?.close();
   }

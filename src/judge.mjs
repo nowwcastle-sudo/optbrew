@@ -54,6 +54,8 @@ function delimited(body, nonce) {
   return start + text + end;
 }
 
+const BATCH_PAGES = 3;
+
 export async function buildJudgeQueue({
   pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash,
   config = {}, judgeMode = config.judge ?? 'none', cas,
@@ -82,12 +84,20 @@ export async function buildJudgeQueue({
     queue.batches.push(batch);
     used = 0;
   }
+  const skipReason = (page, url = pageUrl(page)) => {
+    return judgeMode === 'none' ? 'judge_disabled' : thin.has(url) ? 'thin_page' :
+      judgeMode === 'cluster' && !exemplars.has(url) && !flagged.has(url) ? 'skipped_by_cluster' :
+        !digest.test(page.decoded_sha256 ?? '') ? 'evidence_unavailable' : null;
+  };
+  // Spread the pages evenly over the fewest batches of at most three (5 pages: 3 + 2, 7 pages: 3 + 2 + 2). The AI
+  // review runs batches side by side and a batch's wait grows with its pages, so small, even batches finish together.
+  // Pages reused from the cache only make a batch smaller.
+  const candidates = html.filter(page => !skipReason(page)).length;
+  const perBatch = candidates ? Math.ceil(candidates / Math.ceil(candidates / BATCH_PAGES)) : BATCH_PAGES;
   for (const page of html) {
     const url = pageUrl(page);
     const cluster_id = page.cluster_id ?? page.template_id ?? membership.get(url) ?? null;
-    const reason = judgeMode === 'none' ? 'judge_disabled' : thin.has(url) ? 'thin_page' :
-      judgeMode === 'cluster' && !exemplars.has(url) && !flagged.has(url) ? 'skipped_by_cluster' :
-        !digest.test(page.decoded_sha256 ?? '') ? 'evidence_unavailable' : null;
+    const reason = skipReason(page, url);
     if (reason) { queue.skipped.push({ url, cluster_id, status: 'unknown', reason }); continue; }
     const identity = identityFor(queue, page);
     const composite_key = cas?.judgmentKey?.(identity) ?? keyFor(identity);
@@ -106,7 +116,7 @@ export async function buildJudgeQueue({
     }
     if (!units.length) continue;
     const body = extractAiMarkdown(page.html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
-    if (!batch || batch.pages.length === 5 || body.includes('OB_PAGE_' + batch.nonce)) nextBatch(body);
+    if (!batch || batch.pages.length >= perBatch || body.includes('OB_PAGE_' + batch.nonce)) nextBatch(body);
     let text_utf8 = delimited(body, batch.nonce);
     if (used + Buffer.byteLength(text_utf8) > maxBytes) {
       nextBatch(body);

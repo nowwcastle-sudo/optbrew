@@ -43,3 +43,23 @@ test('AI tool arguments reach the program unchanged, with no shell in between (W
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('AI review runs batches side by side, at most three at once, and keeps results in batch order', async () => {
+  const batches = Array.from({ length: 5 }, (_, i) => ({ batch_id: 'b0' + (i + 1),
+    pages: [{ url: 'https://a.test/' + i, units: ['answer_clarity'], evidence_sha256: 'h' + i, text_utf8: 'x' }] }));
+  let running = 0;
+  let peak = 0;
+  const result = await runJudge({ queue: { eval_version: 'v', rubric: 'r', batches }, runner: 'test', ask: async prompt => {
+    running++;
+    peak = Math.max(peak, running);
+    const i = Number(prompt.match(/a\.test\/(\d)/)[1]);
+    // Later batches answer first, so finishing order differs from batch order.
+    await new Promise(resolve => setTimeout(resolve, 30 - i * 5));
+    running--;
+    if (i === 3) throw new Error('quota');
+    return JSON.stringify({ entries: [{ url: 'https://a.test/' + i, unit_id: 'answer_clarity', verdict: 'pass', quote: 'Q' }] });
+  } });
+  assert.equal(peak, 3);
+  assert.deepEqual(result.entries.map(row => row.url), [0, 1, 2, 4].map(i => 'https://a.test/' + i));
+  assert.deepEqual(result.failures, [{ batch_id: 'b04', error: 'quota' }]);
+});
