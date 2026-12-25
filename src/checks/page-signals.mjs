@@ -1,4 +1,5 @@
 import { anchorTexts, htmlElements, jsonLdBlocks, metaTags, visibleText } from '../html.mjs';
+import { ownerType } from './schema-types.mjs';
 import { schemaNodes } from './facts-sieve.mjs';
 import { isHtml, pageUrl, result, safeUrl } from './crawl-index.mjs';
 import { validLanguage } from './content-meta.mjs';
@@ -201,8 +202,7 @@ export function naverChannelIssue(html, base) {
     let data;
     try { data = JSON.parse(block); } catch { continue; }
     for (const node of schemaNodes(data)) {
-      const types = [node['@type']].flat().filter(value => typeof value === 'string').map(value => value.split(/[/#]/).at(-1));
-      if (!types.some(type => type === 'Person' || type === 'Organization' || /Business|Store|Organization$/.test(type))) continue;
+      if (![node['@type']].flat().some(type => typeof type === 'string' && ownerType(type))) continue;
       for (const value of [node.sameAs].flat()) if (typeof value === 'string' && channelUrl(value)) marked.add(channelUrl(value));
     }
   }

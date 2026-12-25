@@ -429,6 +429,9 @@ export async function renderPages({
         '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions',
         '--disable-sync', '--no-default-browser-check', '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+        // Chrome tries https first for an http address. A site served only over http (cleanhama, 22nd batch) then fails
+        // its robots check on the https origin that does not answer, and the page is never drawn: ask for the address given.
+        '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForTypicallySecureUsers',
         '--proxy-server=http://127.0.0.1:' + proxy.address().port, '--proxy-bypass-list=<-loopback>',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',

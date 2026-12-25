@@ -227,6 +227,9 @@ export function titleText(html) {
   return normalize(decodeEntities(title?.body));
 }
 
+// An outline that goes down more than one level at once (H1, then H3).
+export const headingSkip = outline => outline.some(({ level }, i) => i > 0 && level > outline[i - 1].level + 1);
+
 export function headingOutline(html) {
   const headings = [];
   let heading;

@@ -1,5 +1,5 @@
 import { normalizeUrl } from '../crawl.mjs';
-import { alternateLinks, anchorTexts, headingOutline, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
+import { alternateLinks, anchorTexts, headingOutline, headingSkip, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
 import { documentKeys } from './same-document.mjs';
@@ -232,7 +232,7 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     if (enabled('heading-h1-structure')) {
       const headings = headingOutline(html);
       const count = headings.filter(heading => heading.level === 1).length;
-      const jump = headings.some(({ level }, i) => i > 0 && level > headings[i - 1].level + 1);
+      const jump = headingSkip(headings);
       // Several h1 elements are valid HTML and accepted by search engines; a page without one is the gap.
       const issue = count === 0 ? 'h1_count' : jump ? 'heading_level_skipped' : null;
       add('heading-h1-structure', page, issue ? 'fail' : 'pass', issue, issue ? { h1_count: count } : null);

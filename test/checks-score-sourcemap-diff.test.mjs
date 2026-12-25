@@ -31,6 +31,9 @@ const page = (path, html, extra = {}) => ({
   headers: { 'content-type': 'text/html' }, html, decoded_sha256: sha256(html), ...extra,
 });
 const find = (audit, id, path) => audit.checks.find(row => row.check_id === id && (path == null || row.url === absolute(path)));
+// A noindex finding put to the owner as a question: on the check-by-eye list, not the fix list.
+const asked = (audit, path) => find(audit, 'index-meta-noindex', path).status === 'pass' &&
+  audit.anomalies.find(row => row.check_id === 'index-meta-noindex' && row.review && row.url === absolute(path));
 const robots = text => ({ url: absolute('/robots.txt'), status: 200, text });
 const defaults = { url: origin, engines: ['google', 'naver', 'ai'], goals: ['conversion'], offline: true };
 const body = 'Grounded supporting content explains the product, its price and the published service terms. '.repeat(8);
@@ -154,7 +157,8 @@ test('crawl checks use collection records, both indexing channels, resource robo
   // The advice names the listed sitemap that does not open instead of asking for a new one.
   assert.match(reasonSummary(audit.checks, 'robots-has-sitemap', 'ko'), /robots\.txt에 적힌 사이트맵 중 열리지 않는 주소.*sitemap/);
   assert.equal(find(audit, 'index-meta-noindex', '/noindex').evidence.source, 'header');
-  assert.equal(find(audit, 'index-meta-noindex', '/offsite').status, 'fail');
+  // A deeper page no sitemap lists: whether it is kept out on purpose is asked, not advised.
+  assert.equal(asked(audit, '/offsite').review_note, 'noindex_intent');
   assert.equal(find(audit, 'index-meta-noindex', '/indexed').status, 'pass');
   assert(audit.checks.some(row => row.reason === 'nosourceinfo' && row.severity === 'info'));
   assert(audit.checks.some(row => row.reason === 'training_bot_disallowed' && row.severity === 'info'));
@@ -348,9 +352,10 @@ test('a noindex page left out of a complete sitemap is a deliberate exclusion, n
   // Listed and noindex at once: a real conflict, but either signal may be the wrong one, so the advice names both fixes.
   assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').reason, 'noindex_in_sitemap');
   assert.match(reasonSummary(audit.checks, 'index-meta-noindex', 'ko'), /사이트맵에서 빼세요/);
-  // Without a complete sitemap the intent cannot be shown.
+  // Without a complete sitemap the intent cannot be shown: the owner is asked (familystudio archives, 22nd batch).
   const partial = await run({ complete: false, urls: listed });
-  assert.equal(find(partial, 'index-meta-noindex', '/inquiry').status, 'fail');
+  assert.equal(asked(partial, '/inquiry').review_note, 'noindex_intent');
+  assert.equal(find(partial, 'index-meta-noindex', '/listed-noindex').status, 'fail');
   const home = await runAllChecks({ pages: [page('/', '<meta name=robots content=noindex>')],
     sitemapCoverage: { complete: true, urls: [absolute('/other')] }, config: { ...defaults, goals: [] } });
   assert.equal(find(home, 'index-meta-noindex', '/').status, 'fail');
@@ -803,7 +808,7 @@ test('search exclusions block release only on the start page or pages the owner 
   const sitemaps = [{ url: absolute('/sitemap.xml'), status: 200, urls: [absolute('/'), absolute('/listed')] }];
   const audit = await runAllChecks({ pages, sitemaps, robots: robots('User-agent: *\nDisallow: /old/\nDisallow: /visit'), config: defaults });
   const row = (id, path) => find(audit, id, path);
-  assert.deepEqual([row('index-meta-noindex', '/terms').status, row('index-meta-noindex', '/terms').severity], ['fail', 'P2']);
+  assert.equal(asked(audit, '/terms').review_note, 'noindex_intent');
   assert.equal(row('index-meta-noindex', '/listed').severity, 'P0');
   assert.deepEqual([row('robots-allow-google', '/old/').status, row('robots-allow-google', '/old/').severity], ['fail', 'P2']);
   // A blocked page customers use to find or contact the business is important, not an improvement.
