@@ -247,7 +247,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     for (const row of sample) {
       lines.push('- **' + literal(verdictLabel(row.status, lang)) + '** · ' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + ' · ' +
         route(row.url,report) + (row.quote ? ' · ' + (lang === 'ko' ? '인용 문장 ' : 'quote ') + literal(row.quote) : '') +
-        (row.reason ? ' · ' + (lang === 'ko' ? '이유 ' : 'why ') + literal(row.reason) : ''));
+        (row.reason ? ' · ' + (lang === 'ko' ? '이유 ' : 'why ') + literal(row.reason) : '') +
+        (row.basis_missing && row.status === 'unknown' ? ' · ' + (lang === 'ko' ? 'AI가 「고칠 곳 있음」이라 했지만 지났거나 어긋난 근거를 적지 않아 확인 못 함으로 두었습니다. 직접 확인해 보세요.'
+          : 'The AI said this needs fixing but named no basis (a passed date or a conflict), so it is left as not determined. Check it yourself.') : ''));
     }
     const passedCount = report.semantic_judgments.filter(row => row.status === 'pass').length;
     if (notables.length && passedCount) lines.push('- ' + m.passed + ' · ' + passedCount);

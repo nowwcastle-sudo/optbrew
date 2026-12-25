@@ -59,11 +59,13 @@ function verify(entry, page, text, sent = '') {
     return { status: 'unknown', reason: 'quote_mismatch' };
   }
   entry = { ...entry, quote: plain || found };
-  // A freshness problem must say what makes the text outdated or wrong. Without one of the three bases the model
-  // found nothing concrete, so the text is not counted as a problem.
+  // A freshness problem must say what makes the text outdated or wrong. A partial without one of the three bases
+  // names nothing concrete and is not a problem. A fail without one is kept in view as "not determined", with the
+  // model's reason, so a real outdated notice is never turned into a pass.
   if (entry.unit_id === 'freshness_truth' && (entry.verdict === 'fail' || entry.verdict === 'partial') &&
     !FRESHNESS_BASES.includes(entry.basis)) {
-    return { status: 'pass', quote: entry.quote, reason: null, evidence_sha256: entry.evidence_sha256, basis_missing: true };
+    return { status: entry.verdict === 'fail' ? 'unknown' : 'pass', quote: entry.quote,
+      reason: entry.verdict === 'fail' ? entry.reason ?? null : null, evidence_sha256: entry.evidence_sha256, basis_missing: true };
   }
   return { status: entry.verdict, ...(entry.basis && FRESHNESS_BASES.includes(entry.basis) ? { basis: entry.basis } : {}), quote: entry.quote, reason: entry.reason ?? null, evidence_sha256: entry.evidence_sha256 };
 }

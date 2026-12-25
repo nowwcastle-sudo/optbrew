@@ -789,6 +789,11 @@ test('a freshness problem counts only with a stated basis; a real outdated notic
   const unchecked = await judge(entry('partial', '오늘(12월 25일) 기준 이용 인원은 40명입니다.'));
   assert.equal(unchecked.status, 'pass');
   assert.equal(unchecked.reason, null);
+  // An urgent verdict without a basis is not turned into a pass: it is left for a person to check.
+  const urgent = await judge(entry('fail', '2024년 3월 2일 봄맞이 행사가 열립니다.'));
+  assert.equal(urgent.status, 'unknown');
+  assert.equal(urgent.basis_missing, true);
+  assert.equal(urgent.reason, 'r');
   const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
   assert.equal(passed.status, 'partial');
   assert.equal(passed.basis, 'date_passed');
