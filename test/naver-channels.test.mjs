@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { drawnAsServed } from './helpers/drawn.mjs';
 import { naverChannelIssue } from '../src/checks/page-signals.mjs';
 
 const base = 'https://shop.example.kr/';
@@ -37,8 +38,8 @@ test('a skipped heading level under an H1 goes to the check-by-eye list; a page 
     return { url: base + path, normalized_url: base + path, status: 200, depth: 0, headers: { 'content-type': 'text/html' },
       html, decoded_sha256: sha256(html) };
   };
-  const audit = await runAllChecks({ pages: [make('skip', '<h1>가게</h1><h3>규칙</h3>'), make('none', '<h2>가게</h2>')],
-    config: { url: base, engines: ['google', 'naver', 'ai'], offline: true } });
+  const pages = [make('skip', '<h1>가게</h1><h3>규칙</h3>'), make('none', '<h2>가게</h2>')];
+  const audit = await runAllChecks({ pages, config: { url: base, engines: ['google', 'naver', 'ai'], offline: true }, rendered: drawnAsServed(pages) });
   const failed = audit.checks.filter(row => row.check_id === 'heading-h1-structure' && row.status === 'fail').map(row => row.reason);
   assert.deepEqual(failed, ['h1_count']);
   assert.equal(audit.anomalies.find(row => row.check_id === 'heading-h1-structure').reason, 'heading_level_skipped');

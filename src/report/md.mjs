@@ -227,7 +227,8 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       let detail = '';
       if (field != null && observed != null && expected != null) detail = field + ': ' + observed + ' != ' + expected;
       else if (rawChars != null && renderedChars != null) detail = rawChars + ' -> ' + renderedChars;
-      lines.push('- ' + knownText(m.reasons,row.reason) + ' · ' + route(row.url,report) + (detail ? ' · ' + literal(detail) : ''));
+      const note = row.review_note && m.reviewNotes?.[row.review_note];
+      lines.push('- ' + knownText(m.reasons,row.reason) + ' · ' + route(row.url,report) + (detail ? ' · ' + literal(detail) : '') + (note ? ' · ' + note + (row.review_why ? ': ' + literal(row.review_why) : '') : ''));
     }
   }
   if (report.competitor) {
@@ -295,7 +296,7 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     const steps = ko ? problem.platform_steps_ko : problem.platform_steps_en;
     if (steps) lines.push('- ' + (ko ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
     else if (isHostSetting(problem.check_id, problem)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
-    else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: problem.example_url ?? urls[0], missing: problem.missing_tags, noSitemap: problem.no_sitemap, language: problem.example_language })));
+    else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: problem.example_url ?? urls[0], missing: problem.missing_tags, noSitemap: problem.no_sitemap, language: problem.example_language, sharedShell: problem.shared_shell })));
     lines.push('- ' + (ko ? '이 문제가 있는 페이지' : 'Pages with this problem') + ' (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report) + ogNote(problem, url, ko)));
     if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
     if (problem.check_id === 'images-load') {

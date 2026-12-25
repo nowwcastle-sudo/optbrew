@@ -2,6 +2,7 @@
 // and keeps the true finding next to it, so the fix cannot hide a real problem.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { drawnAsServed } from './helpers/drawn.mjs';
 import { sha256 } from '../src/cas.mjs';
 import { runAllChecks } from '../src/checks/index.mjs';
 import { hostDuplicate } from '../src/checks/crawl-index.mjs';
@@ -114,7 +115,7 @@ test('a sitemap page is not called an orphan when the menus are built from clien
     { from_sitemap: true });
   const audit = async links => {
     const pages = [home(links), listed];
-    return runAllChecks({ pages, config, discoveredCount: pages.length });
+    return runAllChecks({ pages, config, discoveredCount: pages.length, rendered: drawnAsServed(pages) });
   };
   const templated = await audit('<a href="{{landingUrl}}">menu</a>');
   assert.equal(rows(templated, 'internal-links-healthy').length, 0);
@@ -363,7 +364,7 @@ test('a sitemap-only page asks for a link, not a broken-link fix, and is not urg
   const listed = page('/event', doc('<title>Event</title>', '<h1>Event</h1><p>' + text + '</p>'), { from_sitemap: true });
   const run = async (links, extra = []) => {
     const pages = [home(links), listed, ...extra];
-    return runAllChecks({ pages, config, discoveredCount: pages.length });
+    return runAllChecks({ pages, config, discoveredCount: pages.length, rendered: drawnAsServed(pages) });
   };
   const orphan = await run('<a href="/about">about</a>');
   const row = rows(orphan, 'internal-links-healthy').find(item => item.url.endsWith('/event'));
@@ -404,7 +405,7 @@ test('a sitemap page linked under the other host spelling (www) is not an orphan
   const pages = [at(www, '/', doc('Shop', '<a href="https://www.shop.example/">home</a><a href="/stay">stay</a>'), { depth: 0 }),
     at(bare, '/', doc('Shop home'), { from_sitemap: true }), at(www, '/stay', doc('Stay', '<a href="https://www.shop.example/">home</a>')),
     at(bare, '/event', doc('Event'), { from_sitemap: true })];
-  const audit = await runAllChecks({ pages, config: { ...config, url: www + '/' }, discoveredCount: pages.length });
+  const audit = await runAllChecks({ pages, config: { ...config, url: www + '/' }, discoveredCount: pages.length, rendered: drawnAsServed(pages) });
   const orphans = rows(audit, 'internal-links-healthy').filter(row => row.reason === 'orphan_sitemap_page').map(row => row.url);
   assert.deepEqual(orphans, [bare + '/event']);
 });
@@ -517,7 +518,8 @@ test('an /admin page whose script draws the login is the back office; a script p
   const shell = '<html><head><title>Yoga | Classes</title><script src="/app.js"></script></head><body><main><p>Loading the admin screen…</p></main></body></html>';
   const home = page('/', '<html><head><title>Yoga | Classes</title><meta name="description" content="Yoga">' +
     '<meta name="viewport" content="width=device-width"></head><body><h1>Yoga</h1><p>' + text + '</p></body></html>', { depth: 0 });
-  const audit = await runAllChecks({ pages: [home, page('/admin', shell), page('/app', shell)], config });
+  const pages = [home, page('/admin', shell), page('/app', shell)];
+  const audit = await runAllChecks({ pages, config, rendered: drawnAsServed(pages) });
   const flagged = rows(audit, 'heading-h1-structure').map(row => row.url);
   assert.ok(!flagged.includes(origin + '/admin'), flagged.join());
   assert.ok(flagged.includes(origin + '/app'), flagged.join());
@@ -580,4 +582,52 @@ test('the <html lang> example names the language the page is written in: an Engl
     scores: { planes: {}, clusters: [] }, clusters: [{ id: 'a', check_id: 'html-lang-declared', severity: 'P2', roi_score: 1, affected_urls: [cluster] }] }).clusters[0];
   assert.equal(fixExample('html-lang-declared', 'ko', { language: report(english.url).example_language }).slice(0, 16), '<html lang="en">');
   assert.equal(fixExample('html-lang-declared', 'ko', { language: report(korean.url).example_language }).slice(0, 16), '<html lang="ko">');
+});
+
+test('a script-built page is judged on the drawn page: its H1 and menu links count, an undrawn page goes to the check-by-eye list', async () => {
+  const shell = '<html><head><title>Clean | Home</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>';
+  const pages = [page('/', shell, { depth: 0 }), page('/price', shell, { from_sitemap: true }), page('/faq', shell, { from_sitemap: true })];
+  const drawn = path => ({ url: origin + path, rendered_html: '<html><body><h1>' + path + '</h1><nav><a href="/price">price</a><a href="/faq">faq</a></nav></body></html>',
+    rendered_links: [origin + '/price', origin + '/faq'] });
+  const audit = await runAllChecks({ pages, config, discoveredCount: pages.length,
+    rendered: { available: true, rendered: [drawn('/'), drawn('/price')] } });
+  assert.deepEqual(rows(audit, 'heading-h1-structure').map(row => row.url), []);
+  assert.deepEqual(rows(audit, 'internal-links-healthy').map(row => row.url), []);
+  // /faq was not drawn, and the drawn pages showed headings their HTML lacks: no verdict from the HTML alone.
+  assert.deepEqual(audit.anomalies.filter(row => row.review_note === 'screen_unconfirmed').map(row => [row.check_id, row.url]),
+    [['heading-h1-structure', origin + '/faq']]);
+  // Precedent: on a site whose drawn pages match their HTML, an undrawn page without an H1 stays on the fix list.
+  const plain = [page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><p>' + text + '</p></body></html>', { depth: 0 }),
+    page('/about', '<html><head><title>About</title></head><body><h2>About</h2><p>' + text + '</p></body></html>')];
+  const kept = await runAllChecks({ pages: plain, config, rendered: drawnAsServed(plain.slice(0, 1)) });
+  assert.deepEqual(rows(kept, 'heading-h1-structure').map(row => row.url), [origin + '/about']);
+});
+
+test('an article node that names another page asks no dates of this page; this page\'s own article still does', async () => {
+  const { articleDateIssues } = await import('../src/checks/page-signals.mjs');
+  const ld = node => '<script type="application/ld+json">' + JSON.stringify({ '@context': 'https://schema.org', ...node }) + '</script>';
+  const cited = ld({ '@type': 'NewsArticle', headline: 'Visa rules', url: 'https://news.example/article/1', datePublished: '2025-01-02' });
+  const list = ld({ '@type': 'ItemList', itemListElement: [{ '@type': 'Article', url: origin + '/guide/1', headline: 'One' }] });
+  assert.equal(articleDateIssues(cited + list, Date.now(), origin + '/guide').articles, 0);
+  const own = ld({ '@type': 'Article', url: origin + '/guide/1', datePublished: '2025-01-02' });
+  assert.deepEqual(articleDateIssues(own, Date.now(), origin + '/guide/1').issues.map(issue => issue.reason), ['date_modified_missing']);
+});
+
+test('a code letter in a title is not a repeated keyword; a word said three times still is', async () => {
+  const titled = title => page('/', doc('<title>' + title + '</title>', '<h1>Visa</h1><p>' + text + '</p>'), { depth: 0 });
+  const audit = await runAllChecks({ pages: [titled('D-2·D-4·D-10 비자 연장 | 행정사')], config });
+  assert.deepEqual(rows(audit, 'title-present-unique'), []);
+  const stuffed = await runAllChecks({ pages: [titled('필라테스 강남 필라테스 수업 필라테스')], config });
+  assert.equal(rows(stuffed, 'title-present-unique')[0]?.reason, 'title_word_repeated');
+});
+
+test('a site whose pages share one HTML gets no one-address canonical to paste; each page is told to carry its own', () => {
+  const shell = '<html><head><title>Clean</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>';
+  const pages = ['/', '/price', '/faq'].map(path => ({ ...page(path, shell), decoded_sha256: sha256(shell) }));
+  const checks = pages.map(item => ({ check_id: 'canonical-consistent', status: 'fail', reason: 'canonical_missing', url: item.url, normalized_url: item.url }));
+  const report = buildReportJson({ target: { url: origin + '/', class: 'production' }, pages, checks,
+    scores: { clusters: [{ id: 'c1', check_id: 'canonical-consistent', affected_urls: pages.map(item => item.url) }] } });
+  const cluster = report.clusters.find(item => item.check_id === 'canonical-consistent');
+  assert.equal(cluster.shared_shell, true);
+  assert.doesNotMatch(fixExample('canonical-consistent', 'ko', { page: cluster.example_url, sharedShell: true }), /<link/);
 });

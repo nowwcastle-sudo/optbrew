@@ -13,6 +13,7 @@ import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue, pagesToDraw } from './judge.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
+import { runSecondCheck } from './second-check.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
@@ -449,6 +450,18 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     stage('judge_queue');
+    // With an AI review on, the same AI checks each rule finding against its page before the owner sees it.
+    if (options.ai && !staticPreview) {
+      const runner = pickRunner(options.ai, options.env ?? process.env);
+      if (runner) {
+        const second = await runSecondCheck({ checks: evaluated.checks, anomalies: evaluated.anomalies, pages, rendered,
+          lang, runner, env: options.env ?? process.env, ask: options.secondCheckAsk, site: url });
+        evaluated.checks = second.checks;
+        evaluated.anomalies = second.anomalies;
+        receipt.second_check = second.receipt;
+        stage('second_check');
+      }
+    }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
@@ -477,6 +490,7 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
+    if (receipt.second_check) report.second_check = receipt.second_check;
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
       timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });

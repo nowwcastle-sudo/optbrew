@@ -69,7 +69,8 @@ function repeatedWord(title) {
   const words = new Map();
   for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
     // Numbers are figures, not keywords: 「1:1·2:1 수업」 names two class sizes.
-    if (!/\p{L}/u.test(word)) continue;
+    // A single letter is a code's prefix (the D of visa types D-2·D-4·D-10), not a keyword.
+    if (!/\p{L}/u.test(word) || [...word].length < 2) continue;
     const count = (words.get(word) ?? 0) + 1;
     if (count >= 3) return word;
     words.set(word, count);

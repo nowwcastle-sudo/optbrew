@@ -174,10 +174,10 @@ export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(en
   });
 }
 
-async function askClaude(prompt, { env }) {
+async function askClaude(prompt, { env, system = SYSTEM }) {
   const args = ['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence', '--strict-mcp-config',
     '--setting-sources', '', '--disable-slash-commands', '--model', env.OPTBREW_AI_MODEL || 'sonnet',
-    '--system-prompt', SYSTEM];
+    '--system-prompt', system];
   const cwd = await mkdtemp(join(tmpdir(), 'optbrew-judge-'));
   try {
     const out = await run('claude', args, prompt, { env, cwd });
@@ -208,12 +208,12 @@ export function codexArgs(answerPath, env = {}, { webSearch = 'disabled' } = {})
   return args;
 }
 
-async function askCodex(prompt, { env }) {
+async function askCodex(prompt, { env, system = SYSTEM }) {
   const cwd = await mkdtemp(join(tmpdir(), 'optbrew-judge-'));
   const last = join(cwd, 'answer.txt');
   try {
     try {
-      await run('codex', codexArgs(last, env), SYSTEM + '\n\n' + prompt, { env, cwd, match: last });
+      await run('codex', codexArgs(last, env), system + '\n\n' + prompt, { env, cwd, match: last });
     } catch (error) {
       // A complete answer written just as the deadline hit is still a good answer; the quote check applies as usual.
       const late = await readFile(last, 'utf8').catch(() => '');
@@ -224,11 +224,11 @@ async function askCodex(prompt, { env }) {
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
 
-async function askAnthropic(prompt, { env, fetchImpl = fetch }) {
+async function askAnthropic(prompt, { env, fetchImpl = fetch, system = SYSTEM }) {
   const response = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: env.OPTBREW_AI_MODEL || 'claude-sonnet-5-6', max_tokens: 8000, system: SYSTEM,
+    body: JSON.stringify({ model: env.OPTBREW_AI_MODEL || 'claude-sonnet-5-6', max_tokens: 8000, system,
       messages: [{ role: 'user', content: prompt }] }),
     signal: AbortSignal.timeout(aiTimeoutMs(env)),
   });
@@ -238,6 +238,8 @@ async function askAnthropic(prompt, { env, fetchImpl = fetch }) {
 }
 
 const askers = { claude: askClaude, codex: askCodex, anthropic: askAnthropic };
+// One question to the chosen runner with its own instructions (the rule-finding second check).
+export const askRunner = (runner, prompt, options) => askers[runner](prompt, options);
 
 // Batches go to the AI tool a few at a time: each batch is its own process or request and waits mostly on the
 // model, so running them side by side shortens the review without asking the site for anything more.
