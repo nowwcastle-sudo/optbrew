@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, partialRunNote } from './gate-note.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, partialRunNote } from './gate-note.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -108,7 +108,9 @@ function customerPaths(report, lang) {
   return [...lines, ''];
 }
 
-function readinessLine(state, lang) {
+function readinessLine(state, lang, problemCount = 0) {
+  if (state === 'ready' && problemCount) return lang === 'ko' ? '「매우 급함」·「급함」 문제는 없습니다. 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' :
+    'No urgent or important problem. The improvements below are worth doing when there is time.';
   const ko = { ready: '이번에 본 페이지는 기술 기준을 모두 충족했습니다.', needs_work: '고치면 좋은 항목이 있습니다. 아래 목록의 위쪽부터 보세요. 할 일 목록은 fixes.md에 있습니다.',
     blocked: '검색 노출을 막을 수 있는 긴급 문제(P0)가 있거나, 확인하지 못한 항목이 많아 판단을 보류했습니다. 긴급 항목부터 보세요.' };
   const en = { ready: 'The checked pages meet the technical criteria.', needs_work: 'Some items are worth fixing. Start at the top of the list below; the to-do list is fixes.md.',
@@ -123,7 +125,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
     ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
-    '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang), ''];
+    ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
+      lang === 'ko' ? '아래 기록은 그 첫 화면을 검사한 내용이며 사이트 점수가 아닙니다.' : 'The record below describes that first screen, not the site.', ''] :
+      ['## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang, problems.length), ''])];
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
   if (handoff) {
@@ -242,10 +246,14 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const m = dictionary(lang);
   const ko = lang === 'ko';
   const problems = problemsOf(report);
-  const lines = ['# ' + m.fixes, '', ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []), ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
+  if (report.entry_gate) return finish(['# ' + m.fixes, '', '> **' + entryGateNote(report.entry_gate, lang) + '**', '',
+    ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
+    ko ? '첫 화면에서 찾은 문제 ' + problems.length + '가지는 사이트 문제가 아니라서 이 파일에 넣지 않았습니다(기록은 report.md). 사이트를 제대로 검사하면 이 파일에 고칠 목록이 생깁니다.'
+      : problems.length + ' problems found on that first screen are not site problems, so they are left out (see report.md). Once the site is checked, this file lists what to fix.']);
+  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
     ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 「급함」이 「보통」보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
       'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', '',
-    ...(report.entry_gate ? [] : [ko ? '이 파일은 홈페이지를 만든 업체나 관리 업체에 그대로 보내도 됩니다. 문제마다 고칠 곳과 고친 뒤 확인하는 명령이 있습니다.' :
+    ...([ko ? '이 파일은 홈페이지를 만든 업체나 관리 업체에 그대로 보내도 됩니다. 문제마다 고칠 곳과 고친 뒤 확인하는 명령이 있습니다.' :
       'You can send this file as is to whoever built or manages the site. Each problem says what to change and how to check it.', ''])];
   for (const [index, problem] of problems.entries()) {
     const urls = problem.affected_urls;

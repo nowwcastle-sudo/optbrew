@@ -27,8 +27,10 @@ test('a gate or a partial (--only) run does not show the score as the site score
   const full = renderTerminalSummary(base, { lang: 'ko' });
   assert.match(full, /기술 점수 90\.7/);
   const login = renderTerminalSummary({ ...base, entry_gate: { kind: 'login', url: 'https://shop.example/' } }, { lang: 'ko' });
-  assert.match(login.split('\n')[0], /로그인 창/);
-  assert.match(login, /\(이 화면 기준\)/);
+  assert.match(login.split('\n')[0], /검사 못 함\(첫 화면이 로그인 창\)/);
+  assert.doesNotMatch(login, /90\.7|기술 점수/);
+  // The printed command must paste into a shell as is: no <placeholder> that bash reads as a redirect.
+  assert.doesNotMatch(login, /</);
   const partial = renderTerminalSummary({ ...base, comparison_profile: { lens: 'ai' } }, { lang: 'ko' });
   assert.doesNotMatch(partial, /기술 점수/);
   assert.match(partial, /일부 검사/);
@@ -40,10 +42,23 @@ test('a gate reaches fixes.md and compare, and printed commands start the way op
   const { cliCommand } = await import('../src/cli-name.mjs');
   const gate = { kind: 'bot_check', url: 'https://clinic.example/' };
   const base = { target: { url: 'https://clinic.example/', class: 'public' }, normalized_urls: ['https://clinic.example/'], plane1_score: 74, clusters: [], pages: [] };
-  assert.match(renderFixesMarkdown({ ...base, entry_gate: gate }, { lang: 'ko' }), /봇 확인/);
+  const gatedFixes = renderFixesMarkdown({ ...base, entry_gate: gate }, { lang: 'ko' });
+  assert.match(gatedFixes, /User-Agent/);
+  assert.doesNotMatch(gatedFixes, /--only/);
   const diff = compareReports(base, { ...base, entry_gate: gate });
   assert.match(renderCompareMarkdown(diff, { lang: 'ko' }), /사이트가 나아졌는지 알려 주지 않습니다/);
   assert.equal(compareReports(base, base).entry_gate, undefined);
   assert.equal(cliCommand({ npm_command: 'exec' }), 'npx optbrew');
   assert.equal(cliCommand({}), 'optbrew');
+});
+
+test('contact paths: counts ways to get in touch and names inquiry pages kept out of search', async () => {
+  const { contactPathsOf } = await import('../src/contact.mjs');
+  const page = (url, body) => ({ url, status: 200, content_type: 'text/html', html: '<html><body>' + body + '</body></html>' });
+  const contact = contactPathsOf([
+    page('https://care.example/', '<a href="tel:0315531288">전화</a> <a href="/inquiry">상담 문의</a>'),
+    page('https://care.example/about', '<p>소개</p>'),
+  ], ['https://care.example/inquiry?about=day', 'https://care.example/flyer']);
+  assert.deepEqual(contact.counts, { phone: 1, inquiry: 1, form: 0 });
+  assert.deepEqual(contact.hidden_from_search, ['/inquiry']);
 });

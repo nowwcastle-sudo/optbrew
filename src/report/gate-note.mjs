@@ -2,12 +2,44 @@
 export function entryGateNote(gate, lang = 'en') {
   if (!gate) return null;
   const ko = lang === 'ko';
+  const title = gate.title ? (ko ? '(창 제목: 「' + gate.title + '」)' : ' (window title: "' + gate.title + '")') : '';
   if (gate.kind === 'login') return ko
-    ? '첫 화면이 로그인 창이라 손님이 보는 사이트를 검사하지 못했습니다. 아래 점수와 문제는 이 로그인 화면 기준이며 사이트 점수가 아닙니다. 손님이 보는 홈페이지 주소로 다시 검사하세요.'
-    : 'The first screen is a login form, so the site customers see was not checked. The score and problems below describe that login screen, not the site. Audit again with the address customers use.';
+    ? '이 주소를 열면 로그인 창' + title + '이 떠서 손님이 보는 사이트를 검사하지 못했습니다. 그래서 점수와 고칠 목록을 내지 않았습니다.'
+    : 'This address opens a login form' + title + ', so the site customers see was not checked. No score or fix list was made.';
   return ko
-    ? '사이트가 자동 접속을 확인하는 화면(봇 확인)을 먼저 보여 줘 실제 페이지를 검사하지 못했습니다. 아래 점수와 문제는 그 확인 화면 기준이며 사이트 점수가 아닙니다. 호스팅 업체나 사이트 관리자에게 「optbrew 점검 도구(User-Agent에 optbrew가 들어 있음)가 봇 확인 없이 홈페이지를 열 수 있게 허용해 주세요」라고 요청하세요.'
-    : 'The site shows a bot check to automated visitors first, so its real pages were not checked. The score and problems below describe that check screen, not the site. Ask the host or site admin: "Please let the optbrew audit tool (its User-Agent contains optbrew) open the site without the bot check."';
+    ? '사이트가 자동 접속을 걸러내는 확인 화면(봇 확인)을 먼저 보여 줘 실제 페이지를 검사하지 못했습니다. 그래서 점수와 고칠 목록을 내지 않았습니다.'
+    : 'The site shows a bot check to automated visitors first, so its real pages were not checked. No score or fix list was made.';
+}
+
+// The status word shown instead of a readiness verdict when the start page was a gate.
+export function gateStatus(gate, lang = 'en') {
+  if (!gate) return null;
+  return lang === 'ko' ? '검사 못 함(첫 화면이 ' + (gate.kind === 'login' ? '로그인 창' : '봇 확인 화면') + ')'
+    : 'Not checked (the first screen is a ' + (gate.kind === 'login' ? 'login form' : 'bot check') + ')';
+}
+
+// What the owner does next, and the message for whoever runs the site. fixes.md holds this instead of a fix list.
+export function gateNextSteps(gate, url, lang = 'en') {
+  if (!gate) return [];
+  const ko = lang === 'ko';
+  if (gate.kind === 'login') return ko ? [
+    '손님이 보는 주소 찾기: 네이버·구글에서 가게 이름을 검색해 나오는 홈페이지 주소, 네이버 플레이스나 명함에 적힌 주소를 보세요.',
+    '그 주소도 같은 로그인 창이면 손님도 이 창을 보고 있는 것입니다. 아래 문의를 업체에 바로 보내세요.',
+    '업체에 보낼 문의: 「' + url + ' 주소를 열면 로그인 창' + (gate.title ? '(「' + gate.title + '」)' : '') + '이 뜹니다. 손님이 보는 홈페이지 주소는 무엇인가요? 손님에게도 이 창이 보인다면 손님용 첫 화면이 나오게 고쳐 주세요.」',
+  ] : [
+    'Find the address customers use: the homepage address that a search for the business name shows, or the one on your listing or business card.',
+    'If that address shows the same login form, customers see it too. Send the message below to whoever runs the site.',
+    'Message for whoever runs the site: "' + url + ' opens a login form' + (gate.title ? ' ("' + gate.title + '")' : '') + '. What is the address customers use? If customers see this form too, please make the address open the customer homepage."',
+  ];
+  return ko ? [
+    '호스팅 업체나 사이트 관리자에게 아래 요청을 보내세요. 허용을 받은 뒤 다시 검사하면 실제 페이지를 검사합니다.',
+    '업체에 보낼 요청: 「홈페이지 점검 도구 optbrew가 봇 확인 화면 없이 ' + url + ' 주소를 열 수 있게 허용해 주세요. 이 도구는 접속할 때 자기 이름(User-Agent)에 optbrew를 넣어 보냅니다. 방화벽이나 봇 차단 설정에서 User-Agent에 optbrew가 들어간 접속을 허용하면 됩니다.」',
+    'User-Agent는 접속하는 프로그램이 보내는 이름표입니다. 업체는 이 말로 무엇을 바꿀지 압니다.',
+  ] : [
+    'Send the request below to the host or site admin. Once access is allowed, audit again to check the real pages.',
+    'Request: "Please let the website audit tool optbrew open ' + url + ' without the bot check. It sends optbrew in its User-Agent, so allowing visits whose User-Agent contains optbrew in the firewall or bot-protection settings is enough."',
+    'The User-Agent is the name tag a visiting program sends; the host knows what to change from it.',
+  ];
 }
 
 // A run with --only checks part of the list; its score is not comparable with a full run's, so it is not shown.

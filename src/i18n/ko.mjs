@@ -24,7 +24,7 @@ export const messages = {
   reason: '사유', common_urls: '공통 URL', resolved_clusters: '고쳐진 문제',
   new_clusters: '새로 생긴 문제', persisting_clusters: '남은 문제',
   new_p0_count: '새 P0 항목', new_p1_count: '새 P1 항목', regression: '품질 저하',
-  yes: '있음', no: '없음', sieve: '규칙 기반 검출 이상',
+  yes: '있음', no: '없음', sieve: '눈으로 확인해 볼 곳(자동 규칙이 찾은 후보이며 고칠 문제 목록과 별개)',
   portableEvidence: '공유용 검사 근거 보고서 열기',
   evidence: '판정 근거', semanticJudgments: '콘텐츠·AI 답변 검사 판정 근거',
   fieldTelemetry: 'Plane 3 · 실제 사용자·검색 지표', suggestedConfig: '추천 optbrew.config.json',

@@ -766,6 +766,6 @@ test('a live audit fetches Google field data beside the crawl and records how lo
   assert.match(await readFile(receipt.reports.md, 'utf8'), /failed for every batch/);
   assert.match(await readFile(receipt.reports.html, 'utf8'), /failed for every batch/);
   const ko = renderTerminalSummary({ ...report, ai_review: { ...report.ai_review } }, { lang: 'ko' });
-  assert.match(ko.split('\n')[1], /^!! AI 내용 검토가 모두 실패해 내용 점수가 없습니다/);
+  assert.match(ko.split('\n')[1], /^※ AI 내용 검토가 모두 실패해 내용 점수가 없습니다/);
   assert.doesNotMatch(ko, /--ai auto를 붙이세요/);
 });

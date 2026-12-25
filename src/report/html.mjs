@@ -7,7 +7,7 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemsOf } from './problems.mjs';
-import { entryGateNote } from './gate-note.mjs';
+import { entryGateNote, gateNextSteps, gateStatus } from './gate-note.mjs';
 
 function viewer() {
   'use strict';
@@ -30,7 +30,7 @@ function viewer() {
     ko: {
       eyebrow: '사이트 정밀 진단', light: '라이트', dark: '다크', theme: '화면 테마',
       crawled: '수집 페이지', templates: '같은 틀의 페이지 묶음', rendered: 'Chrome 렌더링',
-      p0: 'P0 실패', p1: 'P1 실패', showing: '표시', more: '개 더 있음',
+      p0: '매우 급함', p1: '급함', showing: '표시', more: '개 더 있음',
       sourceMap: '소스 맵 · 후보 파일',
       url: 'URL', evidence: '근거', title: '제목', description: '설명',
     },
@@ -174,7 +174,7 @@ function viewer() {
       const p1 = report.p1_fail_count ?? 0;
       const lcp = report.render?.lab_cwv?.lcp_ms;
       const lcpPart = lcp == null ? '' : ' · Lab LCP ' + Math.round(lcp) + 'ms';
-      return isKo ? '이 사이트 현황: ' + status + ' · P0 ' + p0 + '건 · P1 ' + p1 + '건' + lcpPart :
+      return isKo ? '이 사이트 현황: ' + status + ' · 매우 급함 ' + p0 + '건 · 급함 ' + p1 + '건' + lcpPart :
         'This site: ' + status + ' · P0 ' + p0 + ' · P1 ' + p1 + lcpPart;
     }
     if (stepId === 'planes') {
@@ -189,7 +189,7 @@ function viewer() {
       if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
       const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
       return isKo ?
-        '1순위 항목: [' + topFix.severity + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
+        '1순위 항목: [' + (m.severities?.[topFix.severity] ?? topFix.severity) + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
         'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
     }
     if (stepId === 'preview') {
@@ -545,7 +545,8 @@ function viewer() {
         (priority[a.severity] ?? 3) - (priority[b.severity] ?? 3) ||
         (b.affected_urls?.length ?? 0) - (a.affected_urls?.length ?? 0) ||
         String(a.check_id).localeCompare(String(b.check_id)));
-      const highest = known[0];
+      // A gated run checked a login or bot-check screen: its findings are not the site's priority.
+      const highest = report.entry_gate ? null : known[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
         el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
@@ -561,7 +562,7 @@ function viewer() {
         action.className = 'action-brief-link';
         section.append(action);
       }
-      section.append(el('p', ko ? '아직 판단하지 못한 항목 종류 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
+      section.append(el('p', ko ? '아직 확인하지 못한 검사 ' + blocked + '종류 · 확인하지 못한 것은 통과로 치지 않습니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
       const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
       evidence.href = './evidence.html';
@@ -570,7 +571,8 @@ function viewer() {
     }
     const readiness = report.ship_readiness;
     const readyBar = el('p', null, 'readiness ' + readiness);
-    readyBar.append(el('span', m.readiness + ' · ' + (m[readiness] ?? m.unknown)));
+    readyBar.append(el('span', m.readiness + ' · ' + (report.entry_gate ? report.entry_gate.status[lang] : m[readiness] ?? m.unknown)));
+    if (report.entry_gate) readyBar.className = 'readiness blocked';
     const readyDot = helpDot('readiness', m.readiness);
     if (readyDot) readyBar.append(readyDot);
     overview.append(readyBar);
@@ -586,8 +588,8 @@ function viewer() {
       metric(ui.crawled, report.pages.length, '', '', 'crawled'),
       metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
-      metric('Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
-      metric('Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
+      metric(lang === 'ko' ? '큰 내용 표시(LCP)' : 'Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
+      metric(lang === 'ko' ? '화면 밀림(CLS)' : 'Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
       metric(ui.p0, p0Count, p0Count?'sev-P0':'', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'neutral']),
       metric(ui.p1, p1Count, p1Count?'sev-P1':'', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'neutral']),
     );
@@ -686,8 +688,9 @@ function viewer() {
       meta.append(title, coverage);
       const figure = el('div', null, 'plane-figure');
       const scoreCaption = el('p', lang === 'ko' ? '진단 점수 (고객 비율 아님)' : 'Diagnostic score (not a customer percentage)', 'plane-description');
-      figure.append(el('strong', plane.score ?? '?'));
-      if (plane.score != null) figure.append(el('span', '/100'));
+      const shown = report.entry_gate ? null : plane.score;
+      figure.append(el('strong', shown ?? (report.entry_gate ? '—' : '?')));
+      if (shown != null) figure.append(el('span', '/100'));
       const assessmentCount = Math.max(0, (plane.applicable ?? 0) - (plane.unknown ?? 0));
       const assessmentCaption = el('p', lang === 'ko' ? '평가한 검사 ' + assessmentCount + '/' + (plane.applicable ?? 0) + '개 · 고객 비율 아님' :
         assessmentCount + '/' + (plane.applicable ?? 0) + ' checks assessed · not a customer percentage', 'plane-description');
@@ -1234,7 +1237,7 @@ function fallback(report, m, lang) {
     '</code></p></div></article>').join('');
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
     '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
-    '<p class="readiness ' + esc(report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(m[report.ship_readiness]) +
+    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (clusters ||
       '<p>' + esc(m.noFindings) + '</p>') + '</section></div></noscript>';
@@ -1435,7 +1438,7 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .score-ledger { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
 .score-col {
   display: grid;
-  grid-template-rows: auto auto 1fr auto auto auto;
+  grid-template-rows: auto auto auto auto 1fr auto auto auto;
   gap: .6rem;
   min-width: 0;
   padding: 1.05rem clamp(.75rem, 2vw, 1.5rem) 1.15rem;
@@ -1443,7 +1446,7 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .score-col + .score-col { border-inline-start: 1px solid var(--rule); }
 @media (width > 820px) {
   @supports (grid-template-rows: subgrid) {
-    .score-col { grid-row: span 6; grid-template-rows: subgrid; }
+    .score-col { grid-row: span 8; grid-template-rows: subgrid; }
   }
 }
 .score-meta { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -1732,12 +1735,14 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.affected_urls[0]), en: howFor(fix.check_id, 'en', fix.affected_urls[0]) }]).filter(([, how]) => how.ko));
-  const view = { ...report, clusters: problems };
+  const view = { ...report, clusters: problems,
+    ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
   const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
+    '</title><style>' + css + '</style></head><body>' + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
+      gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }
