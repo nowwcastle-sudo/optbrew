@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { endProfileProcesses } from '../chrome-cleanup.mjs';
+import { createChromeProfile, endProfileProcesses, guardProfile, sweepLeftoverProfiles } from '../chrome-cleanup.mjs';
 import { findChromePath } from '../render.mjs';
 
 // Prints the finished report.html to report.pdf with the local Chrome. The page is a local file and Chrome gets no
@@ -12,7 +11,9 @@ export async function writeReportPdf(outDir, { env = process.env, timeoutMs = 60
   const executable = findChromePath(env);
   if (!executable) return { path: null, reason: 'chrome_not_found' };
   const target = join(outDir, 'report.pdf');
-  const profile = await mkdtemp(join(tmpdir(), 'optbrew-pdf-'));
+  await sweepLeftoverProfiles();
+  const { root, profile } = await createChromeProfile('optbrew-pdf-');
+  const release = guardProfile({ root, profile });
   try {
     const child = spawn(executable, [
       '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--disable-sync',
@@ -31,6 +32,7 @@ export async function writeReportPdf(outDir, { env = process.env, timeoutMs = 60
     return size > 0 ? { path: target, reason: null } : { path: null, reason: code === 0 ? 'pdf_empty' : 'pdf_failed' };
   } finally {
     await endProfileProcesses(profile);
-    await rm(profile, { recursive: true, force: true }).catch(() => {});
+    release();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
 }

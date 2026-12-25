@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { endProfileProcesses } from './chrome-cleanup.mjs';
+import { createChromeProfile, endProfileProcesses, guardProfile, sweepLeftoverProfiles } from './chrome-cleanup.mjs';
 import { accessSync, constants, statSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clusterPages } from './cluster.mjs';
@@ -331,14 +330,18 @@ export async function renderPages({
   }));
   const missing = selected.flatMap((page, index) => records[index] ? [] : [{ page, index }]);
   if (missing.length) {
+    let root;
     let profile;
+    let release;
     let proxy;
     let child;
     let exited;
     let cdp;
     let stderrTail = '';
     try {
-      profile = await mkdtemp(join(tmpdir(), 'optbrew-chrome-'));
+      await sweepLeftoverProfiles();
+      ({ root, profile } = await createChromeProfile('optbrew-chrome-'));
+      release = guardProfile({ root, profile });
       // Only the CDP handler can open a scoped connection. Unattached workers and popups get no network.
       proxy = createServer((_, response) => response.writeHead(403).end());
       proxy.on('connect', (_, socket) => socket.destroy());
@@ -387,7 +390,8 @@ export async function renderPages({
         cdp?.close();
         if (proxy?.listening) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
         await endProfileProcesses(profile);
-        await removeProfile(profile);
+        release?.();
+        await removeProfile(root);
       }
     }
   }
