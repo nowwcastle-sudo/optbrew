@@ -76,6 +76,18 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
   the skill runs a quick check with the agent's own page-reading tools: no score,
   rendering or speed, but a plain result in the same turn.
 - Use `--vs <url>` for a host-isolated competitor benchmark and `optbrew ci` for gates.
+- Sites built with imweb, Cafe24, Godomall, Wix, WordPress or Shopify are recognised, and fixes
+  name the admin-screen menu of that builder.
+- `--pdf` also prints `report.pdf` with the installed Chrome or Edge.
+- To check on every deploy in GitHub, add this step to a workflow. The job fails on blockers (P0)
+  and the report is uploaded as an artifact.
+
+  ```yaml
+  - uses: nowwcastle-sudo/optbrew@main
+    with:
+      url: https://example.com
+      fail-on: p0   # p1, regression (with baseline), score:80
+  ```
 - The Advisory Source Map and `fix_spec` show candidate files and ways to verify fixes.
   Confirm the files before applying approved edits.
 

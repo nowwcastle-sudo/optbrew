@@ -760,6 +760,9 @@ function viewer() {
     );
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
+    const platformSteps = fix['platform_steps_' + lang];
+    if (platformSteps && report.site_platform) content.append(el('p', (lang === 'ko' ? report.site_platform.name_ko + '에서 고치는 곳: ' :
+      'Where to fix in ' + report.site_platform.name_en + ': ') + platformSteps, 'fix-summary'));
     if (fix.check_id === 'internal-links-healthy') {
       const sourcePaths = new Set(fix.affected_urls.map(value => { try { return new URL(value).pathname; } catch { return ''; } }));
       const evidence = (report.private_broken_links ?? []).flatMap(group => group.sources.filter(source => sourcePaths.has(source.page_path))

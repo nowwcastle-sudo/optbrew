@@ -245,6 +245,8 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
       lines.push('- URL (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report)));
       if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
     }
+    const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
+    if (steps) lines.push('- ' + (lang === 'ko' ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
     if (spec.candidate_files.length) {
       lines.push('- ' + m.candidates, ...spec.candidate_files.map(({ path, line, confidence }) =>
         '  - ' + code(path + ':' + line) + ' · ' + knownText(m.confidences,confidence)));
