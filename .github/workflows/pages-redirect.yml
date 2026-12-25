@@ -1,0 +1,25 @@
+name: pages-redirect
+# 예전 GitHub Pages 주소(nowwcastle-sudo.github.io/optbrew/)를 공식 사이트로 안내한다.
+# 수동 실행만 한다. 저장소 설정 Pages의 Source가 "GitHub Actions"일 때 이 워크플로가 게시한다.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site-redirect
+      - id: deployment
+        uses: actions/deploy-pages@v4
