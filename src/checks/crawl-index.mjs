@@ -124,7 +124,11 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       if (/^javascript:/i.test(raw)) {
         // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
         // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
-        if (!/['"](?:\/[^'"]*|[^'"]*\.(?:s?html?|do|php|aspx?|jsp)(?:[?#][^'"]*)?|https?:[^'"]*)['"]/i.test(raw)) continue;
+        // A file argument (doImgPop('/upload/a.jpg'), a PDF or vCard download) is a popup or download, not a page.
+        const pageArg = [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
+          .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
+          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg));
+        if (!pageArg) continue;
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
       }

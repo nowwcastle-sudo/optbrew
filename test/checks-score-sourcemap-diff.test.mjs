@@ -125,7 +125,7 @@ test('crawl checks use collection records, both indexing channels, resource robo
   const text = 'User-agent: Googlebot\nDisallow: /indexed\nUser-agent: Yeti\nDisallow: /assets\n' +
     'User-agent: Claude-SearchBot\nDisallow: /indexed\nUser-agent: GPTBot\nDisallow: /\nSitemap: ' + absolute('/sitemap.xml');
   const pages = [
-    page('/', '<a href="/gone">broken</a><a href="javascript:goPage(\'/news\')">script</a><a href="javascript:void(0)" onclick="openMenu()">menu</a><a href="javascript:;">tab</a><a href="javascript:view.fnVcardDown(\'kim\',\'kim.vcf\')">vcard</a><a href="/unknown">not collected</a>'),
+    page('/', '<a href="/gone">broken</a><a href="javascript:goPage(\'/news\')">script</a><a href="javascript:void(0)" onclick="openMenu()">menu</a><a href="javascript:;">tab</a><a href="javascript:view.fnVcardDown(\'kim\',\'kim.vcf\')">vcard</a><a href="javascript:doImgPop(\'/upload/song.jpg\')">photo</a><a href="/unknown">not collected</a>'),
     page('/indexed', '<link rel=canonical href="' + absolute('/noindex') + '"><script src="/assets/site.js"></script>' +
       '<meta name=oai-searchbot content=nosourceinfo>', { redirect_chain: [{ from_url: absolute('/a'), to_url: absolute('/b') },
         { from_url: absolute('/b'), to_url: absolute('/indexed') }] }),
