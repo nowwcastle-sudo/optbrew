@@ -80,8 +80,8 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
   name the admin-screen menu of that builder.
 - `--pdf` also prints `report.pdf` with the installed Chrome or Edge.
 - `optbrew cite <url>` asks a web-searching AI the questions a customer would ask and checks
-  whether the answers cite this site. It uses the `claude` or `codex` command you are signed in
-  to, or `ANTHROPIC_API_KEY`. Give questions with `--question`, or leave them out and the AI writes
+  whether the answers cite this site. It uses the `claude`, `codex` or `agy` (Antigravity, Gemini)
+  command you are signed in to, or `ANTHROPIC_API_KEY`; pick one with `--ai`. Give questions with `--question`, or leave them out and the AI writes
   three from the site. Naver forbids automated searches: save the Naver result page in your browser
   (Ctrl+S) and pass it with `--naver-html` to read the AI Briefing's sources. After a fix, rerun with
   `--baseline before/cite.json` for the same questions; when both report folders hold a cite.json,

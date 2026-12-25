@@ -52,3 +52,27 @@ test('Claude API sources are the pages the answer cites, not every search result
   const answer = await askAnthropic('q', { env: { ANTHROPIC_API_KEY: 'test' }, system: 's', fetchImpl });
   assert.deepEqual(answer.sources, ['https://other.example/a']);
 });
+
+test('agy gets the question on stdin, not the command line, and a failed run is an error', { skip: process.platform === 'win32' }, async () => {
+  const { mkdtemp, writeFile, chmod, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { askEngine, parseAgyStream } = await import('../src/cite-runner.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'fake-agy-'));
+  try {
+    const log = join(dir, 'log.json');
+    await writeFile(join(dir, 'agy'), `#!/usr/bin/env node
+let input = ''; process.stdin.on('data', c => { input += c; }).on('end', () => {
+  require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), input }));
+  console.log(JSON.stringify({ event: 'init', init: {} }));
+  console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Try https://a.com/menu' } }));
+});`);
+    await chmod(join(dir, 'agy'), 0o755);
+    const answer = await askEngine('agy', '전주 카페 추천해 줘', { env: { ...process.env, PATH: dir + ':' + process.env.PATH } });
+    assert.deepEqual(answer.sources, ['https://a.com/menu']);
+    const seen = JSON.parse(await readFile(log, 'utf8'));
+    assert.ok(!seen.args.join(' ').includes('카페'));
+    assert.equal(JSON.parse(seen.input).message.content.endsWith('전주 카페 추천해 줘'), true);
+    assert.throws(() => parseAgyStream('{"event":"result","result":{"status":"ERROR","error":"not signed in"}}'), /not signed in/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

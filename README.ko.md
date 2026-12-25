@@ -78,7 +78,7 @@ Optbrew는 SEO·NEO(네이버)·AEO·GEO·LLMO 감사, `llms.txt`, 고급 JSON-L
   도구의 관리자 화면 메뉴로 안내합니다.
 - `--pdf`를 붙이면 설치된 Chrome·Edge로 `report.pdf`도 만듭니다.
 - `optbrew cite <주소>`는 웹 검색을 하는 AI에게 손님이 할 질문을 묻고, 답변이 이 사이트를 출처로
-  인용하는지 확인합니다. 이미 로그인한 `claude`·`codex` 명령이나 `ANTHROPIC_API_KEY`를 쓰며, 질문은
+  인용하는지 확인합니다. 이미 로그인한 `claude`·`codex`·`agy`(Antigravity, Gemini) 명령이나 `ANTHROPIC_API_KEY`를 쓰며(`--ai`로 고름), 질문은
   `--question`으로 주거나 비워 두면 AI가 사이트를 보고 3개를 만듭니다. 네이버는 자동 검색을 금지하므로,
   브라우저에서 네이버 검색 결과를 저장(Ctrl+S)한 파일을 `--naver-html`로 주면 AI 브리핑의 출처를 읽습니다.
   고친 뒤 `--baseline 이전/cite.json`으로 같은 질문을 다시 묻고, 두 보고서 폴더에 cite.json이 있으면

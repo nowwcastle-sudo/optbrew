@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { onPath, run } from './judge-runner.mjs';
 import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize } from './cite.mjs';
 
-export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'anthropic']);
+export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'agy', 'anthropic']);
 const TIMEOUT_MS = 240_000;
 
 const ANSWER_SYSTEM = [
@@ -43,6 +43,7 @@ export function pickCiteRunner(choice = 'auto', env = process.env) {
   if (choice !== 'auto') return choice;
   if (onPath('claude', env)) return 'claude';
   if (onPath('codex', env)) return 'codex';
+  if (onPath('agy', env)) return 'agy';
   if (env.ANTHROPIC_API_KEY) return 'anthropic';
   return null;
 }
@@ -78,6 +79,37 @@ async function askCodex(prompt, { env, system }) {
   });
 }
 
+// Antigravity CLI (agy, Gemini): the prompt goes in on stdin as one stream-json user message, so no question
+// text is ever on the command line. Headless agy turns down every tool that needs approval, so the run can read
+// the web but cannot write files or run commands. The answer is the response of the closing result event.
+export function agyInput(prompt) {
+  return JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
+}
+
+export function parseAgyStream(out) {
+  let result = null;
+  for (const line of String(out).split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const event = JSON.parse(line);
+      if (event.event === 'result') result = event.result ?? event;
+    } catch {}
+  }
+  if (!result) throw new Error('agy: no result in its output');
+  if (result.status !== 'SUCCESS') throw new Error('agy: ' + String(result.error || result.status).slice(0, 300));
+  return String(result.response ?? '');
+}
+
+async function askAgy(prompt, { env, system }) {
+  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
+    '--print-timeout', Math.floor(TIMEOUT_MS / 1000) + 's'];
+  if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
+  return inTemp(async cwd => {
+    const out = await run('agy', args, agyInput(system + '\n\n' + prompt), { env, cwd, timeoutMs: TIMEOUT_MS + 15_000 });
+    return { text: parseAgyStream(out), sources: [] };
+  });
+}
+
 // Claude API with the web search tool: sources are the pages the answer cites, not every result.
 export async function askAnthropic(prompt, { env, system, fetchImpl = fetch }) {
   const messages = [{ role: 'user', content: prompt }];
@@ -104,7 +136,7 @@ export async function askAnthropic(prompt, { env, system, fetchImpl = fetch }) {
   return { text: texts.join(''), sources: [...sources] };
 }
 
-const askers = { claude: askClaude, codex: askCodex, anthropic: askAnthropic };
+const askers = { claude: askClaude, codex: askCodex, agy: askAgy, anthropic: askAnthropic };
 
 export async function askEngine(runner, prompt, { env = process.env, system = ANSWER_SYSTEM, ask = askers[runner], fetchImpl } = {}) {
   const answer = await ask(prompt, { env, system, fetchImpl });
@@ -127,8 +159,8 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
   if (!host) throw new CiteError('Invalid site URL: ' + url);
   if (!runner && !naverPages.length) {
     throw new CiteError(lang === 'ko'
-      ? 'AI 답변을 받을 도구가 없습니다. 로그인한 claude 또는 codex 명령을 설치하거나, ANTHROPIC_API_KEY를 설정하거나, 저장한 네이버 검색 페이지를 --naver-html로 주세요.'
-      : 'No answer engine found. Install a signed-in claude or codex command, set ANTHROPIC_API_KEY, or pass a saved Naver search page with --naver-html.');
+      ? 'AI 답변을 받을 도구가 없습니다. 로그인한 claude, codex 또는 agy 명령을 설치하거나, ANTHROPIC_API_KEY를 설정하거나, 저장한 네이버 검색 페이지를 --naver-html로 주세요.'
+      : 'No answer engine found. Install a signed-in claude, codex or agy command, set ANTHROPIC_API_KEY, or pass a saved Naver search page with --naver-html.');
   }
   // A recheck asks the same questions as the run it is compared with, so the two can be compared.
   let asked = (questions.length ? questions : baseline ? [...new Set(baseline.rows.filter(row => row.engine !== 'naver').map(row => row.question))] : []).slice(0, 20);
