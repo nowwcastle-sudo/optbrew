@@ -78,6 +78,19 @@ function customerPage(url, html) {
 
 // Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
 const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
+// A shop host that refuses visitors from other countries answers 200 with a short notice page (cafe24: block_state.html).
+// Auditing that notice measures the notice, so the run stops; a long page that only mentions countries is not this.
+const REGION_BLOCK = /access block(?:ing|ed) country|not (?:possible|able|allowed) to access[\s\S]{0,120}from your (?:country|region)|(?:unavailable|not available|blocked) (?:in|from) your (?:country|region)|해외(?:에서)?\s*(?:의\s*)?접속[^.。]{0,12}(?:차단|제한|불가)|(?:국가|지역)[^.。]{0,10}접속[^.。]{0,10}(?:차단|제한|불가)/i;
+export function regionBlocked(page) {
+  if (!page || typeof page.html !== 'string' || page.status >= 400) return false;
+  const html = page.html.slice(0, 20000);
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
+  const text = html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+  const links = (html.match(/<a\b[^>]*\bhref=/gi) ?? []).length;
+  return text.length < 600 && links < 5 && (REGION_BLOCK.test(title) || REGION_BLOCK.test(text) || /\/block_state\.html(?:$|[?#])/i.test(pageUrl(page) ?? ''));
+}
+
 export function accessBlocked(page) {
   if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
   if (page.status === 429) return true;
@@ -107,7 +120,11 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     if (!url) continue;
     const issues = [];
     for (const link of anchorTexts(page.html, url)) {
-      if (/^javascript:/i.test((link.url ?? link.href).replace(/[\t\r\n]/g, ''))) {
+      const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
+      if (/^javascript:/i.test(raw)) {
+        // href="javascript:;" or "javascript:void(0)" marks a button whose click handler does the work (menus, tabs).
+        // It leads nowhere by design and works for visitors, so it is not a broken link.
+        if (/^javascript:\s*(?:;|void\s*\(?\s*0?\s*\)?\s*;?|false\s*;?|)\s*$/i.test(raw)) continue;
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
       }

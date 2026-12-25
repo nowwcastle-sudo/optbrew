@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, parse, resolve as absolute } from 'node:path';
 import { createCas } from './cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
-import { accessBlocked, isHtml } from './checks/crawl-index.mjs';
+import { accessBlocked, isHtml, regionBlocked } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
 import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
@@ -333,6 +333,14 @@ export async function runAuditPipeline(options = {}) {
         '사이트 관리자라면 방화벽·봇 차단 설정에서 이 검사를 허용하거나, 로컬 빌드를 preview로 검사하세요. 차단을 우회하지 않습니다.' :
         'The site blocked the automated check (status ' + pages[0].status + ', access-denied page). Visitors may still see the site, so no report was generated. ' +
         'If you run the site, allow this check in its firewall or bot protection, or audit a local build with preview. The block is not bypassed.');
+    }
+    if (!staticPreview && regionBlocked(pages[0])) {
+      const ko = detectLocale({ url, html: pages[0].html, flagLang: config.lang }) === 'ko' || config.lang === 'ko' || /\.kr(?:[:/]|$)/i.test(url);
+      const shown = pages[0].url && pages[0].url !== url ? ' (' + pages[0].url + ')' : '';
+      throw new Error(ko ? '사이트가 이 검사를 실행한 나라에서 오는 접속을 막아, 손님 화면 대신 「접속 차단 안내」 화면' + shown + '만 보입니다. ' +
+        '그 화면을 검사하면 사이트와 상관없는 결과가 나오므로 보고서를 만들지 않았습니다. 사이트가 열리는 나라(예: 한국)의 컴퓨터에서 다시 실행하세요. 차단을 우회하지 않습니다.' :
+        'The site refuses visitors from the country this check runs in and shows only a country-block notice' + shown + ' instead of the site. ' +
+        'Auditing that notice would report on the notice, so no report was generated. Run again from a computer in a country the site serves. The block is not bypassed.');
     }
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
     if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {

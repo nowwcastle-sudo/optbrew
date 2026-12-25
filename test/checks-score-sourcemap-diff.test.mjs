@@ -7,6 +7,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { createCas, sha256 } from '../src/cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from '../src/checks/index.mjs';
 import { computeSiteChrome } from '../src/checks/facts-sieve.mjs';
+import { regionBlocked } from '../src/checks/crawl-index.mjs';
 import { evalRobots, evaluateRobotsMatrix, parseRobotsDoc } from '../src/checks/robots.mjs';
 import { clusterPages } from '../src/cluster.mjs';
 import { runCompetitorBenchmark } from '../src/competitor.mjs';
@@ -123,7 +124,7 @@ test('crawl checks use collection records, both indexing channels, resource robo
   const text = 'User-agent: Googlebot\nDisallow: /indexed\nUser-agent: Yeti\nDisallow: /assets\n' +
     'User-agent: Claude-SearchBot\nDisallow: /indexed\nUser-agent: GPTBot\nDisallow: /\nSitemap: ' + absolute('/sitemap.xml');
   const pages = [
-    page('/', '<a href="/gone">broken</a><a href="javascript:void(0)">bad</a><a href="/unknown">not collected</a>'),
+    page('/', '<a href="/gone">broken</a><a href="javascript:goPage(\'/news\')">script</a><a href="javascript:void(0)" onclick="openMenu()">menu</a><a href="javascript:;">tab</a><a href="/unknown">not collected</a>'),
     page('/indexed', '<link rel=canonical href="' + absolute('/noindex') + '"><script src="/assets/site.js"></script>' +
       '<meta name=oai-searchbot content=nosourceinfo>', { redirect_chain: [{ from_url: absolute('/a'), to_url: absolute('/b') },
         { from_url: absolute('/b'), to_url: absolute('/indexed') }] }),
@@ -291,6 +292,27 @@ test('fax lines, year runs and helplines beside the usual number are not phone c
   const audit = await runAllChecks({ pages, config: { ...defaults, only: 'facts' } });
   const conflicts = audit.anomalies.filter(row => row.reason === 'inferred_conflict');
   assert.deepEqual(conflicts.map(row => [row.url, row.evidence.observed]), [[absolute('/moved'), '031-000-0000']]);
+});
+
+test('JSON-LD telephone: +82 nationwide numbers match, and a page-local direct line is not the business phone', async () => {
+  const org = '<script type="application/ld+json">{"@type":"Organization","name":"Law Group","telephone":"+82-2-3404-0000"}</script>';
+  const pages = [
+    page('/', org + '<p>대표전화 02-3404-0000</p>'),
+    page('/stay', '<script type="application/ld+json">{"@type":"Organization","telephone":"+82-1670-4123"}</script><p>고객센터 1670-4123</p>'),
+    page('/lawyer', org + '<p>02-3404-6522</p>'),
+    page('/moved', org + '<p>Company name: Law Group</p><p>Phone: 02-9999-0000</p>'),
+  ];
+  const audit = await runAllChecks({ pages, config: { ...defaults, only: ['schema'] } });
+  for (const path of ['/', '/stay', '/lawyer']) assert.equal(find(audit, 'jsonld-valid-truth', path).status, 'pass', path);
+  assert.deepEqual(find(audit, 'jsonld-valid-truth', '/moved').evidence.issues.map(row => row.field), ['telephone']);
+});
+
+test('a country-block notice is not the site, but a short real page is', () => {
+  const blocked = { status: 200, url: 'https://shop.example/front/html/block_state.html',
+    html: '<title>Access blocking country info</title><p>It is not possible to access this site from your country.</p>' };
+  const home = { status: 200, url: 'https://shop.example/', html: '<title>가게</title><p>영업시간 안내</p><a href="/a">a</a>' };
+  assert.equal(regionBlocked(blocked), true);
+  assert.equal(regionBlocked(home), false);
 });
 
 test('a noindex page left out of a complete sitemap is a deliberate exclusion, not a blocker', async () => {
