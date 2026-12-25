@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { detectEntryGate } from '../src/gate.mjs';
+
+const page = html => ({ url: 'https://shop.example/', html });
+
+test('a bot check or a login form as the first screen is a gate; a shop with a small login box is not', () => {
+  // A hosting bot check: no text, no links, a script that sets a cookie and reloads.
+  const bot = page('<html><body><script src="/cupid.js"></script><script>document.cookie="CUPID=1";location.href="/?ckattempt=1";</script></body></html>');
+  assert.equal(detectEntryGate(bot)?.kind, 'bot_check');
+  // A staff login screen drawn by script: the rendered page shows a password field and little else.
+  const shell = page('<html><body><div class="spinner"></div><script src="/app.js"></script></body></html>');
+  const login = { rendered_text: '관리자 대시보드에 로그인하세요 아이디 비밀번호 로그인', rendered_links: [], password_inputs: 1 };
+  assert.equal(detectEntryGate(shell, login)?.kind, 'login');
+  // A normal shop home with a login box in the side bar stays a normal page.
+  const links = Array.from({ length: 30 }, (_, n) => '<a href="/item/' + n + '">상품 ' + n + '</a>').join('');
+  const shop = page('<html><body><h1>꽃집</h1><p>' + '오늘 들어온 꽃을 소개합니다. '.repeat(40) + '</p>' + links +
+    '<form><input name="id"><input type="password" name="pw"></form></body></html>');
+  assert.equal(detectEntryGate(shop), null);
+  assert.equal(detectEntryGate(shell, { rendered_text: '메뉴 소개 '.repeat(200), rendered_links: Array(40).fill('https://shop.example/a'), password_inputs: 1 }), null);
+});
+
+test('a gate or a partial (--only) run does not show the score as the site score', async () => {
+  const { renderTerminalSummary } = await import('../src/report/terminal.mjs');
+  const base = { mode: 'audit', target: { url: 'https://shop.example/' }, pages: [{ url: 'https://shop.example/' }], clusters: [],
+    ship_readiness: 'ready', planes: { plane1_technical: { score: 90.7, coverage: 100 } } };
+  const full = renderTerminalSummary(base, { lang: 'ko' });
+  assert.match(full, /기술 점수 90\.7/);
+  const login = renderTerminalSummary({ ...base, entry_gate: { kind: 'login', url: 'https://shop.example/' } }, { lang: 'ko' });
+  assert.match(login.split('\n')[0], /로그인 창/);
+  assert.match(login, /\(이 화면 기준\)/);
+  const partial = renderTerminalSummary({ ...base, comparison_profile: { lens: 'ai' } }, { lang: 'ko' });
+  assert.doesNotMatch(partial, /기술 점수/);
+  assert.match(partial, /일부 검사/);
+});

@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
+import { entryGateNote, partialRunNote } from './gate-note.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -74,6 +75,8 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     '- ' + m.new_p1_count + ' · ' + comparison.new_p1_count];
   if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
     (m[comparison.score_comparison] ?? m.unknown));
+  if (comparison.varied_checks?.length) lines.push('- ' + (lang === 'ko' ? '측정할 때마다 달라질 수 있어 고쳐짐·새로 생김에 넣지 않은 항목 · ' : 'Varies between runs, not counted as fixed or new · ') +
+    comparison.varied_checks.map(check => m.checks?.[check]?.[0] ?? check).join(', '));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
   const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
   // Counted in problems, like the terminal; the page-group keys stay in compare.json.
@@ -118,6 +121,8 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   const staticFiles = report.target.preview_source === 'static_files';
   const problems = problemsOf(report);
   const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
+    ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
+    ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang), ''];
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
