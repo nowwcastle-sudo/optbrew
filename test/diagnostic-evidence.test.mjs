@@ -20,7 +20,7 @@ test('all existing checks and semantic units have source and explicit coverage i
     judgeResults: EVALUATION_UNITS.map((unit_id, n) => ({ url, unit_id, status: statuses[n], quote: 'private quote' })),
   }).diagnostic_evidence;
   assert.deepEqual(all.catalog.map(row => row.check_id).sort(), ids.sort());
-  assert.equal(all.observations.filter(row => row.page_index === 0).length, 24);
+  assert.equal(all.observations.filter(row => row.page_index === 0).length, 32);
   assert.ok(all.catalog.every(row => row.source && row.action));
   assert.ok(all.catalog.every(row => row.coverage !== 'not_run'));
   assert.doesNotMatch(JSON.stringify(all), /token=|fake-private-value|private quote|<script>|never include/);

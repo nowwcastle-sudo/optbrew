@@ -291,7 +291,12 @@ function sitemapLinks(xml) {
     if (!location || !read(closing)) { verifiedStructure = false; break; }
     exact.push(location);
   }
-  return { index, links, verifiedStructure, verifiedLinks: verifiedStructure ? exact : [] };
+  // How many listed URLs say when they last changed, and whether those dates are one build stamp.
+  const lastmods = index ? [] : [...document.matchAll(/<url\b[^>]*>([\s\S]*?)<\/url\s*>/gi)]
+    .map(match => /<lastmod\b[^>]*>\s*([^<]*?)\s*<\/lastmod\s*>/i.exec(match[1])?.[1] ?? null);
+  const dated = lastmods.filter(Boolean);
+  const lastmod = index ? null : { urls: lastmods.length, dated: dated.length, distinct: new Set(dated).size };
+  return { index, links, verifiedStructure, verifiedLinks: verifiedStructure ? exact : [], lastmod };
 }
 
 export async function crawlSite({
@@ -453,7 +458,7 @@ export async function crawlSite({
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
-      sitemaps.push({ url, status: record.status, valid: Boolean(parsed) });
+      sitemaps.push({ url, status: record.status, valid: Boolean(parsed), ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}) });
       if (!parsed) {
         if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');
         return;

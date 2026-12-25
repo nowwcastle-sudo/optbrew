@@ -212,14 +212,22 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 | `canonical-consistent` | `plane1` | `technical,naver` | `P1` | HTML target pages | Missing `rel=canonical`, relative URL, cross-origin canonical, or HTTP `4xx`/`5xx`/noindex target |
 | `title-present-unique` | `plane1` | `technical,naver` | `P1` | HTML target pages | Missing/empty `<title>`, duplicate `<title>` across `>=2` distinct pages, or word repeated `>=3` times (Naver spam risk) |
 | `meta-description-valid` | `plane1` | `technical,naver` | `P1` | HTML target pages | Missing/empty `meta[name=description]` or equals `<title>` |
-| `naver-og-complete` | `plane1` | `naver` | `P2` | `engines` includes `naver` | Missing any of `og:title`, `og:description`, `og:image`, `og:url`, `og:type`, or missing `meta[name=viewport]` |
+| `naver-og-complete` | `plane1` | `naver` | `P2` | `engines` includes `naver` | Missing any of `og:title`, `og:description`, `og:image`, `og:url`, `og:type` (missing `meta[name=viewport]` only when `mobile-viewport` is disabled) |
 | `heading-h1-structure` | `plane1` | `technical` | `P2` | HTML target pages | Zero or `>1` visible `<h1>`, or skipped heading hierarchy jumps (`h1 -> h4`) |
 | `hreflang-valid` | `plane1` | `technical` | `P2` | Pages with `rel=alternate[hreflang]` | Invalid BCP-47 tag, self-reference missing, or broken `href` |
 | `jsonld-valid-truth` | `plane1` | `schema,ai` | `P1` | Pages with JSON-LD or schema lens | JSON parse error, or claimed `@type`/`name`/`telephone`/`address`/`price` contradicts visible text (`truth` mismatch) |
 | `internal-links-healthy` | `plane1` | `links` | `P1` | HTML target pages | Broken internal links (`>=400`), `javascript:` hrefs, or orphan sitemap pages with `0` incoming internal links |
 | `conversion-routes-present` | `plane1` | `conversion` | `P1` | `goals` includes `conversion` | Key landing/home/contact pages have `0` routes (`tel:`, `sms:`, `mailto:`, shown phone, Kakao/Naver booking/talk, `calendly.com`/`cal.com`/`wa.me`, inquiry link, or non-search `<form>` with >=1 user input) |
 | `facts-consistency` | `plane1` | `facts` | `P1` | Pages with extracted facts or `confirmed_facts` | Page `name`/`phone`/`address`/`founded` differs from `confirmed_facts` (`confirmed_conflict`, using Korean brand/joint-name substring compatibility); majority discrepancies (`inferred_conflict`) emit advisory `status: 'unknown'` anomalies without deducting `plane1` |
+| `ai-snippet-allowed` | `plane1` | `ai,technical` | `P1` | Indexable HTML pages | `nosnippet` or `max-snippet:0` in meta robots/googlebot/yeti or `X-Robots-Tag` (`max-snippet` 1–49 → `P2`) |
+| `content-dates-present` | `plane1` | `ai,schema` | `P2` | Pages with an Article-type JSON-LD node | `datePublished`/`dateModified` missing, not ISO 8601, >36 h in the future, or modified before published |
+| `sitemap-lastmod` | `plane1` | `technical,naver` | `P2` | Valid URL sitemaps with `>=5` URLs | `<50%` of URLs carry `lastmod`, or every dated URL has the same `lastmod` |
+| `images-alt-present` | `plane1` | `technical,ai` | `P2` | Indexable HTML pages | Visible `<img>` with no `alt` attribute (`alt=""`, hidden and `<=2px` images pass) |
+| `mobile-viewport` | `plane1` | `technical` | `P1` | HTML target pages | No viewport (separate `m.` site not declared with `rel=alternate media` → `P2`), not `width=device-width`, or zoom blocked (`P2`) |
+| `https-secure` | `plane1` | `technical` | `P1` | HTML target pages | Final URL is `http:`, or `http://` subresources (img/script/iframe/media/stylesheet) on an `https:` page |
+| `html-lang-declared` | `plane1` | `technical,naver` | `P2` | Indexable HTML pages | `<html lang>` missing, not BCP 47, or `>=200` letters plainly Korean/non-Korean against the tag |
 | `render-content-loss` | `plane1` | `technical,ai` | `P1` | Chrome `render.available === true` | Significant body content missing in raw HTML (`rawChars < 200 && renderedChars >= 600` -> CSR dependency) OR both visible text (`renderedChars`) and rendered DOM text (`rendered_dom_chars`, avoiding SSR accordion false positives) collapse (`< rawChars * 0.5`) |
+| `lcp-image-eager` | `plane1` | `technical` | `P2` | Chrome render named an `<img>` as LCP | The LCP image has `loading="lazy"` |
 | `field-cwv-vitals` | `plane3` | `cwv` | `P1` | CrUX or PSI field telemetry present | Any p75 metric in `Poor` tier: `LCP > 4000ms`, `INP > 500ms`, or `CLS > 0.25` (`Needs Improvement`: `>2500 / >200 / >0.1` -> `P2`) |
 | `owner-export-signal` | `plane3` | `cwv` | `P2` | `--gsc` or `--naver` provided | Validated telemetry metrics (`ctr`, `clicks`, `impressions`, date window) recorded; invalid export format triggers `unknown` reason |
 

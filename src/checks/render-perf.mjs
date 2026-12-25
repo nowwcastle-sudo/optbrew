@@ -9,6 +9,7 @@ export function renderChecks({ pages, rendered }) {
   const rows = rendered?.rendered ?? rendered?.pages ?? [];
   const byUrl = new Map(rows.map(row => [pageUrl(row), row]));
   const anomalies = [];
+  const lcpRows = [];
   const checks = html.map(page => {
     const record = byUrl.get(pageUrl(page)) ?? page.render;
     const renderedChars = record?.renderedChars ??
@@ -23,9 +24,16 @@ export function renderChecks({ pages, rendered }) {
       rawChars, renderedChars, ...(Number.isFinite(renderedDomChars) ? { renderedDomChars } : {}),
     });
     if (reason) anomalies.push(check);
+    // The browser names the element it painted as largest; lazy loading that image delays the paint itself.
+    const element = record?.lcp_element;
+    if (element?.tag === 'img') {
+      const lazy = element.loading === 'lazy';
+      lcpRows.push(result('lcp-image-eager', page, lazy ? 'fail' : 'pass', lazy ? 'lcp_image_lazy' : null,
+        lazy ? { src: element.src, fetchpriority: element.fetchpriority } : null));
+    }
     return check;
   });
-  return { checks, anomalies };
+  return { checks: [...checks, ...lcpRows], anomalies };
 }
 
 const cruxMetrics = ['largest_contentful_paint', 'interaction_to_next_paint', 'cumulative_layout_shift'];
