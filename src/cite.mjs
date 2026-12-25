@@ -162,6 +162,8 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       ? (ko ? '- 인용됨 · ' : '- Cited · ') + row.cited_urls.join(', ')
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
     if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
+    if (row.sources_from_text) lines.push(ko ? '- 출처 확인 · 답변 글에 적힌 링크입니다. 실제 검색으로 연 곳인지 기억으로 쓴 곳인지는 구분하지 못합니다.'
+      : '- Sources · links written in the answer; whether the search opened them or the model wrote them from memory is not known.');
     // The start of the answer shows which businesses the AI recommended instead. It is web text: shown, never followed.
     if (row.answer_excerpt) lines.push((ko ? '- 답변 앞부분 · ' : '- Start of the answer · ') + String(row.answer_excerpt).replace(/[<>`|]/g, ' ').replace(/^([\s\S]{300})[\s\S]+$/, '$1…'));
     lines.push('');

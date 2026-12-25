@@ -79,34 +79,41 @@ async function askCodex(prompt, { env, system }) {
   });
 }
 
-// Antigravity CLI (agy, Gemini): the prompt goes in on stdin as one stream-json user message, so no question
-// text is ever on the command line. Headless agy turns down every tool that needs approval, so the run can read
-// the web but cannot write files or run commands. The answer is the response of the closing result event.
-export function agyInput(prompt) {
-  return JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
-}
+// Antigravity CLI (agy, Gemini), as measured with agy 1.6.1: `agy -p <prompt> --output-format json` prints one
+// JSON object {status, response (markdown), denied_actions, ...}. It has no list of sources, so the links are
+// read from the answer text, and nothing tells a link the search returned from one written from memory.
+// Headless agy turns down every tool that needs approval (terminal commands); such a run can end with
+// status SUCCESS, exit code 0 and an empty response, so an empty response is a failed run, not "not cited".
+const AGY_TOOLS = 'Do not run terminal commands. Use only your built-in web search and web page reading tools. ' +
+  'Do not open search.naver.com.';
 
-export function parseAgyStream(out) {
+export function parseAgyOutput(out) {
   let result = null;
   for (const line of String(out).split('\n')) {
     if (!line.trim()) continue;
     try {
-      const event = JSON.parse(line);
-      if (event.event === 'result') result = event.result ?? event;
+      const data = JSON.parse(line);
+      if (data.event === 'result') result = data.result ?? data;
+      else if (typeof data.status === 'string') result = data;
     } catch {}
   }
   if (!result) throw new Error('agy: no result in its output');
   if (result.status !== 'SUCCESS') throw new Error('agy: ' + String(result.error || result.status).slice(0, 300));
-  return String(result.response ?? '');
+  const response = String(result.response ?? '').trim();
+  if (!response) {
+    const denied = Array.isArray(result.denied_actions) && result.denied_actions.length ? ' (denied: ' +
+      result.denied_actions.map(action => typeof action === 'string' ? action : action?.tool ?? action?.name ?? 'tool').join(', ') + ')' : '';
+    throw new Error('agy: empty answer' + denied);
+  }
+  return response;
 }
 
 async function askAgy(prompt, { env, system }) {
-  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
-    '--print-timeout', Math.floor(TIMEOUT_MS / 1000) + 's'];
+  const args = ['-p', system + ' ' + AGY_TOOLS + '\n\n' + prompt, '--output-format', 'json', '--print-timeout', '300s'];
   if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
   return inTemp(async cwd => {
-    const out = await run('agy', args, agyInput(system + '\n\n' + prompt), { env, cwd, timeoutMs: TIMEOUT_MS + 15_000 });
-    return { text: parseAgyStream(out), sources: [] };
+    const out = await run('agy', args, '', { env, cwd, timeoutMs: 320_000 });
+    return { text: parseAgyOutput(out), sources: [], sources_from_text: true };
   });
 }
 
@@ -142,7 +149,7 @@ export async function askEngine(runner, prompt, { env = process.env, system = AN
   const answer = await ask(prompt, { env, system, fetchImpl });
   // The listed sources are what the engine says it used; URLs elsewhere in the text count too.
   const sources = [...new Set([...answer.sources, ...extractUrls(answer.text)])];
-  return { text: answer.text, sources };
+  return { text: answer.text, sources, ...(answer.sources_from_text ? { sources_from_text: true } : {}) };
 }
 
 export const naverSearchUrl = question => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(question);
@@ -181,7 +188,7 @@ export async function runCite({ url, questions = [], count = 3, runner = null, n
       try {
         const answer = await askEngine(runner, question, { env, ask, fetchImpl });
         rows.push({ engine: runner, question, ...judgeAnswer({ text: answer.text, sources: answer.sources, host, brand }),
-          answer_excerpt: answer.text.replace(/\s+/g, ' ').slice(0, 400) });
+          answer_excerpt: answer.text.replace(/\s+/g, ' ').slice(0, 400), ...(answer.sources_from_text ? { sources_from_text: true } : {}) });
       } catch (error) {
         rows.push({ engine: runner, question, error: String(error.message).slice(0, 300) });
       }
