@@ -86,6 +86,21 @@ function buildPrivateBrokenLinks(pages, checks) {
 }
 
 // Broken images by page: the image path and status the site answered. Paths only; query strings stay out.
+// Some checks fail for different reasons that need different advice: a sitemap with almost no dates
+// must not be told to stop stamping one build time on every address.
+export function reasonSummary(checks = [], check_id, lang) {
+  if (check_id !== 'sitemap-lastmod') return null;
+  const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
+  const { urls, dated } = row?.evidence ?? {};
+  if (row?.reason === 'sitemap_lastmod_missing') return lang === 'ko'
+    ? '사이트맵 주소 ' + (urls ?? '?') + '개 중 ' + (dated ?? '?') + '개에만 수정일(lastmod)이 있습니다. 나머지 주소에도 실제 내용이 바뀐 날짜를 넣으세요. 사이트 제작 도구가 사이트맵을 만든다면 수정일 넣기 설정을 켜세요.'
+    : 'Only ' + (dated ?? '?') + ' of ' + (urls ?? '?') + ' sitemap URLs have a lastmod. Add the real last content change date to the rest; if a site builder makes the sitemap, turn on its last-modified option.';
+  if (row?.reason === 'sitemap_lastmod_identical') return lang === 'ko'
+    ? '사이트맵의 모든 주소에 같은 수정일(lastmod)이 들어 있습니다(배포 시각으로 보임). 주소마다 실제 내용이 바뀐 날짜를 넣으세요.'
+    : 'Every sitemap URL has the same lastmod (it looks like the build time). Give each URL its real last content change date.';
+  return null;
+}
+
 function buildPrivateBrokenImages(checks) {
   const rows = [];
   for (const row of checks) {
@@ -125,8 +140,8 @@ export function buildReportJson({
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls,
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
-      summary_ko: ko.checks[check_id]?.[1] ?? check_id,
-      summary_en: en.checks[check_id]?.[1] ?? check_id,
+      summary_ko: reasonSummary(checks, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
+      summary_en: reasonSummary(checks, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',

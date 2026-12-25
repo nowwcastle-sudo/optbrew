@@ -24,6 +24,7 @@ export function detectEntryGate(page, rendered) {
   const renderedText = String(rendered?.rendered_text ?? rawText).replace(/\s+/g, ' ').trim();
   const renderedLinks = rendered?.rendered_links?.length ?? links;
   const passwords = rendered?.password_inputs ?? (html.match(/<input\b[^>]*type\s*=\s*["']?password/gi) ?? []).length;
-  if (passwords > 0 && renderedText.length < 600 && renderedLinks < 15) return { kind: 'login', url: page.url };
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]?.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (passwords > 0 && renderedText.length < 600 && renderedLinks < 15) return { kind: 'login', url: page.url, ...(title && { title }) };
   return null;
 }

@@ -14,6 +14,7 @@ import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { detectEntryGate } from './gate.mjs';
+import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
 import { aiReviewFailureNote } from './report/terminal.mjs';
@@ -204,7 +205,8 @@ export async function runAuditPipeline(options = {}) {
   const staticPreview = options.staticPreview ? createStaticPreview({dir: config.dir, timeoutMs: config.timeoutMs}) : null;
   const transport = staticPreview?.transport ?? options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
   // A local preview is checked right after edits, so a cached copy would hide the change being verified.
-  const fresh = Boolean(options.fresh || staticPreview || mode === 'preview');
+  // An --only run is the "check this one problem again after fixing" command that fixes.md prints, so it reads the site anew too.
+  const fresh = Boolean(options.fresh || staticPreview || mode === 'preview' || options.only);
   const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();
@@ -426,7 +428,9 @@ export async function runAuditPipeline(options = {}) {
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     // A login form or a bot check as the first screen: the score describes that screen, not the site.
     const entryGate = staticPreview ? null : detectEntryGate(pages[0], rendered?.rendered?.find(record => record.url === pages[0]?.url));
-    if (entryGate) report.entry_gate = entryGate;
+    // The site itself was not checked, so it cannot be called ready (a CI gate fails instead of passing a login screen).
+    if (entryGate) Object.assign(report, { entry_gate: entryGate, ship_readiness: 'blocked' });
+    if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions);
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
