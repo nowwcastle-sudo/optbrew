@@ -1739,7 +1739,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const m = initialLang === 'ko' ? ko : en;
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
   const howFor = (id, l, page, missing, fix) => isHostSetting(id, fix) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
-    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing }) : null;
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language }) : null;
   // The page shows one card per problem: fix records of one check (one per page template) are merged,
   // so the count and the order match the terminal and fixes.md. report.json keeps every record.
   const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,

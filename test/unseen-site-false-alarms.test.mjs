@@ -506,6 +506,11 @@ test('one document at / and /index.html, or at a ?category= link the server igno
     [origin + '/', origin + '/consult.html', origin + '/consult.html?category=harassment', origin + '/index.html']);
   const alone = await runAllChecks({ pages: [page('/', home, { depth: 0 }), page('/index.html', home)], config });
   assert.equal(rows(alone, 'title-present-unique').length, 0);
+  // A script shell is one document at every address too, but a crawler that runs no script sees one title on two boards.
+  const shell = '<html><head><title>Board list</title><script src="/app.js"></script></head><body><h1>{{boardName}}</h1></body></html>';
+  const boards = await runAllChecks({ pages: [page('/', home, { depth: 0 }), page('/list.html?boardId=notice', shell),
+    page('/list.html?boardId=marketing', shell)], config });
+  assert.equal(rows(boards, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 2);
 });
 
 test('an /admin page whose script draws the login is the back office; a script page at another address keeps its findings', async () => {
@@ -530,8 +535,9 @@ test('removed posts only the sitemap lists are a sitemap fix, not a hosting one;
   const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><a href="/gone">gone</a><p>' + text + '</p></body></html>', { depth: 0 });
   const removed = page('/?kboard_content_redirect=195', '<html><body>Gone</body></html>', { status: 410, from_sitemap: true });
   const gone = page('/gone', '<html><body>No page</body></html>', { status: 404 });
-  const sitemaps = [{ url: origin + '/sitemap.xml', urls: [removed.url] }];
-  const audit = await runAllChecks({ pages: [home, removed, gone], sitemaps, config });
+  // The crawl names every address a sitemap lists, also from a sitemap it could not verify in full.
+  const sitemapCoverage = { sources: [], urls: [], named: [removed.url], complete: false };
+  const audit = await runAllChecks({ pages: [home, removed, gone], sitemapCoverage, config });
   const failed = rows(audit, 'http-status-ok');
   assert.deepEqual(failed.map(row => [row.url, row.reason, row.severity]).sort(),
     [[origin + '/?kboard_content_redirect=195', 'removed_page_in_sitemap', 'P2'], [origin + '/gone', 'http_error', 'P0']]);
@@ -551,4 +557,27 @@ test('pages that lack different Open Graph tags are each told their own; pages l
   assert.deepEqual(report.clusters[0].missing_by_url, { [origin + '/']: ['og:url'], [origin + '/post']: ['og:url', 'og:image'] });
   const same = [og(origin + '/', ['og:url']), og(origin + '/post', ['og:url'])];
   assert.match(reasonSummary(same, 'naver-og-complete', 'ko'), /og:url이\(가\) 빠졌습니다/);
+});
+
+test('a site with no sitemap is told to make one before naming it in robots.txt; a site whose /sitemap.xml answers gets the robots line', async () => {
+  const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><p>' + text + '</p></body></html>', { depth: 0 });
+  const robots = { url: origin + '/robots.txt', status: 200, text: 'User-agent: *\nAllow: /\n' };
+  const audit = async sitemaps => rows(await runAllChecks({ pages: [home], robots, sitemaps, config }), 'robots-has-sitemap')[0];
+  const none = await audit([{ url: origin + '/sitemap.xml', kind: 'fallback', status: 200, valid: false }]);
+  assert.equal(none.evidence.sitemap_found, false);
+  assert.match(fixExample('robots-has-sitemap', 'ko', { page: origin + '/', noSitemap: true }), /^sitemap\.xml 파일을 만들어/);
+  const found = await audit([{ url: origin + '/sitemap.xml', kind: 'fallback', status: 200, valid: true }]);
+  assert.equal(found.evidence.sitemap_found, undefined);
+  assert.equal(fixExample('robots-has-sitemap', 'ko', { page: origin + '/' }), 'robots.txt 끝에 Sitemap: https://shop.example/sitemap.xml');
+});
+
+test('the <html lang> example names the language the page is written in: an English page marked ko gets en, a Korean page gets ko', async () => {
+  const english = page('/en/class', '<html lang="ko"><head><title>Class</title></head><body><h1>Class</h1><p>' + text + '</p></body></html>');
+  const korean = page('/', '<html><head><title>가게</title></head><body><h1>가게</h1><p>' + '우리 가게는 매일 아침 신선한 빵을 굽습니다. '.repeat(12) + '</p></body></html>', { depth: 0 });
+  const audit = await runAllChecks({ pages: [korean, english], config });
+  const failed = rows(audit, 'html-lang-declared');
+  const report = cluster => buildReportJson({ target: { url: origin + '/', class: 'production', engines: ['google'] }, pages: [], checks: failed,
+    scores: { planes: {}, clusters: [] }, clusters: [{ id: 'a', check_id: 'html-lang-declared', severity: 'P2', roi_score: 1, affected_urls: [cluster] }] }).clusters[0];
+  assert.equal(fixExample('html-lang-declared', 'ko', { language: report(english.url).example_language }).slice(0, 16), '<html lang="en">');
+  assert.equal(fixExample('html-lang-declared', 'ko', { language: report(korean.url).example_language }).slice(0, 16), '<html lang="ko">');
 });

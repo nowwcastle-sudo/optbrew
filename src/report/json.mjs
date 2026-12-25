@@ -96,8 +96,9 @@ export function ogMissing(checks = []) {
 
 // The Open Graph keys each failing page lacks, by the page's address: pages of one site often lack different keys.
 export function ogMissingByUrl(checks = []) {
+  // A row names its page by the address it answered at and by the one the crawl asked for: either can stand in a fix list.
   return new Map(checks.filter(item => item.check_id === 'naver-og-complete' && item.status === 'fail' && item.evidence?.missing?.length)
-    .map(item => [item.url ?? item.normalized_url, item.evidence.missing]));
+    .flatMap(item => [...new Set([item.url, item.normalized_url].filter(Boolean))].map(key => [key, item.evidence.missing])));
 }
 const ogSetsDiffer = checks => new Set([...ogMissingByUrl(checks).values()].map(keys => [...keys].sort().join(' '))).size > 1;
 
@@ -187,6 +188,13 @@ function buildPrivateBrokenImages(checks) {
   return rows.slice(0, 100);
 }
 
+// The language the example page (the first listed) is written in, so its <html lang> example is that page's own.
+function exampleLanguage(checks, urls = []) {
+  const row = checks.find(item => item.check_id === 'html-lang-declared' && item.status === 'fail' &&
+    [item.url, item.normalized_url].includes(urls[0]));
+  return row?.evidence?.language ? { example_language: row.evidence.language } : {};
+}
+
 // The example names what its own page lacks; when pages lack different keys each address carries its own list.
 function ogTags(checks, urls = []) {
   const byUrl = ogMissingByUrl(checks);
@@ -228,6 +236,9 @@ export function buildReportJson({
       id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
       ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
       ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } : {}),
+      ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
+      ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
+        item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
       summary_ko: reasonSummary(checks, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
       summary_en: reasonSummary(checks, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,

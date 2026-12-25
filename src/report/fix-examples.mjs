@@ -52,9 +52,23 @@ const OG_TAGS = {
     'og:type': '<meta property="og:type" content="website">', viewport: '<meta name="viewport" content="width=device-width, initial-scale=1">' },
 };
 
-export function fixExample(checkId, lang = 'en', { page, missing } = {}) {
+// A site with no sitemap at all must make the file before robots.txt can name it.
+const NO_SITEMAP = {
+  ko: 'sitemap.xml 파일을 만들어 {origin}/sitemap.xml에 올린 뒤 robots.txt 끝에 Sitemap: {origin}/sitemap.xml',
+  en: 'make a sitemap.xml, publish it at {origin}/sitemap.xml, then add Sitemap: {origin}/sitemap.xml at the end of robots.txt',
+};
+
+// The <html lang> example names the language the example page is written in, when its text shows one.
+const LANG_EXAMPLE = {
+  ko: code => '<html lang="' + code + '"> (이 쪽 글의 언어 코드입니다. 한국어 ko·영어 en·일본어 ja·중국어 zh-CN 등)',
+  en: code => '<html lang="' + code + '"> (the code of the language this page is written in: en, ko, ja, zh-CN…)',
+};
+
+export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language } = {}) {
+  if (checkId === 'html-lang-declared' && language) return LANG_EXAMPLE[lang === 'ko' ? 'ko' : 'en'](language === 'zh' ? 'zh-CN' : language);
   const tags = checkId === 'naver-og-complete' && missing?.length ? OG_TAGS[lang === 'ko' ? 'ko' : 'en'] : null;
   const text = tags && missing.every(key => tags[key]) ? missing.map(key => tags[key]).join(' ')
+    : checkId === 'robots-has-sitemap' && noSitemap ? NO_SITEMAP[lang === 'ko' ? 'ko' : 'en']
     : (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
   if (!text) return null;
   let url = null;

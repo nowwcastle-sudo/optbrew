@@ -122,7 +122,10 @@ export function insecureIssue(page) {
 
 export function languageIssue(html) {
   const lang = htmlElements(html, 'html').find(attrs => Object.hasOwn(attrs, 'lang'))?.lang?.trim();
-  if (!lang) return { reason: 'html_lang_missing' };
+  if (!lang) {
+    const language = pageLanguage(visibleText(html));
+    return { reason: 'html_lang_missing', ...(language ? { language } : {}) };
+  }
   if (!validLanguage(lang)) return { reason: 'html_lang_invalid', lang };
   const text = visibleText(html);
   const letters = text.match(/[\p{L}]/gu)?.length ?? 0;
@@ -130,7 +133,21 @@ export function languageIssue(html) {
   const primary = lang.toLowerCase().split('-')[0];
   // Only a page that is plainly Korean but declared otherwise, or the reverse, is a mismatch.
   if (letters >= 200 && hangul / letters >= 0.6 && primary !== 'ko') return { reason: 'html_lang_mismatch', lang, detected: 'ko' };
-  if (letters >= 200 && hangul / letters < 0.02 && primary === 'ko') return { reason: 'html_lang_mismatch', lang, detected: 'not_ko' };
+  if (letters >= 200 && hangul / letters < 0.02 && primary === 'ko') return { reason: 'html_lang_mismatch', lang, detected: 'not_ko',
+    ...(pageLanguage(text) ? { language: pageLanguage(text) } : {}) };
+  return null;
+}
+
+// The language a page's own text is plainly written in, by its letters, for a pasteable <html lang> example:
+// Korean, Japanese (kana), Chinese (Han without kana) or English (Latin). null when the text says too little.
+function pageLanguage(text) {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  if (letters < 200) return null;
+  const share = script => (text.match(script)?.length ?? 0) / letters;
+  if (share(/\p{Script=Hangul}/gu) >= 0.6) return 'ko';
+  if (share(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) >= 0.1) return 'ja';
+  if (share(/\p{Script=Han}/gu) >= 0.6) return 'zh';
+  if (share(/\p{Script=Latin}/gu) >= 0.9) return 'en';
   return null;
 }
 

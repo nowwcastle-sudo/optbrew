@@ -76,11 +76,12 @@ export const loginPage = page => htmlElements(page.html ?? '', 'input')
 // The site's back office: a login page for the people who run the site (a board's or CMS's administrator login,
 // wp-login), not a member login for customers. Its address, title or form names it as the administrator's.
 const ADMIN = /(?:^|[\/_.-])(?:admin|administrator|wp-admin|wp-login|manager|adm)(?:[\/_.-]|$)|관리자|administrator|rootlogin/i;
-// A back office whose login screen its script draws (a single-page app's /admin): the HTML the server sends holds only
-// a loading line, so there is no password field to read. Its address names it, and it has no page of its own to judge.
+// A page whose script draws it: the HTML the server sends holds only a loading line or template slots ({{boardName}}).
 const SHELL_TEXT = 200;
-const scriptShell = page => /<script\b/i.test(page.html ?? '') &&
-  visibleText(page.html ?? '').replace(/\s+/g, ' ').trim().length < SHELL_TEXT;
+export const scriptShell = page => /<script\b/i.test(page.html ?? '') &&
+  visibleText(page.html ?? '').replace(/\{\{[^}]*\}\}/g, ' ').replace(/\s+/g, ' ').trim().length < SHELL_TEXT;
+// A back office whose login screen its script draws (a single-page app's /admin) has no password field to read.
+// Its address names it, and it has no page of its own to judge.
 export function adminLogin(page) {
   const address = toUrl(page.final_url ?? page.url ?? page.normalized_url);
   if (!loginPage(page)) return Boolean(address && ADMIN.test(address.pathname) && scriptShell(page));

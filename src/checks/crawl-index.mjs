@@ -191,6 +191,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   // Addresses some read page links to. A removed page (404, 410) that only a sitemap still lists is a stale sitemap
   // entry, fixed where the sitemap is made; no visitor follows a link to it.
   const linked = new Set();
+  const sitemapNamed = new Set(sitemapCoverage?.named ?? []);
   for (const page of htmlPages) for (const link of htmlElements(page.html ?? '', 'a')) {
     const target = safeUrl(link.href ?? '', pageUrl(page));
     if (target) linked.add(normalizeUrl(target));
@@ -212,7 +213,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const error = String(page.error ?? page.reason ?? '');
     const failed = broken(page);
     const own = page.normalized_url ?? normalizeUrl(pageUrl(page));
-    const staleEntry = failed && [404, 410].includes(page.status) && (sitemapUrls.has(own) || seenInSitemap.has(own)) && !linked.has(own);
+    const named = sitemapUrls.has(own) || seenInSitemap.has(own) || sitemapNamed.has(own);
+    const staleEntry = failed && [404, 410].includes(page.status) && named && !linked.has(own);
     if (staleEntry) add('http-status-ok', page, 'fail', 'removed_page_in_sitemap', { status: page.status }, { severity: 'P2' });
     else add('http-status-ok', page, failed ? 'fail' : 'pass',
       failed ? page.status >= 400 ? 'http_error' : 'fetch_failed' : null, failed ? { status: page.status ?? null } : null);
@@ -335,7 +337,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       !children.some(unseen) ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
       { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
-        ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })) });
+        ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })),
+        // No sitemap answered anywhere (not at /sitemap.xml either): a robots.txt line alone would point at nothing.
+        ...(!directives.length && !sitemaps.some(sitemap => sitemap.valid) ? { sitemap_found: false } : {}) });
   }
   return checks;
 }
