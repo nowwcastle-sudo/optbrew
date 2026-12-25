@@ -8,6 +8,7 @@ import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } f
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
+import { metaTags } from './html.mjs';
 import { assertAllowedUrl, assertRedirect } from './scope.mjs';
 import { createAimdController, createTransport, fetchScoped } from './transport.mjs';
 
@@ -231,6 +232,14 @@ function decodeEntities(text) {
   });
 }
 
+export function instantRefresh(html) {
+  for (const content of metaTags(html.slice(0, 65536)).refresh ?? []) {
+    const match = /^\s*(\d+(?:\.\d+)?)\s*[;,]\s*(?:url\s*=\s*)?['"]?([^'"\s][^'"]*)/i.exec(content);
+    if (match && Number(match[1]) <= 1) return match[2].trim();
+  }
+  return null;
+}
+
 function htmlLinks(html) {
   const live = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
   const hrefs = [];
@@ -384,13 +393,26 @@ export async function crawlSite({
     queue.push({ url, depth });
   }
 
-  async function visit({ url, depth }) {
+  async function visit({ url, depth }, refreshHops = 0) {
     if (finals.has(url)) return null;
     try {
       const record = await fetchRecord(url, checkPath);
       const html = record.decoded_encoding !== false &&
         /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? record.body.toString('utf8') : '';
-      return { ...record, url: normalizeUrl(record.final_url), depth, html };
+      const finalUrl = normalizeUrl(record.final_url);
+      // An instant <meta http-equiv="refresh"> is a redirect: search engines index its target, not the empty shell.
+      const target = refreshHops < 2 && record.status >= 200 && record.status < 300 && instantRefresh(html);
+      if (target) {
+        let next;
+        try { next = inScope(target, finalUrl); } catch {}
+        if (next && next !== finalUrl) {
+          discovered.add(next);
+          const page = await visit({ url: next, depth }, refreshHops + 1);
+          if (page) return { ...page, meta_refresh_from: page.meta_refresh_from ?? finalUrl };
+          return null;
+        }
+      }
+      return { ...record, url: finalUrl, depth, html };
     } catch (error) {
       skipped.push({ url, reason: error.code ?? error.message, error: error.message,
         ...(error.redirect_to && { redirect_to: error.redirect_to }) });

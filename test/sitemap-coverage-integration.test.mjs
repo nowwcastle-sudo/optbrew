@@ -93,3 +93,22 @@ test('audit report exports partial membership without publishing the XML invento
   assert.doesNotMatch(evidenceHtml, /127\.0\.0\.1|<script|https?:\/\//);
 
 });
+
+test('an instant meta refresh is followed like a redirect; a slow auto-reload page is kept', async t => {
+  const http = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/robots.txt') return res.end('');
+    if (req.url === '/') return res.end('<html><head><meta http-equiv="refresh" content="0; url=/main.do"></head><body></body></html>');
+    if (req.url === '/main.do') return res.end('<html lang="ko"><title>Main</title><a href="/board">Board</a></html>');
+    if (req.url === '/board') return res.end('<html><head><meta http-equiv="refresh" content="300"></head><title>Board</title></html>');
+    return res.writeHead(404).end();
+  });
+  http.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  await once(http, 'listening');
+  const startUrl = 'http://127.0.0.1:' + http.address().port + '/';
+  const { pages } = await crawlSite({ startUrl, scope: createScope('preview', { startUrl }) });
+  const paths = pages.map(page => new URL(page.url).pathname).sort();
+  assert.deepEqual(paths, ['/board', '/main.do']);
+  assert.equal(pages.find(page => page.url.endsWith('/main.do')).meta_refresh_from, startUrl);
+});
