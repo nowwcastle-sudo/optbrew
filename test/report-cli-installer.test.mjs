@@ -145,7 +145,7 @@ test('owner report groups observed broken destinations without changing technica
   assert.match(newReportMd,/checks assessed/);
   assert.match(newReportMd,/Local static build \(not a live website address\)/);
   assert.match(newReportMd,/Page number and address map/);
-  assert.match(newReportMd,/Page 2 — ` \/details\.html `/);
+  assert.match(newReportMd,/Page 2 — `\/details\.html`/);
   assert.doesNotMatch(newReportMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
   assert.doesNotMatch(newFixMd,/static-preview\.invalid|static&#45;preview|Runtime or CMS|&#46;|&#58;/);
   // Ensure the grouped list retains IDs rather than flattening the actual fix evidence.
@@ -250,13 +250,13 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
     assert.ok(markdown.includes(escapedSample));
   }
   // fixes.md keeps the fix record id for agents; report.md names the problem only.
-  assert.match(fixesMarkdown, /` fix-1 ` · ` index-meta-noindex `/);
-  assert.match(reportMarkdown, /sample-3 ` \(\+3\)\)/);
+  assert.match(fixesMarkdown, /`fix-1` · `index-meta-noindex`/);
+  assert.match(reportMarkdown, /sample-3` \(\+3\)\)/);
   assert.doesNotMatch(reportMarkdown, /sample-4/);
   assert.ok(reportMarkdown.includes('name: \\[old\\] \\!= \\<new\\>'));
   assert.ok(reportMarkdown.includes('600 -\\> 0'));
   assert.ok(fixesMarkdown.includes('- Pages with this problem (6)\n  - ' + escapedSample));
-  assert.match(fixesMarkdown, /sample-5 `\n  - \.\.\. \(\+1\)/);
+  assert.match(fixesMarkdown, /sample-5`\n  - \.\.\. \(\+1\)/);
   assert.doesNotMatch(fixesMarkdown, /sample-6/);
 
   const dashboardReport = sampleReport();

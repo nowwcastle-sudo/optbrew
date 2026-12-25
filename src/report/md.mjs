@@ -16,7 +16,9 @@ const literal = value => String(value ?? '').replace(/\s+/gu, ' ')
 function code(value) {
   const text = String(value ?? '').replace(/\s+/gu, ' ');
   const fence = '`'.repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length)));
-  return fence + ' ' + text + ' ' + fence;
+  // Pad only when the text starts or ends with a backtick; otherwise the spaces show in plain-text readers.
+  const pad = /^`|`$/.test(text) ? ' ' : '';
+  return fence + pad + text + pad + fence;
 }
 const finish = lines => lines.join('\n') + '\n';
 const score = (plane, m) => plane?.score ?? m.unknown;
@@ -67,7 +69,9 @@ function citationLines(c, lang) {
 export function renderCompareMarkdown(comparison, { lang } = {}) {
   const m = dictionary(lang);
   const lines = ['# ' + m.compare, '', ...(compareGateNote(comparison, lang) ? ['> **' + compareGateNote(comparison, lang) + '**', ''] : []),
-    '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta == null ? m.unknown :
+    '- ' + m.plane1_delta + ' · ' + (comparison.score_comparison && comparison.score_comparison !== 'comparable'
+      ? (lang === 'ko' ? '비교하지 않음(두 검사의 범위나 조건이 다름)' : 'not compared (the runs differ in scope or conditions)') :
+      comparison.plane1_delta == null ? m.unknown :
       (comparison.plane1_before != null ? comparison.plane1_before + ' → ' + comparison.plane1_after + ' (' : '') +
       (comparison.plane1_delta > 0 ? '+' : '') + comparison.plane1_delta + (comparison.plane1_before != null ? ')' : '')),
     '- ' + m.regression + ' · ' + (comparison.regression ? m.yes : m.no),

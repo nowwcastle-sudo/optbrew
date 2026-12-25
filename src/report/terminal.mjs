@@ -64,7 +64,7 @@ export function contactLines(contact, lang = 'en') {
       (contact.start_page.length ? '' : ' · none on the first screen') + (phone + inquiry + form ? '' : '. No way to get in touch was found.')];
   if (contact.hidden_from_search?.length) lines.push(ko
     ? '  검색에서 뺀 페이지 중 문의·예약 페이지로 보이는 것: ' + contact.hidden_from_search.slice(0, 3).join(', ') + (contact.hidden_from_search.length > 3 ? ' 외 ' + (contact.hidden_from_search.length - 3) + '쪽' : '') +
-      '. 일부러 뺀 것이 아니면 업체에 확인하세요(검색 결과에 바로 안 나올 뿐, 사이트 안에서는 열립니다).'
+      '. 검색 결과에 바로 안 나올 뿐 사이트 안에서는 열립니다. 일부러 뺀 것이 아니면 그 페이지의 검색 제외 표시(noindex 또는 robots.txt)를 지워 달라고 업체에 요청하세요.'
     : '  Pages kept out of search that look like inquiry or booking pages: ' + contact.hidden_from_search.slice(0, 3).join(', ') +
       '. If that was not intended, ask whoever runs the site (they still open from inside the site).');
   return lines;
@@ -159,7 +159,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     const again = /^(.*-after)(?:-(\d+))?$/.exec(runDir);
     const afterDir = again ? again[1] + '-' + (Number(again[2] ?? 1) + 1) : runDir + '-after';
     lines.push(t.recheck(cliCommand() + ' ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
-      (report.target.lang ? ' --lang ' + report.target.lang : '') + ' --fresh --out ' + quote(afterDir),
+      (report.target.lang ? ' --lang ' + report.target.lang : '') + (report.comparison_profile?.lens ? ' --only ' + report.comparison_profile.lens : '') +
+      ' --fresh --out ' + quote(afterDir),
       cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
   }
   if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
