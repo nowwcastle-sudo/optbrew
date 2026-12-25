@@ -79,12 +79,16 @@ export function contactLines(contact, lang = 'en') {
   if (!contact?.pages) return [];
   const ko = lang === 'ko';
   const { phone, inquiry, form } = contact.counts;
+  // Pages a script draws that were not drawn here show no links either way: say that, not "there is no way in".
+  const unseen = contact.unseen_pages ?? 0;
   const lines = [ko
     ? '연락 경로(본 ' + contact.pages + '쪽 기준): 전화 ' + phone + '쪽 · 문의·예약 링크 ' + inquiry + '쪽 · 입력 양식 ' + form + '쪽' +
-      (contact.start_page.length ? '' : ' · 첫 화면에는 연락 방법이 보이지 않습니다') +
-      (phone + inquiry + form ? '' : '. 손님이 연락할 길을 찾지 못했습니다. 전화번호나 문의 링크를 넣으세요.')
+      (unseen ? ' · 스크립트로 그리는 ' + unseen + '쪽은 화면을 그리지 않아 세지 못했습니다' :
+        (contact.start_page.length ? '' : ' · 첫 화면에는 연락 방법이 보이지 않습니다') +
+        (phone + inquiry + form ? '' : '. 손님이 연락할 길을 찾지 못했습니다. 전화번호나 문의 링크를 넣으세요.'))
     : 'Ways to get in touch (of ' + contact.pages + ' pages): phone ' + phone + ' · inquiry or booking link ' + inquiry + ' · form ' + form +
-      (contact.start_page.length ? '' : ' · none on the first screen') + (phone + inquiry + form ? '' : '. No way to get in touch was found.')];
+      (unseen ? ' · ' + unseen + ' script-drawn pages were not drawn here, so they were not counted' :
+        (contact.start_page.length ? '' : ' · none on the first screen') + (phone + inquiry + form ? '' : '. No way to get in touch was found.'))];
   if (contact.hidden_from_search?.length) lines.push(ko
     ? '  검색에서 뺀 페이지 중 문의·예약 페이지로 보이는 것: ' + contact.hidden_from_search.slice(0, 3).join(', ') + (contact.hidden_from_search.length > 3 ? ' 외 ' + (contact.hidden_from_search.length - 3) + '쪽' : '') +
       '. 검색 결과에 바로 안 나올 뿐 사이트 안에서는 열립니다. 일부러 뺀 것이 아니면 그 페이지의 검색 제외 표시(noindex 또는 robots.txt)를 지워 달라고 업체에 요청하세요.'
@@ -170,7 +174,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
       if (steps) lines.push('     ' + steps);
       else if (isHostSetting(fix.check_id, fix)) lines.push('     ' + hostNote(lang));
-      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags, noSitemap: fix.no_sitemap, language: fix.example_language, sharedShell: fix.shared_shell }));
+      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags, noSitemap: fix.no_sitemap, language: fix.example_language, sharedShell: fix.shared_shell, robotsRules: fix.robots_rules, robotsResourcesOnly: fix.robots_resources_only }));
       const found = aiEvidence(report, fix.check_id);
       if (found.length) lines.push('     ' + evidenceLine(found[0], lang, pathOf(found[0].url)) +
         (found.length > 1 ? (lang === 'ko' ? ' 외 ' + (found.length - 1) + '곳' : ' and ' + (found.length - 1) + ' more') : ''));

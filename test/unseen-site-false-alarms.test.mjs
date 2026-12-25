@@ -631,3 +631,76 @@ test('a site whose pages share one HTML gets no one-address canonical to paste; 
   assert.equal(cluster.shared_shell, true);
   assert.doesNotMatch(fixExample('canonical-consistent', 'ko', { page: cluster.example_url, sharedShell: true }), /<link/);
 });
+
+// 16th batch causes.
+test('robots.txt that blocks only a page\'s stylesheets names that line, not a made-up line for the page; a page block names its own line', () => {
+  const resources = (rules, html) => ({ ...page('/bbs/board.php?bo_table=a', html), robots: rules });
+  const html = '<html><head><title>Board</title><link rel="stylesheet" href="/skin/board/basic/style.css"></head><body><h1>Board</h1><p>' + text + '</p></body></html>';
+  return runAllChecks({ pages: [resources(null, html)], config, robots: { status: 200, url: origin + '/robots.txt', text: 'User-agent: *\nDisallow: /skin/\n' } }).then(audit => {
+    const row = rows(audit, 'robots-allow-naver')[0];
+    assert.equal(row?.reason, 'robots_resources_blocked');
+    assert.deepEqual(row.evidence.blocked_rules, ['/skin/']);
+    const report = buildReportJson({ target: { url: origin + '/', class: 'production' }, pages: [resources(null, html)], checks: audit.checks,
+      scores: { clusters: [{ id: 'c1', check_id: 'robots-allow-naver', affected_urls: [row.url] }] } });
+    const cluster = report.clusters[0];
+    const example = fixExample('robots-allow-naver', 'ko', { page: cluster.example_url, robotsRules: cluster.robots_rules, robotsResourcesOnly: cluster.robots_resources_only });
+    assert.match(example, /Disallow: \/skin\//);
+    assert.doesNotMatch(example, /Disallow: \/bbs/);
+    assert.match(fixExample('robots-allow-google', 'ko', { page: origin + '/admin', robotsRules: ['/admin'] }), /이 페이지를 막는 줄\(Disallow: \/admin\)/);
+  });
+});
+
+test('a removed post that answers 200 with only an alert is no page to give a heading; the link to it is the finding', async () => {
+  const notice = '<html><head><title>오류안내 페이지 | Shop</title></head><body><script>alert("글이 존재하지 않습니다.\\n\\n글이 삭제되었거나 이동된 경우입니다.");' +
+    'document.location.replace("' + origin + '/bbs/board.php?bo_table=news");</script><noscript><h1>다음 항목에 오류가 있습니다.</h1><p>글이 존재하지 않습니다.</p></noscript></body></html>';
+  const login = '<html><head><title>Shop</title></head><body><script>alert("회원만 접근하실 수 있습니다.");document.location.replace("/login");</script></body></html>';
+  const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><p>' + text + '</p><a href="/post/2">창업 바로가기</a><a href="/write">글쓰기</a></body></html>', { depth: 0 });
+  const audit = await runAllChecks({ pages: [home, page('/post/2', notice), page('/write', login)], config });
+  assert.deepEqual(rows(audit, 'heading-h1-structure').map(row => row.url), []);
+  const links = rows(audit, 'internal-links-healthy');
+  assert.deepEqual(links.map(row => row.url), [origin + '/']);
+  assert.deepEqual(links[0].evidence.issues.map(issue => [issue.reason, issue.href]), [['removed_post_link', origin + '/post/2']]);
+});
+
+test('a canonical example names a page whose own tag points home, not the home page that opens at www and bare', () => {
+  const pages = [page('/', '<p>home</p>'), page('/board?id=1', '<p>one</p>')];
+  const checks = [{ check_id: 'canonical-consistent', status: 'fail', reason: 'host_duplicate', url: origin + '/', normalized_url: origin + '/', evidence: { duplicate_url: 'https://www.shop.example/' } },
+    { check_id: 'canonical-consistent', status: 'fail', reason: 'canonical_to_home', url: origin + '/board?id=1', normalized_url: origin + '/board?id=1' }];
+  const report = buildReportJson({ target: { url: origin + '/', class: 'production' }, pages, checks,
+    scores: { clusters: [{ id: 'c1', check_id: 'canonical-consistent', affected_urls: [origin + '/', origin + '/board?id=1'] }] } });
+  assert.equal(report.clusters[0].example_url, origin + '/board?id=1');
+  assert.match(report.clusters[0].summary_ko, /1개의 canonical이 홈 주소를 가리킵니다/);
+});
+
+test('a booking form reached with a date filled in is one form, not pages sharing a title; two boards with one title still are', async () => {
+  const form = '<html><head><title>예약 | Shop</title></head><body><h1>예약</h1><form action="/write_update"><input name="name"><input name="tel" type="tel"><select name="room"></select></form></body></html>';
+  const days = ['2026-12-27', '2026-12-28', '2026-12-29'].map(day => page('/write?board=reservation&select=' + day, form));
+  const audit = await runAllChecks({ pages: [page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><p>' + text + '</p></body></html>', { depth: 0 }), ...days], config });
+  assert.deepEqual(rows(audit, 'title-present-unique'), []);
+  const board = title => '<html><head><title>' + title + '</title></head><body><h1>Board</h1><p>' + text + '</p></body></html>';
+  const boards = await runAllChecks({ pages: [page('/board?t=54', board('소개 | Shop')), page('/board?t=60', board('소개 | Shop').replace('Board', 'Other'))], config });
+  assert.equal(rows(boards, 'title-present-unique').length, 2);
+});
+
+test('an article missing only dateModified is one to check by eye; one missing datePublished stays a finding', async () => {
+  const ld = node => '<script type="application/ld+json">' + JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', ...node }) + '</script>';
+  const article = (path, node) => page(path, '<html><head><title>' + path + '</title>' + ld({ url: origin + path, ...node }) + '</head><body><h1>Post</h1><p>' + text + '</p></body></html>');
+  const audit = await runAllChecks({ pages: [article('/a', { datePublished: '2025-01-02' }), article('/b', { dateModified: '2025-01-02' })], config });
+  assert.deepEqual(rows(audit, 'content-dates-present').map(row => row.url), [origin + '/b']);
+  assert.deepEqual(audit.anomalies.filter(row => row.check_id === 'content-dates-present').map(row => row.url), [origin + '/a']);
+});
+
+test('contact paths count what the drawn page shows; an undrawn script page is not counted as having no way in', async () => {
+  const { contactPathsOf } = await import('../src/contact.mjs');
+  const { contactLines } = await import('../src/report/terminal.mjs');
+  const shell = '<html><head><title>Garage</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>';
+  const pages = [page('/', shell), page('/about', shell)];
+  const drawn = contactPathsOf(pages, [], { rendered: [{ url: origin + '/', rendered_html: '<body><a href="tel:0507-1368-8195">전화</a></body>' }] });
+  assert.equal(drawn.counts.phone, 1);
+  assert.deepEqual(drawn.start_page, ['phone']);
+  const line = contactLines(contactPathsOf(pages, [], null), 'ko')[0];
+  assert.doesNotMatch(line, /연락할 길을 찾지 못했습니다/);
+  // Precedent: plain HTML pages with no way in still say so.
+  const plain = contactPathsOf([page('/', '<html><body><h1>Shop</h1><p>' + text + '</p></body></html>')]);
+  assert.match(contactLines(plain, 'ko')[0], /연락할 길을 찾지 못했습니다/);
+});

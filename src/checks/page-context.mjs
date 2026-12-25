@@ -114,3 +114,22 @@ export function languageVersions(a, b) {
 // A redirect loop is an answer too: the server kept sending the visitor on.
 export const unreachable = page => Boolean(page) && page.status == null && !page.redirect_to &&
   Boolean(page.fetch_failed || page.error) && !/redirect/i.test(String(page.error ?? page.reason ?? ''));
+
+// A page that only shows a script alert and moves on: board software answers a removed post's address with 200 and
+// alert("글이 존재하지 않습니다"), then location.replace to the list. Its HTML is an error message, not a page of its own,
+// so page advice (a heading, a title) does not apply to it. Text inside <noscript> is the same message for browsers
+// without scripts.
+const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)])*\)\s*;?\s*(?:(?:window|document|top|self|parent)\.)?(?:location\.(?:replace|assign)\s*\(|location(?:\.href)?\s*=|history\.(?:back|go)\s*\()/;
+const ALERT_TEXT = 40;
+export function alertExitPage(page) {
+  const html = page?.html ?? '';
+  if (!/<script\b/i.test(html)) return false;
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
+  if (!scripts.some(code => ALERT_EXIT.test(code))) return false;
+  return visibleText(html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, ' ')).length < ALERT_TEXT;
+}
+// The alert says the post or page is gone (removed or moved), not that a visitor must log in: a link to it leads nowhere.
+const GONE = /존재하지\s*않|삭제(?:되었|된)|없는\s*(?:글|게시물|게시글|페이지)|not\s+exist|been\s+(?:deleted|removed)|no\s+longer\s+(?:exists|available)/i;
+export const removedNotice = page => alertExitPage(page) &&
+  [...(page.html ?? '').matchAll(/\balert\s*\(([^\n]*)/gi)].some(match => GONE.test(match[1]));
+

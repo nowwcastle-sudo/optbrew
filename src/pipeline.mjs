@@ -476,7 +476,7 @@ export async function runAuditPipeline(options = {}) {
     const entryGate = staticPreview ? null : detectEntryGate(pages[0], rendered?.rendered?.find(record => record.url === pages[0]?.url));
     // The site itself was not checked, so it cannot be called ready (a CI gate fails instead of passing a login screen).
     if (entryGate) Object.assign(report, { entry_gate: entryGate, ship_readiness: 'blocked' });
-    if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions);
+    if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions, rendered);
     // What the technical score would be once the first three problems the summary names are fixed, so the owner
     // sees what those three fixes are worth before starting. Only the failing rows of those problems change.
     const firstThree = entryGate ? [] : problemsOf(report).slice(0, 3);

@@ -174,6 +174,22 @@ function listingKey(value) {
 
 const spellingKey = key => key.replace(/^https?:\/\/(?:www\.)?/i, '//');
 
+// An entry form (a booking or write form) reached with a date in its address (?select=2026-12-27, ?date=…) is the same
+// form with that day filled in: the date does not make it another page.
+const PREFILL_VALUE = /^\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{8}$/;
+function entryForm(html) {
+  return htmlForms(html ?? '').some(({ attrs, controls }) => !(attrs.role?.toLowerCase().split(/\s+/).includes('search') ||
+    /(?:^|\/)(?:search|search-results)\/?(?:[?#]|$)/i.test(attrs.action ?? '')) &&
+    controls.filter(control => !/^(?:hidden|submit|reset|button|image|search)$/i.test(control.type ?? '') && !queryName.test(control.name ?? '')).length >= 2);
+}
+function formKey(value, html) {
+  const url = safeUrl(value);
+  if (!url || !entryForm(html)) return value;
+  let changed = false;
+  for (const [name, item] of [...url.searchParams.entries()]) if (PREFILL_VALUE.test(item)) { url.searchParams.delete(name); changed = true; }
+  return changed ? url.href : value;
+}
+
 export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
@@ -193,7 +209,7 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
     // The www and bare spellings, and the http and https copies, of one page are one page served twice;
     // canonical-consistent and https-secure report the twin address.
-    const address = spellingKey(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page)));
+    const address = spellingKey(listingKey(formKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page), page.html)));
     if (scriptShell(page)) { occurrences.get(key).add(address); continue; }
     if (!sameDocument.has(page.html)) sameDocument.set(page.html, address);
     occurrences.get(key).add(sameDocument.get(page.html));
