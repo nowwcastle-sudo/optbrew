@@ -65,8 +65,14 @@ Optbrew는 SEO·NEO(네이버)·AEO·GEO·LLMO 감사, `llms.txt`, 고급 JSON-L
 
 - 결과는 기술(`plane1_technical`), 의미(`plane2_semantic`), 현장 데이터(`plane3_field`)로 나뉩니다.
   Deterministic Sieve는 모델 토큰 없이 사실 불일치를 찾습니다.
-- 의미 검토가 필요하면 `--emit-judge-queue`로 큐를 만듭니다. 3~5페이지씩 독립적으로 검토한 뒤
+- CLI만으로 내용 검사까지 하려면 `--ai auto`를 붙입니다. 이미 로그인한 `claude`·`codex`
+  명령이나 `ANTHROPIC_API_KEY`로 3~5페이지씩 판정합니다. 판정 근거 문장이 실제 페이지에
+  있을 때만 결과로 인정합니다. `--ai claude|codex|anthropic`으로 하나를 고르고,
+  `OPTBREW_AI_MODEL`로 모델을 정합니다.
+- 에이전트에서 쓰거나 직접 검토하려면 `--emit-judge-queue`로 큐를 만들고, 검토한 뒤
   `--judge-file judgments.json`으로 다시 실행합니다.
+- CLI가 없으면(예: Claude 플러그인 디렉토리의 스킬만 받은 경우) 스킬이 에이전트의 페이지
+  읽기 도구로 간이 점검을 하고 바로 결과를 냅니다. 점수·렌더링·속도 측정은 없습니다.
 - `--vs <url>`은 경쟁 사이트를 별도 호스트 범위에서 비교합니다. 자동 검사는 `optbrew ci`를 씁니다.
 - `fix_spec`과 Advisory Source Map으로 수정 후보와 검증 방법을 확인합니다. 실제 파일을 확인한 뒤
   승인한 변경만 적용합니다.

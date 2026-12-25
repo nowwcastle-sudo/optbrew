@@ -5,7 +5,7 @@ description: Diagnose website discovery, customer journeys and performance, prop
 
 # optbrew
 
-Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it, or `node "<skill-root>/../../bin/optbrew.mjs"` when the skill sits inside the full optbrew plugin folder. If none is available, tell the operator in one sentence that this copy of the skill came without the optbrew command-line tool, that step 2 of "Get started" on the optbrew repository front page adds it for Claude Code and Codex in one line, and that you will run the audit as soon as it is there. Do not end the turn with only that message: ask for the site and goal meanwhile.
+Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use `node "<skill-root>/bin/optbrew.mjs"` when the local bundle contains it, or `node "<skill-root>/../../bin/optbrew.mjs"` when the skill sits inside the full optbrew plugin folder. If none is available, do not stop and do not send the operator off to set anything up first: ask for the site and goal if unknown, then run the [quick check](references/manual-audit.md) with your own page-reading tools in the same turn and give its result. Only after that result, mention in one sentence what the full command-line tool adds.
 
 ## Start with the operator's goal
 
@@ -66,4 +66,4 @@ Account-specific client setup is not needed for public audits or local exports. 
 - Never read personal browser profiles or stored sessions, solicit sensitive access details, or change reporting portal settings.
 - Never contact customers, submit live forms, make a purchase or publish, deploy, or submit data without explicit scope approval.
 
-See [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md) and [policy boundaries](references/policies.md).
+See [quick check](references/manual-audit.md), [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md) and [policy boundaries](references/policies.md).
