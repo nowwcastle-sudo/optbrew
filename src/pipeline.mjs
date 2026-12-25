@@ -385,7 +385,7 @@ export async function runAuditPipeline(options = {}) {
       judgment_keys: [...judgmentKeys] });
     let judgeResults;
     if (judgeMode !== 'none') {
-      const queue = await buildJudgeQueue({ pages, clusters: pageClusters, anomalies: evaluated.anomalies,
+      const queue = await buildJudgeQueue({ pages, rendered, clusters: pageClusters, anomalies: evaluated.anomalies,
         siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, config, judgeMode, cas: auditCas });
       if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
       if (options.emitJudgeQueue) {

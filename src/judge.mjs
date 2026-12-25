@@ -27,6 +27,8 @@ const rubric = [
   '  pass: the publisher (business name, author or contact) is identifiable. partial: it is, but a dated article or',
   '  claim lacks its date, author or source. fail: nobody can tell who publishes the page.',
   'For every unit: give fail or partial only for a concrete problem you can point to in the page; otherwise pass.',
+  'If the main content has not loaded (only a loading notice where it should be), answer unknown for every unit.',
+  'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
 ].join('\n');
 export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
@@ -37,13 +39,26 @@ const normalize = value => value.replace(/\s+/gu, ' ').trim();
 const keyFor = identity => sha256(identityFields.map(field =>
   String(identity[field]).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')).join('|'));
 
-function verify(entry, page, text) {
+// The AI reads the page as Markdown (see extractAiMarkdown), so it may quote a line with its "# " or "- " marker,
+// emphasis or link syntax. Those marks are ours, not the page's: take them off before looking for the quote.
+export function plainQuote(quote) {
+  return normalize(String(quote).split('\n').map(line => line
+    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|>\s?|\d{1,3}[.)]\s+)/u, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1').replace(/\*\*|__|`/gu, '')).join('\n'));
+}
+
+// A quote must be text of this page: either its visible text or the text we sent the AI (built from the same page,
+// rendered text included). A quote found in neither was made up, and the verdict becomes unknown.
+function verify(entry, page, text, sent = '') {
   if (!entry || !status.has(entry.verdict)) return { status: 'unknown', reason: 'judgment_missing' };
   if (entry.verdict === 'unknown') return { status: 'unknown', reason: entry.reason || 'judge_unknown' };
-  if (!digest.test(page.decoded_sha256 ?? '') || entry.evidence_sha256 !== page.decoded_sha256 ||
-    typeof entry.quote !== 'string' || !normalize(entry.quote) || !text.includes(normalize(entry.quote))) {
+  const raw = typeof entry.quote === 'string' ? normalize(entry.quote) : '';
+  const plain = raw && plainQuote(entry.quote);
+  const found = [raw, plain].find(candidate => candidate && (text.includes(candidate) || sent.includes(candidate)));
+  if (!digest.test(page.decoded_sha256 ?? '') || entry.evidence_sha256 !== page.decoded_sha256 || !found) {
     return { status: 'unknown', reason: 'quote_mismatch' };
   }
+  entry = { ...entry, quote: plain || found };
   // A freshness problem must say what makes the text outdated or wrong. Without one of the three bases the model
   // found nothing concrete, so the text is not counted as a problem.
   if (entry.unit_id === 'freshness_truth' && (entry.verdict === 'fail' || entry.verdict === 'partial') &&
@@ -80,11 +95,19 @@ function delimited(body, nonce) {
 const BATCH_PAGES = 3;
 const localDate = () => new Date().toLocaleDateString('sv-SE');
 
+// Text a browser drew for a page, when it is fuller than the fetched HTML (a page that fills itself in with script).
+function renderedTextFor(rendered) {
+  const map = new Map();
+  for (const row of rendered?.rendered ?? []) if (row?.url && row.rendered_text?.trim()) map.set(row.url, row.rendered_text.trim());
+  return map;
+}
+
 export async function buildJudgeQueue({
-  pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash,
+  pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash, rendered,
   config = {}, judgeMode = config.judge ?? 'none', cas,
 } = {}) {
   const html = pages.filter(isHtml);
+  const renderedTexts = renderedTextFor(rendered);
   const suppliedClusters = clusters ?? clusterPages(html);
   const membership = clusterLookup(suppliedClusters);
   const exemplars = new Set(suppliedClusters.map(cluster => cluster.exemplar_url));
@@ -139,7 +162,9 @@ export async function buildJudgeQueue({
       }
     }
     if (!units.length) continue;
-    const body = extractAiMarkdown(page.html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
+    const fetched = extractAiMarkdown(page.html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
+    const drawn = renderedTexts.get(url);
+    const body = drawn && normalize(drawn).length > normalize(fetched).length * 1.2 ? drawn : fetched;
     if (!batch || batch.pages.length >= perBatch || body.includes('OB_PAGE_' + batch.nonce)) nextBatch(body);
     let text_utf8 = delimited(body, batch.nonce);
     if (used + Buffer.byteLength(text_utf8) > maxBytes) {
@@ -153,6 +178,7 @@ export async function buildJudgeQueue({
 }
 
 export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, evalVersion = queue.eval_version }) {
+  const sentText = page => page?.text_utf8 ? normalize(page.text_utf8.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '')) : '';
   const rows = Array.isArray(judgeFileData) ? judgeFileData : judgeFileData?.entries ?? judgeFileData?.judgments ?? [];
   const index = new Map();
   const entryKey = (url, unit) => JSON.stringify([url, unit]);
@@ -180,7 +206,7 @@ export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, ev
       const verified = omitted ? { status: 'unknown', reason: omitted.reason } :
         !versionMatches ? { status: 'unknown', reason: 'eval_version_mismatch' } :
           queued && queued.evidence_sha256 !== page.decoded_sha256 ? { status: 'unknown', reason: 'quote_mismatch' } :
-            verify(supplied, page, text);
+            verify(supplied, page, text, sentText(queued));
       results.push({ url, cluster_id: queued?.cluster_id ?? omitted?.cluster_id ?? prior?.cluster_id ?? null,
         unit_id, check_id: unit_id, plane: 'plane2', severity: 'P1', applicable: true, ...verified });
       if (cas?.putJudgment && verified.status !== 'unknown') {

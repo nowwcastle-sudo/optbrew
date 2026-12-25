@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
-import { aiEvidence, aiPolish, verdictLabel } from './ai-findings.mjs';
+import { aiEvidence, aiPolishGroups, verdictLabel } from './ai-findings.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -185,6 +185,10 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     } else if (key === 'plane2_semantic' && plane.applicable > 0 && plane.unknown === plane.applicable) {
       lines.push('  - ' + m.reasons.judge_disabled);
     }
+    if (key === 'plane2_semantic' && report.semantic_summary?.quote_mismatch_units) {
+      const n = report.semantic_summary.quote_mismatch_units;
+      lines.push('  - ' + (lang === 'ko' ? 'AI가 든 인용 문장이 페이지에 없어 뺀 판정 ' + n + '개' : n + ' AI verdicts dropped: the quoted sentence is not on the page'));
+    }
   }
   if (report.field_telemetry) {
     const { cwv, owner_exports = [] } = report.field_telemetry;
@@ -305,12 +309,16 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
-  const polish = aiPolish(report);
+  const polish = aiPolishGroups(report);
   if (polish.length) {
     lines.push('', '## ' + (ko ? '다듬으면 좋은 곳 (AI 내용 검사, ' + polish.length + '곳)' : 'Worth polishing (AI content review, ' + polish.length + ')'), '',
       ko ? '문제는 아니지만 글을 다듬으면 손님과 AI가 더 잘 알아듣는 곳입니다. 점수에는 들어가지 않습니다. 글을 쓰는 분이나 업체가 보면 됩니다. AI 판정은 실행할 때마다 조금 달라질 수 있습니다.'
         : 'Not problems, but places where clearer text helps visitors and AI answers. Not in any score; for whoever writes the pages. AI verdicts can differ a little from run to run.', '');
-    for (const row of polish.slice(0, 30)) lines.push('- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** · ' + mdEvidence(row, report, lang));
+    for (const { row, urls } of polish.slice(0, 30)) {
+      const also = urls.length > 1 ? (ko ? ' · 같은 문장이 ' + urls.length + '쪽에 있음: ' : ' · Same sentence on ' + urls.length + ' pages: ') +
+        urls.slice(1, 6).map(url => route(url, report)).join(', ') + (urls.length > 6 ? ' …' : '') : '';
+      lines.push('- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** · ' + mdEvidence(row, report, lang) + also);
+    }
     if (polish.length > 30) lines.push('- ... (+' + (polish.length - 30) + ')');
   }
   return finish(lines);

@@ -793,3 +793,22 @@ test('a freshness problem counts only with a stated basis; a real outdated notic
   assert.equal(passed.status, 'partial');
   assert.equal(passed.basis, 'date_passed');
 });
+
+test('a quote keeps its verdict when it carries the Markdown marks we added, and a made-up quote is still dropped', async () => {
+  const html = '<html><body><main><h1>10월 17일(토) 가든파티에 가족분들을 초대합니다</h1><ul><li>점심 제공</li></ul><p>' +
+    body + '</p></main></body></html>';
+  const pages = [page('/party', html)];
+  const queue = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  const row = (unit_id, quote, extra = {}) => ({ url: pages[0].url, unit_id, verdict: 'fail', quote, reason: 'r',
+    evidence_sha256: pages[0].decoded_sha256, ...extra });
+  const results = await applyJudgeFile({ queue, pages, judgeFileData: { entries: [
+    row('freshness_truth', '# 10월 17일(토) 가든파티에 가족분들을 초대합니다', { basis: 'date_passed' }),
+    row('answer_clarity', '- 점심 제공'),
+    row('claim_support', '# 11월 3일 송년회를 엽니다'),
+  ] } });
+  const by = unit => results.find(item => item.unit_id === unit);
+  assert.equal(by('freshness_truth').status, 'fail');
+  assert.equal(by('freshness_truth').quote, '10월 17일(토) 가든파티에 가족분들을 초대합니다');
+  assert.equal(by('answer_clarity').status, 'fail');
+  assert.equal(by('claim_support').reason, 'quote_mismatch');
+});
