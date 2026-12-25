@@ -1,4 +1,4 @@
-import { entryGateNote } from './gate-note.mjs';
+import { entryGateNote, gateNextSteps, gateStatus } from './gate-note.mjs';
 import {onboardingCss,renderStartGuide} from './report-onboarding.mjs';
 import { briefingCss } from './briefing-style.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -103,6 +103,12 @@ const esc = raw => String(raw ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
 
 export function renderEvidenceHtml({ diagnostic_evidence = {}, run_id, target, pages, created_at, entry_gate }, { lang = 'en', visuals = [], sample = false } = {}) {
   lang = lang === 'ko' ? 'ko' : 'en';
+  // A gated run checked a login or bot-check screen: a briefing of that screen's problems would mislead whoever reads it.
+  if (entry_gate) return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
+    '<title>Optbrew</title></head><body style="font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.6">' +
+    '<h1>' + esc(gateStatus(entry_gate, lang)) + '</h1><p><strong>' + esc(entryGateNote(entry_gate, lang)) + '</strong></p><ul>' +
+    gateNextSteps(entry_gate, entry_gate.url ?? target?.url, lang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></body></html>\n';
   const m = labels[lang];
   const original = lang === 'ko' ? ko : en;
   const pair = lang === 'ko' ? 2 : 0;

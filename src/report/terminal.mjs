@@ -42,7 +42,8 @@ export function openCommand(path, platform = process.platform) {
 function fileLines(paths, lang, forAgency) {
   const lines = [];
   if (paths.html) lines.push((lang === 'ko' ? '자세한 보고서' : 'Full report') + ': ' + paths.html,
-    (lang === 'ko' ? '  브라우저로 열기: ' : '  Open in a browser: ') + openCommand(paths.html));
+    (lang === 'ko' ? '  브라우저로 열기: ' + openCommand(paths.html) + '  (안 되면 파일 탐색기에서 report.html을 두 번 누르세요)'
+      : '  Open in a browser: ' + openCommand(paths.html) + '  (or double-click report.html in your file manager)'));
   if (paths.html && paths.fixes) lines.push(lang === 'ko'
     ? '  업체에 줄 파일: ' + forAgency + ' · 나머지(report.md·report.json·evidence.html·timings.json)는 기록용입니다.'
     : '  For whoever runs the site: ' + forAgency + ' · The rest (report.md, report.json, evidence.html, timings.json) are records.');

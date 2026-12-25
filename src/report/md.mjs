@@ -126,8 +126,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
-      lang === 'ko' ? '아래 기록은 그 첫 화면을 검사한 내용이며 사이트 점수가 아닙니다.' : 'The record below describes that first screen, not the site.', ''] :
+      lang === 'ko' ? '그 첫 화면을 검사한 원자료는 report.json에만 남겼습니다. 사이트 점수와 문제가 아니기 때문입니다.' : 'The raw record of that first screen is only in report.json, since it is not the site.', ''] :
       ['## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang, problems.length), ''])];
+  if (report.entry_gate) return finish(lines);
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
   if (handoff) {
@@ -248,8 +249,7 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const problems = problemsOf(report);
   if (report.entry_gate) return finish(['# ' + m.fixes, '', '> **' + entryGateNote(report.entry_gate, lang) + '**', '',
     ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
-    ko ? '첫 화면에서 찾은 문제 ' + problems.length + '가지는 사이트 문제가 아니라서 이 파일에 넣지 않았습니다(기록은 report.md). 사이트를 제대로 검사하면 이 파일에 고칠 목록이 생깁니다.'
-      : problems.length + ' problems found on that first screen are not site problems, so they are left out (see report.md). Once the site is checked, this file lists what to fix.']);
+    ko ? '사이트를 제대로 검사하면 이 파일에 고칠 목록이 생깁니다.' : 'Once the site is checked, this file lists what to fix.']);
   const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
     ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 「급함」이 「보통」보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
       'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', '',

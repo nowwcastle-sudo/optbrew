@@ -24,7 +24,7 @@ export function gateNextSteps(gate, url, lang = 'en') {
   const ko = lang === 'ko';
   if (gate.kind === 'login') return ko ? [
     '손님이 보는 주소 찾기: 네이버·구글에서 가게 이름을 검색해 나오는 홈페이지 주소, 네이버 플레이스나 명함에 적힌 주소를 보세요.',
-    '그 주소도 같은 로그인 창이면 손님도 이 창을 보고 있는 것입니다. 아래 문의를 업체에 바로 보내세요.',
+    '그 주소도 같은 로그인 창이면 손님도 이 창을 보고 있는 것입니다. 아래 문의를 홈페이지를 만든 업체(관리비를 내는 곳)에 바로 보내세요.',
     '업체에 보낼 문의: 「' + url + ' 주소를 열면 로그인 창' + (gate.title ? '(「' + gate.title + '」)' : '') + '이 뜹니다. 손님이 보는 홈페이지 주소는 무엇인가요? 손님에게도 이 창이 보인다면 손님용 첫 화면이 나오게 고쳐 주세요.」',
   ] : [
     'Find the address customers use: the homepage address that a search for the business name shows, or the one on your listing or business card.',
@@ -32,7 +32,7 @@ export function gateNextSteps(gate, url, lang = 'en') {
     'Message for whoever runs the site: "' + url + ' opens a login form' + (gate.title ? ' ("' + gate.title + '")' : '') + '. What is the address customers use? If customers see this form too, please make the address open the customer homepage."',
   ];
   return ko ? [
-    '호스팅 업체나 사이트 관리자에게 아래 요청을 보내세요. 허용을 받은 뒤 다시 검사하면 실제 페이지를 검사합니다.',
+    '홈페이지를 만든 업체나 서버를 맡은 호스팅 업체(관리비를 내는 곳)에 아래 요청을 보내세요. 허용을 받은 뒤 다시 검사하면 실제 페이지를 검사합니다.',
     '업체에 보낼 요청: 「홈페이지 점검 도구 optbrew가 봇 확인 화면 없이 ' + url + ' 주소를 열 수 있게 허용해 주세요. 이 도구는 접속할 때 자기 이름(User-Agent)에 optbrew를 넣어 보냅니다. 방화벽이나 봇 차단 설정에서 User-Agent에 optbrew가 들어간 접속을 허용하면 됩니다.」',
     'User-Agent는 접속하는 프로그램이 보내는 이름표입니다. 업체는 이 말로 무엇을 바꿀지 압니다.',
   ] : [

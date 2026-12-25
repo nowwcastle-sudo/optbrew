@@ -1735,7 +1735,8 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.affected_urls[0]), en: howFor(fix.check_id, 'en', fix.affected_urls[0]) }]).filter(([, how]) => how.ko));
-  const view = { ...report, clusters: problems,
+  // A gated run checked a login or bot-check screen: show no fix list for it.
+  const view = { ...report, clusters: report.entry_gate ? [] : problems,
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
   const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
