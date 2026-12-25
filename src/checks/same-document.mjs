@@ -10,7 +10,7 @@
 import { normalizeUrl } from '../crawl.mjs';
 import { htmlForms, ownContentText, scriptElements, titleText, visibleText } from '../html.mjs';
 import { isHtml, pageUrl, safeUrl } from './crawl-index.mjs';
-import { alertExitPage, canonicalElsewhere, scriptShell } from './page-context.mjs';
+import { alertExitPage, canonicalElsewhere, scriptShell, softErrorPage } from './page-context.mjs';
 
 // Blank strings, template literals, comments and regular expressions, so braces and words inside them are not code.
 function codeOnly(source) {
@@ -95,8 +95,11 @@ export function scriptMovePage(page) {
 }
 
 // A page visitors never read: it shows an alert and leaves, or its script moves on at once.
-export const passThrough = page => alertExitPage(page) || scriptMovePage(page);
-export const passThroughReason = page => alertExitPage(page) ? 'alert_exit_page' : scriptMovePage(page) ? 'script_move_page' : null;
+// Pages that are not pages of their own: an alert that sends the visitor back, a script that moves them on, and an
+// error or notice line served with 200 (its one finding is http-status-ok soft_error_page).
+export const passThrough = page => alertExitPage(page) || scriptMovePage(page) || softErrorPage(page);
+export const passThroughReason = page => alertExitPage(page) ? 'alert_exit_page' : scriptMovePage(page) ? 'script_move_page' :
+  softErrorPage(page) ? 'soft_error_page' : null;
 
 // Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design.
 // Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).

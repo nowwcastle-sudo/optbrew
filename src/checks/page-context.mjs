@@ -149,6 +149,30 @@ export function alertExitPage(page) {
   if (!ALERT_EXIT.test(scripts.map(code => code.trim()).join('\n'))) return false;
   return visibleText(html).length < ALERT_TEXT;
 }
+// A page that answers 200 but holds only an error or notice line: gnuboard's 「오류안내 페이지」 with an empty body, an
+// RSS address that prints 「RSS 보기가 가능한 게시판이 없습니다.」 as plain text (oilboync, 24th batch). It is an error
+// page served as a page, so it gets one finding (the address answers 200 with an error) and no page advice (a title, a
+// heading, a description). Told apart from a short real page by three things together: almost no text of its own (the
+// title aside), no links on to the site (a real page has its menu), and an error or "nothing here" phrase in its title
+// or text. A page a script draws (an empty shell) has no such phrase and is left to the drawing.
+const SOFT_ERROR_WORDS = /오류|에러|error|not\s*found|찾을\s*수\s*없|존재하지\s*않|없습니다|권한이\s*없|잘못된\s*(?:접근|요청|경로|주소)|접근할\s*수\s*없|unavailable|forbidden/i;
+const SOFT_ERROR_TEXT = 80;
+const SOFT_ERROR_LINKS = 2;
+export function softErrorPage(page) {
+  const status = Number(page?.status ?? 200);
+  const html = page?.html;
+  if (typeof html !== 'string' || !html.trim() || status < 200 || status >= 300 || page.fetch_failed || page.redirect_to) return false;
+  if (alertExitPage(page)) return false;
+  if (linkHrefs(html).filter(href => href && !href.startsWith('#') && !/^(?:javascript|mailto|tel):/i.test(href)).length > SOFT_ERROR_LINKS) return false;
+  const title = (titleText(html) ?? '').replace(/\s+/gu, ' ').trim();
+  let text = visibleText(html);
+  if (title && text.startsWith(title)) text = text.slice(title.length).trim();
+  // A heading that only repeats the title (gnuboard prints it in a hidden H1) is the title, not page text.
+  if (title) text = text.split(title).join(' ').replace(/\s+/gu, ' ').trim();
+  if (text.length >= SOFT_ERROR_TEXT) return false;
+  return SOFT_ERROR_WORDS.test(title.split(/\s[>|\-–—:]\s/u)[0]) || SOFT_ERROR_WORDS.test(text);
+}
+
 // The alert says the post or page is gone (removed or moved), not that a visitor must log in: a link to it leads nowhere.
 const GONE = /존재하지\s*않|삭제(?:되었|된)|없는\s*(?:글|게시물|게시글|페이지)|not\s+exist|been\s+(?:deleted|removed)|no\s+longer\s+(?:exists|available)/i;
 export const removedNotice = page => alertExitPage(page) &&
