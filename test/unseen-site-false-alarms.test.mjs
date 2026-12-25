@@ -288,3 +288,25 @@ test('a share button carrying a post that an ordinary link reaches hides nothing
   const issues = rows(audit, 'internal-links-healthy').flatMap(row => row.evidence?.issues ?? []);
   assert.deepEqual(issues.map(issue => issue.href), ["javascript:goPage('/news')"]);
 });
+
+test('a bot-check screen in place of robots.txt keeps an --obey-robots crawl out; a real robots.txt lets it in', async () => {
+  const startUrl = 'https://shop.example/';
+  const wait = '<html><head><title>One moment, please...</title><script>setTimeout(function(){window.location.reload()},5000)</script>' +
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head><body>One moment</body></html>';
+  const crawl = async robotsBody => {
+    const seen = [];
+    const transport = { ...createTransport(), async request(url) {
+      seen.push(url.pathname);
+      if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from(robotsBody) };
+      if (url.pathname === '/sitemap.xml') return { status: 404, headers: {}, body: Buffer.alloc(0) };
+      return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Shop</title><a href="/a">a</a>') };
+    } };
+    const result = await crawlSite({ startUrl, scope: createScope('production', { startUrl }), transport, obeyRobots: true,
+      fresh: true, resolve: async () => ['8.8.4.4'] });
+    return { seen, robots: result.robots };
+  };
+  const blocked = await crawl(wait);
+  assert.deepEqual(blocked.seen, ['/robots.txt']);
+  assert.equal(blocked.robots.challenge, true);
+  assert.ok((await crawl('User-agent: *\nAllow: /')).seen.includes('/a'));
+});

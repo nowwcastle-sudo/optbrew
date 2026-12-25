@@ -385,12 +385,16 @@ export async function crawlSite({
       robotOrigins.set(origin, (async () => {
         try {
           const response = await fetchRecord(url);
-          const text = response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
+          const body = response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
             response.body.toString('utf8') : '';
+          // A bot-check screen served in place of robots.txt hides the rules: treat it as unavailable, never as "allow all".
+          const challenge = response.status === 200 && challengeBody(body);
+          const text = challenge ? '' : body;
           const agent = mode === 'competitor' ? '*' : (transport.userAgent ?? 'optbrew').toLowerCase().split('/')[0];
           const parsed = parseRobots(text, agent);
-          const unavailable = response.status >= 500 || [401, 403, 429].includes(response.status) || response.decoded_encoding === false;
-          return { url, status: response.status, text, sitemaps: parsed.sitemaps,
+          const unavailable = challenge || response.status >= 500 || [401, 403, 429].includes(response.status) ||
+            response.decoded_encoding === false;
+          return { url, status: response.status, text, sitemaps: parsed.sitemaps, ...(challenge ? { challenge: true } : {}),
             allows: target => !unavailable && parsed.allows(target) };
         } catch (error) {
           return { url, status: null, text: '', sitemaps: [], error: error.code ?? error.message, allows: () => false };

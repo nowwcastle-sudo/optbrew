@@ -240,7 +240,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       { severity: 'info', applicable: false });
 
     if (['robots-allow-google', 'robots-allow-naver', 'robots-allow-ai-search'].some(enabled)) {
-      const observed = robots && (!robotsOrigin || robotsOrigin === url.origin) && !robots.error;
+      const observed = robots && (!robotsOrigin || robotsOrigin === url.origin) && !robots.error && !robots.challenge;
       const matrix = evaluateRobotsMatrix({ robotsText: doc, url, resourceUrls: resources(page.html), engines });
       const robotsStatus = robots?.status;
       for (const [id, bots] of [['robots-allow-google', ['googlebot']], ['robots-allow-naver', ['yeti']],
@@ -301,7 +301,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   const startUrlParsed = safeUrl(start);
   const sharedRobots = startUrlParsed && startUrlParsed.pathname.replace(/\/+$/, '') !== '' &&
     SHARED_SUBPATH_HOSTS.test(startUrlParsed.hostname);
-  if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
+  if (robots?.challenge) {
+    add('robots-has-sitemap', pages[0], 'unknown', 'robots_unseen', null);
+  } else if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
     add('robots-has-sitemap', pages[0], 'pass', 'robots_shared_host', null, { severity: 'info', applicable: false });
   } else if (robots?.status === 200) {
     const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
