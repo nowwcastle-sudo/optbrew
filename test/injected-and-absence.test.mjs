@@ -21,17 +21,20 @@ const shell = (lang, body, head = '') => '<html lang="' + lang + '"><head><title
   '</head><body><h1>' + body.slice(0, 10) + '</h1><p>' + body + '</p></body></html>';
 
 test('a hacked page in another language gets one finding to remove it, not advice to polish it', async () => {
-  const home = page('/', shell('ko', korean), { depth: 0 });
+  const home = page('/', shell('ko', korean + ' 전화 02-2135-8801'), { depth: 0 });
   const spam = page('/details/lame-de-scie', shell('fr-FR', french, '<link rel="alternate" hreflang="fr-FR" href="/details/lame-de-scie">'));
   const english = page('/en/', shell('en', 'We repair phones and laptops in Seoul every day of the week. '.repeat(6)));
   const version = page('/fr/', shell('fr', french, '<link rel="alternate" hreflang="ko" href="/">'));
-  const audit = await runAllChecks({ pages: [home, spam, english, version], config });
+  // bloomandgreen (8th-12th replay): Japanese pages under -ja.html that name their English twin, or give the shop's phone.
+  const twin = page('/delivery-ja.html', shell('ja', french, '<link rel="alternate" hreflang="en" href="/delivery.html">'));
+  const phone = page('/order-ja.html', shell('ja', french + ' ☎ +82 2 2135 8801'));
+  const audit = await runAllChecks({ pages: [home, spam, english, version, twin, phone], config });
   assert.equal(fails(audit, 'site-injected-content', '/details/lame-de-scie')[0]?.reason, 'foreign_language_pages');
   // No other advice (description, preview) on the spam page; the site's own pages are still checked.
   assert.deepEqual(audit.checks.filter(row => row.url === spam.url && row.status === 'fail').map(row => row.check_id),
     ['site-injected-content']);
   assert.ok(fails(audit, 'meta-description-valid', '/').length);
-  // An English page and a marked language version are the owner's.
+  // An English page and marked language versions are the owner's.
   assert.equal(fails(audit, 'site-injected-content').length, 1);
   assert.equal(audit.aiSkip.has(spam.url), true);
 });

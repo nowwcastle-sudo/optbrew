@@ -119,7 +119,9 @@ export const unreachable = page => Boolean(page) && page.status == null && !page
 // alert("글이 존재하지 않습니다"), then location.replace to the list. Its HTML is an error message, not a page of its own,
 // so page advice (a heading, a title) does not apply to it. Text inside <noscript> is the same message for browsers
 // without scripts.
-const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)])*\)\s*;?\s*(?:(?:window|document|top|self|parent)\.){0,2}(?:location\.(?:replace|assign)\s*\(|location(?:\.href)?\s*=|history\.(?:back|go)\s*\()/;
+// Inside the alert's brackets a quote starts a string and nothing else, so a long script with an unclosed quote
+// cannot make the pattern try every way of splitting it (atelierflower and idadol hung on the old [^)]).
+const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"'])*\)\s*;?\s*(?:(?:window|document|top|self|parent)\.){0,2}(?:location\.(?:replace|assign)\s*\(|location(?:\.href)?\s*=|history\.(?:back|go)\s*\()/;
 const ALERT_TEXT = 40;
 export function alertExitPage(page) {
   const html = page?.html ?? '';
