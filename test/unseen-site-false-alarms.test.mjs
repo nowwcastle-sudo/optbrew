@@ -310,3 +310,16 @@ test('a bot-check screen in place of robots.txt keeps an --obey-robots crawl out
   assert.equal(blocked.robots.challenge, true);
   assert.ok((await crawl('User-agent: *\nAllow: /')).seen.includes('/a'));
 });
+
+test('every page sending its canonical to the home is reported, and its duplicate titles stay; a copy of the home is not', async () => {
+  const canon = '<link rel="canonical" href="https://shop.example">';
+  const html = (title, extra = '') => '<html><head><title>' + title + '</title>' + extra + '</head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
+  const pages = [page('/', html('Center', canon), { depth: 0 }),
+    page('/day/guide/', html('Center » Guide', canon)), page('/gym/guide/', html('Center » Guide', canon)),
+    page('/index.html', html('Center', canon))];
+  const audit = await runAllChecks({ pages, config });
+  const failed = id => audit.checks.filter(row => row.check_id === id && row.status === 'fail');
+  assert.deepEqual(failed('canonical-consistent').map(row => [row.url.replace(origin, ''), row.reason]),
+    [['/day/guide/', 'canonical_to_home'], ['/gym/guide/', 'canonical_to_home']]);
+  assert.deepEqual(failed('title-present-unique').map(row => row.url.replace(origin, '')).sort(), ['/day/guide/', '/gym/guide/']);
+});

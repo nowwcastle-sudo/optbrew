@@ -60,7 +60,7 @@ function gateRows(checks, pages) {
     // that points elsewhere (a canonical to another site, a robots block) is still reported.
     if (noindex && (SNIPPET_ADVICE.includes(row.check_id) ||
       (row.check_id === 'canonical-consistent' && row.reason === 'canonical_missing'))) return exempt(row, 'excluded_from_search');
-    if (html && aliasFinding(row) && canonicalElsewhere(page, pageUrl(page))) return exempt(row, 'canonical_alias');
+    if (html && aliasFinding(row) && canonicalElsewhere(page, pageUrl(page), pages)) return exempt(row, 'canonical_alias');
     return row;
   });
 }

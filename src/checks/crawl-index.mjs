@@ -1,7 +1,7 @@
 import { normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
-import { challengeBody, httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
+import { canonicalToHome, challengeBody, httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -271,7 +271,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const canonicalPage = target && index.get(normalizeUrl(target));
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
       target.origin !== url.origin && !httpsUpgrade(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
-        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
+        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' :
+          canonicalToHome(page, pageUrl(page), pages) ? 'canonical_to_home' : null;
     // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
     const isStart = page === pages[0];
     const hostIssue = isStart && (!canonicalIssue || canonicalIssue === 'canonical_missing') && hostDuplicate(hostVariant);

@@ -180,7 +180,7 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
     // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
-    occurrences.get(key).add(listingKey(canonicalElsewhere(page, pageUrl(page)) ?? pageUrl(page)));
+    occurrences.get(key).add(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page)));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;

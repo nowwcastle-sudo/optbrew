@@ -2,7 +2,7 @@
 // whether search engines are asked to skip it, whether a visitor must log in, and whether it was reached at all.
 // Pure helpers: no check logic, so every check reads the same answer.
 import { normalizeUrl } from '../crawl.mjs';
-import { canonicalLink, htmlElements } from '../html.mjs';
+import { canonicalLink, htmlElements, titleText } from '../html.mjs';
 
 const toUrl = (value, base) => {
   if (!value) return null;
@@ -14,12 +14,35 @@ const toUrl = (value, base) => {
 export const bareHost = host => String(host).toLowerCase().replace(/^www\./, '');
 export const sameSite = (a, b) => bareHost(a.hostname) === bareHost(b.hostname);
 
+const homePath = url => /^\/?(?:index\.\w+)?$/i.test(url.pathname);
+
+// A page with a path of its own whose canonical names the site's home: the home's title when it was read, or
+// undefined when the canonical is not of that kind (or the home was not read).
+function homeCanonical(page, address, pages) {
+  const url = toUrl(address);
+  const target = url && toUrl(canonicalLink(page.html ?? '') ?? '', url);
+  if (!target || !sameSite(url, target) || !homePath(target) || target.search || homePath(url)) return { kind: false };
+  const home = pages.find(other => other !== page && other.html && [other.normalized_url, other.final_url, other.url]
+    .some(value => { const at = toUrl(value); return at && normalizeUrl(at) === normalizeUrl(target); }));
+  return { kind: true, home, same: Boolean(home) && (titleText(home.html) ?? '').trim() === (titleText(page.html ?? '') ?? '').trim() };
+}
+
+// A theme or plugin setting that sends every page's canonical to the home asks search engines to drop those pages:
+// a page with a path and a title of its own is not a copy of the home. Known only when the home page was read.
+export function canonicalToHome(page, address, pages = []) {
+  const { kind, home, same } = homeCanonical(page, address, pages);
+  return kind && Boolean(home) && !same;
+}
+
 // The canonical the page names, when it is on the same site and is another address: the page is a copy (a sort or
-// filter variant, a tracking path, /a beside /a.html, the http copy of an https page) of that address.
-export function canonicalElsewhere(page, address) {
+// filter variant, a tracking path, /a beside /a.html, the http copy of an https page) of that address. A canonical
+// sent to the home from a page of its own counts only when the home was read and carries the same title.
+export function canonicalElsewhere(page, address, pages = []) {
   const url = toUrl(address);
   const target = url && toUrl(canonicalLink(page.html ?? '') ?? '', url);
   if (!target || !sameSite(url, target)) return null;
+  const { kind, same } = homeCanonical(page, address, pages);
+  if (kind && !same) return null;
   return normalizeUrl(target) === normalizeUrl(url) ? null : normalizeUrl(target);
 }
 
