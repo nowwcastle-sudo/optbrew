@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
-import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
+import { fixExample, placeNote } from './fix-examples.mjs';
 import { problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
 import { aiEvidence, evidenceLine, verdictLabel } from './ai-findings.mjs';
@@ -1739,8 +1739,8 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
-  const howFor = (id, l, page, missing, fix) => isHostSetting(id, fix) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
-    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell, robotsRules: fix?.robots_rules, robotsResourcesOnly: fix?.robots_resources_only }) : null;
+  const howFor = (id, l, page, missing, fix) => placeNote(id, fix, l) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + placeNote(id, fix, l)
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell, robotsRules: fix?.robots_rules, robotsResourcesOnly: fix?.robots_resources_only, noindexTag: fix?.noindex_tag }) : null;
   // The page shows one card per problem: fix records of one check (one per page template) are merged,
   // so the count and the order match the terminal and fixes.md. report.json keeps every record.
   const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,

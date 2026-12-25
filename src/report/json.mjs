@@ -7,6 +7,7 @@ import { CHECK_CATALOG } from '../checks/index.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { VERSION } from '../config.mjs';
 import { buildDiagnosticEvidence } from './diagnostic-evidence.mjs';
+import { noindexTagOf } from './fix-examples.mjs';
 import { buildComparisonEvidence } from '../evidence.mjs';
 import { anchorTexts, buildPagePreviews } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
@@ -104,6 +105,21 @@ export function ogMissingByUrl(checks = []) {
 const ogSetsDiffer = checks => new Set([...ogMissingByUrl(checks).values()].map(keys => [...keys].sort().join(' '))).size > 1;
 
 // A removed page (404, 410) that only the sitemap still lists is fixed where the sitemap is made, not at the host.
+// Every failing address is a missing page (4xx) the site still points to: fixed at the link or the move, not the host.
+// A server error (5xx) or no answer at all stays with the host.
+const missingPagesOnly = checks => {
+  const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
+  return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap' ||
+    (item.reason === 'http_error' && item.evidence?.status >= 400 && item.evidence?.status < 500));
+};
+// The noindex line the example names: the one on the example page, else the first affected page's.
+function noindexExampleTag(checks, example, urls = []) {
+  const rows = checks.filter(item => item.check_id === 'index-meta-noindex' && item.status === 'fail');
+  const row = rows.find(item => [item.url, item.normalized_url].includes(example)) ??
+    rows.find(item => urls.includes(item.url) || urls.includes(item.normalized_url));
+  const tag = noindexTagOf(row);
+  return tag ? { noindex_tag: tag } : {};
+}
 const staleSitemapOnly = checks => {
   const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
   return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap');
@@ -300,9 +316,17 @@ export function buildReportJson({
   const site_platform = repoDir ? null : detectPlatform(pages);
   // Checks name a page by the address the crawl asked for; a site that moves http to https serves it at another one.
   // A pasteable example must use the address the page answered at, or it tells the owner to write http on an https site.
+  // An http address whose https copy also answered (both are served, 19th batch boilermaster) is shown as the https one:
+  // an example or a recheck command must not send the owner back to http.
+  const answeredHttps = new Set(pages.filter(page => (page.status ?? 200) < 400 && !page.fetch_failed)
+    .map(page => page.url ?? page.final_url ?? page.normalized_url).filter(url => /^https:/i.test(url ?? '')));
+  const secure = url => {
+    const twin = /^http:/i.test(url ?? '') ? 'https:' + url.slice(5) : null;
+    return twin && answeredHttps.has(twin) ? twin : url;
+  };
   const servedAt = new Map();
   for (const page of pages) {
-    const served = page.url ?? page.final_url ?? page.normalized_url;
+    const served = secure(page.url ?? page.final_url ?? page.normalized_url);
     for (const key of [page.normalized_url, page.final_url, page.url]) if (key && !servedAt.has(key)) servedAt.set(key, served);
   }
   const reportClusters = clusters.map(({ id, check_id, cluster_id, severity, roi_score, affected_urls, fix_spec }) => {
@@ -313,8 +337,10 @@ export function buildReportJson({
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
       ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
-      ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } : {}),
+      ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } :
+        check_id === 'http-status-ok' && missingPagesOnly(checks) ? { fix_place: 'link' } : {}),
       ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
+      ...(check_id === 'index-meta-noindex' ? noindexExampleTag(checks, example_url ?? first, affected_urls) : {}),
       ...(/^robots-allow-/.test(check_id) ? robotsRules(checks, check_id, affected_urls) : {}),
       ...(['canonical-consistent', 'naver-og-complete'].includes(check_id) && sharedShell(pages, example_url) ? { shared_shell: true } : {}),
       ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
@@ -325,7 +351,7 @@ export function buildReportJson({
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',
-        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: target?.url, dir, cwd, repoDir, lens, staticPreview: target?.preview_source === 'static_files' }),
+        verify_cmd: buildVerifyCmd({ targetClass: target?.class, targetUrl: secure(target?.url), dir, cwd, repoDir, lens, staticPreview: target?.preview_source === 'static_files' }),
       },
     };
   });
