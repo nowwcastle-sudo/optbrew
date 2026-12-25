@@ -76,7 +76,7 @@ function renderGatedSummary(report, { lang, paths, m, gateNote }) {
   const url = gate.url ?? report.target?.url;
   const lines = [m.readiness + ': ' + gateStatus(gate, lang), '※ ' + gateNote, ...gateNextSteps(gate, url, lang).map(line => '  ' + line)];
   const again = gate.kind === 'login'
-    ? (ko ? '손님이 보는 주소를 찾은 뒤 다시 검사: ' + cliCommand() + ' 주소  (주소 자리에 그 주소를 넣으세요. 예: ' + cliCommand() + ' https://www.example.co.kr)'
+    ? (ko ? '손님이 보는 주소를 찾은 뒤 다시 검사: ' + cliCommand() + ' 주소  (「주소」 자리에 찾은 주소를 넣으세요. 찾은 주소가 www.가게이름.co.kr이면 ' + cliCommand() + ' www.가게이름.co.kr)'
       : 'Audit again with the customer address: ' + cliCommand() + ' ADDRESS  (put that address in place of ADDRESS, e.g. ' + cliCommand() + ' https://www.example.com)')
     : (ko ? '접속 허용을 받은 뒤 다시 검사: ' : 'Audit again once access is allowed: ') + cliCommand() + ' ' + url + ' --fresh';
   lines.push(again, ko ? '  고친 뒤 비교 명령은 사이트를 제대로 검사한 뒤에 나옵니다.' : '  The before/after comparison command appears once the site itself is checked.');
@@ -158,6 +158,10 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     const runDir = paths.json.replace(/[\\/]report\.json$/, '');
     const again = /^(.*-after)(?:-(\d+))?$/.exec(runDir);
     const afterDir = again ? again[1] + '-' + (Number(again[2] ?? 1) + 1) : runDir + '-after';
+    // This run is a recheck: the comparison people want now is with the run before it, which already exists.
+    const before = again ? (again[2] ? (Number(again[2]) > 2 ? again[1] + '-' + (Number(again[2]) - 1) : again[1]) : again[1].replace(/-after$/, '')) : null;
+    if (before) lines.push((lang === 'ko' ? '이번 검사를 그 전 검사와 비교: ' : 'Compare this run with the one before: ') + cliCommand() + ' compare --before ' +
+      quote(before + '/report.json') + ' --after ' + quote(paths.json) + ' --out ' + quote(runDir + '-compare'));
     lines.push(t.recheck(cliCommand() + ' ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
       (report.target.lang ? ' --lang ' + report.target.lang : '') + (report.comparison_profile?.lens ? ' --only ' + report.comparison_profile.lens : '') +
       ' --fresh --out ' + quote(afterDir),

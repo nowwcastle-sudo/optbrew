@@ -130,7 +130,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
-      lang === 'ko' ? '그 첫 화면을 검사한 원자료는 report.json에만 남겼습니다. 사이트 점수와 문제가 아니기 때문입니다.' : 'The raw record of that first screen is only in report.json, since it is not the site.', ''] :
+      lang === 'ko' ? '그 첫 화면을 검사한 원자료(그 화면의 점수 포함)는 기록용으로 report.json에만 남겼습니다. 사이트 점수가 아니니 쓰지 마세요.' : 'The raw record of that first screen (its score included) is kept in report.json for the record only; it is not the site score.', ''] :
       ['## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang, problems.length), ''])];
   if (report.entry_gate) return finish(lines);
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');

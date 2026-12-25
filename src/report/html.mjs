@@ -582,16 +582,16 @@ function viewer() {
       lab.lcp_ms <= 4000 ? [m.grades.lcpWarn, 'partial'] : [m.grades.lcpPoor, 'failed'];
     const clsGrade = lab?.cls == null ? null : lab.cls <= 0.1 ? [m.grades.clsGood, 'passed'] :
       lab.cls <= 0.25 ? [m.grades.clsWarn, 'partial'] : [m.grades.clsPoor, 'failed'];
-    const p0Count = report.p0_fail_count ?? 0;
-    const p1Count = report.p1_fail_count ?? 0;
+    const p0Count = report.entry_gate ? '—' : report.p0_fail_count ?? 0;
+    const p1Count = report.entry_gate ? '—' : report.p1_fail_count ?? 0;
     telemetry.append(
       metric(ui.crawled, report.pages.length, '', '', 'crawled'),
       metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
       metric(lang === 'ko' ? '큰 내용 표시(LCP)' : 'Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
       metric(lang === 'ko' ? '화면 밀림(CLS)' : 'Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
-      metric(ui.p0, p0Count, p0Count?'sev-P0':'', '', 'p0', [p0Count ? m.grades.blocker : m.grades.clean, p0Count ? 'failed' : 'neutral']),
-      metric(ui.p1, p1Count, p1Count?'sev-P1':'', '', 'p1', [p1Count ? m.grades.warn : m.grades.clean, p1Count ? 'partial' : 'neutral']),
+      metric(ui.p0, p0Count, p0Count > 0 ?'sev-P0':'', '', 'p0', report.entry_gate ? null : [p0Count > 0 ? m.grades.blocker : m.grades.clean, p0Count > 0 ? 'failed' : 'neutral']),
+      metric(ui.p1, p1Count, p1Count > 0 ?'sev-P1':'', '', 'p1', report.entry_gate ? null : [p1Count > 0 ? m.grades.warn : m.grades.clean, p1Count > 0 ? 'partial' : 'neutral']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
@@ -1161,7 +1161,8 @@ function viewer() {
     refs.tourLayer = tourLayer;
     refs.tourSpot = tourSpot;
     refs.tourPop = tourPop;
-    workspace.append(masthead(), operatorStartGuide(), scoreboard(), panel, glossarySection());
+    // A gated run has no site score: the score columns would only describe the login or bot-check screen.
+    workspace.append(...[masthead(), operatorStartGuide(), report.entry_gate ? null : scoreboard(), panel, glossarySection()].filter(Boolean));
     root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
     syncNudge();
     globalThis.requestAnimationFrame?.(() => positionNudge());
@@ -1225,7 +1226,7 @@ function fallback(report, m, lang) {
     m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean).join(' · ')) + '</p>' +
     (handoff.warnings ?? []).map(warning => '<p>' + esc(m.sitebrew[warning.code]) + '</p>').join('') : '';
   const planes = Object.entries(report.planes).map(([key, plane]) =>
-    '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(plane.score ?? '—') +
+    '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(report.entry_gate ? '—' : plane.score ?? '—') +
     '</td><td>' + esc(m.coverage) + ' ' + esc(plane.coverage) + '%</td></tr>').join('');
   const clusters = [...report.clusters].map(fix =>
     '<article class="fix-row sev-' + esc(fix.severity) + '"><div class="fix-rail"><strong class="severity">' +

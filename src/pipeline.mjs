@@ -428,7 +428,8 @@ export async function runAuditPipeline(options = {}) {
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     // A login form or a bot check as the first screen: the score describes that screen, not the site.
     const entryGate = staticPreview ? null : detectEntryGate(pages[0], rendered?.rendered?.find(record => record.url === pages[0]?.url));
-    if (entryGate) report.entry_gate = entryGate;
+    // The site itself was not checked, so it cannot be called ready (a CI gate fails instead of passing a login screen).
+    if (entryGate) Object.assign(report, { entry_gate: entryGate, ship_readiness: 'blocked' });
     if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions);
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
