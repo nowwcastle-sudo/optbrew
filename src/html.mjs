@@ -52,6 +52,9 @@ function* tokens(html) {
   if (cursor < html.length) yield { raw: html.slice(cursor), text: true };
 }
 
+const shownTextarea = ({ attrs, body }) => Boolean(attrs) && (attrs.readonly !== undefined || attrs.disabled !== undefined) &&
+  Boolean(String(body ?? '').trim());
+
 function* without(html, drop, allowInert) {
   const stack = [];
   const positions = new Map();
@@ -81,6 +84,11 @@ function* without(html, drop, allowInert) {
       }
       const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token, stack));
       if (!hidden && !hide) yield token;
+      // A read-only text box holding text (terms of use in <textarea readonly>, bps2 24th batch) is text the visitor
+      // reads, not a field they fill: its words are page text. An empty or editable box stays out.
+      else if (!hidden && tag === 'textarea' && tag !== allowInert && shownTextarea(token) && !drop(token, stack)) {
+        yield { raw: '\n' + body + '\n', text: true };
+      }
       if (body === undefined && !voidTags.has(tag)) {
         if (!positions.has(tag)) positions.set(tag, []);
         positions.get(tag).push(stack.length);

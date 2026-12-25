@@ -125,8 +125,17 @@ const staleSitemapOnly = checks => {
   return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap');
 };
 
+// Every failing address answers 200 but holds only an error or notice line (soft 404).
+const softErrorOnly = checks => {
+  const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
+  return failed.length > 0 && failed.every(item => item.reason === 'soft_error_page');
+};
+
 export function reasonSummary(checks = [], check_id, lang) {
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
+  if (check_id === 'http-status-ok' && softErrorOnly(checks)) return lang === 'ko'
+    ? '정상 응답(200)으로 열리지만 내용은 오류·안내 문구뿐인 주소가 있습니다. 검색엔진은 이런 주소를 빈 쪽이나 「가짜 404」로 봅니다. 쓰지 않는 주소라면 404를 돌려주거나 링크·메뉴에서 빼세요. 쓰는 기능이라면 설정을 고쳐 내용이 나오게 하세요.'
+    : 'Some addresses answer 200 (OK) but show only an error or notice line. Search engines treat them as empty pages or "soft 404s". If the address is not in use, return 404 or take it out of links and menus; if the feature is in use, fix its setup so the page shows content.';
   if (check_id === 'http-status-ok' && staleSitemapOnly(checks)) return lang === 'ko'
     ? '지운 글·페이지 주소(404·410)가 사이트맵에 남아 있습니다. 어느 페이지도 이 주소로 링크하지 않으니 손님이 오류를 보지는 않습니다. 사이트맵에서 이 주소를 빼세요. 게시판·플러그인이 사이트맵을 만든다면 그 설정에서 사이트맵을 다시 만드세요.'
     : 'Removed pages (404, 410) are still listed in the sitemap. No page links to them, so visitors do not hit the error. Take these addresses out of the sitemap; if a board or plugin builds the sitemap, rebuild it there.';
@@ -343,11 +352,16 @@ export function buildReportJson({
     const steps = site_platform && platformSteps(site_platform, check_id, 'ko');
     const first = check_id === 'canonical-consistent' ? ownCanonicalExample(checks, affected_urls) : affected_urls?.[0];
     const example_url = first ? servedAt.get(first) ?? first : undefined;
+    // The status summary and where to fix it speak for this cluster's addresses only: a site with both a removed page
+    // and an error page served as 200 gets two clusters with two different fixes.
+    const inCluster = new Set(affected_urls ?? []);
+    const own = check_id === 'http-status-ok'
+      ? checks.filter(item => item.check_id !== check_id || inCluster.has(normalizeUrl(item.normalized_url ?? item.url ?? ''))) : checks;
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
       ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
-      ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } :
-        check_id === 'http-status-ok' && missingPagesOnly(checks) ? { fix_place: 'link' } : {}),
+      ...(check_id === 'http-status-ok' && staleSitemapOnly(own) ? { fix_place: 'sitemap' } :
+        check_id === 'http-status-ok' && missingPagesOnly(own) ? { fix_place: 'link' } : {}),
       ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
       ...(check_id === 'index-meta-noindex' ? noindexExampleTag(checks, example_url ?? first, affected_urls) : {}),
       ...(/^robots-allow-/.test(check_id) ? robotsRules(checks, check_id, affected_urls) : {}),
@@ -355,8 +369,8 @@ export function buildReportJson({
       ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
         item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
-      summary_ko: reasonSummary(checks, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
-      summary_en: reasonSummary(checks, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,
+      summary_ko: reasonSummary(own, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
+      summary_en: reasonSummary(own, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,
       fix_spec: fix_spec ?? {
         layer: cluster_id ? affected_urls.length > 1 ? 'template' : 'page' : 'edge_or_external',
         candidate_files: [], confidence: 'runtime_or_cms',

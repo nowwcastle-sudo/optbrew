@@ -165,7 +165,9 @@ function installObservers() {
         }
       }
       return {
-        rendered_text: (body?.innerText ?? '').slice(0, 1024 * 1024),
+        // innerText leaves out what a text box holds; a read-only box holding text (terms of use) is read like the page.
+        rendered_text: [body?.innerText ?? '', ...Array.from(body?.querySelectorAll('textarea[readonly],textarea[disabled]') ?? [])
+          .filter(box => box.offsetParent !== null && box.value.trim()).map(box => box.value)].join('\n').slice(0, 1024 * 1024),
         // The drawn page as HTML, so the AI review can read its main content the same way as fetched HTML.
         rendered_html: document.documentElement.outerHTML.length <= 2 * 1024 * 1024 ? document.documentElement.outerHTML : undefined,
         rendered_dom_chars: parts.join('').replace(/\s+/g, ' ').trim().length,

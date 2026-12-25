@@ -79,6 +79,29 @@ test('the AI review reads posts, not lists of their excerpts', async () => {
   assert.deepEqual(queue.skipped.map(row => row.reason), ['archive_listing', 'archive_listing']);
 });
 
+test('an error notice served with 200 is one site finding, not title and heading advice; a short real page is a page', async () => {
+  const home = page('/', shell('ko', korean), { depth: 0 });
+  // oilboync (24th batch): an RSS address that prints one line as plain text, and gnuboard's error page whose only
+  // heading repeats the title.
+  const rss = page('/rss/rss.php', 'RSS 보기가 가능한 게시판이 없습니다.');
+  const board = page('/bbs/qalist.php', '<html><head><title>오류안내 페이지 > 오일보이</title></head><body>' +
+    '<h1 class="sound_only">오류안내 페이지 > 오일보이</h1><script>var x = 1;</script></body></html>');
+  // Short but real: a staff profile popup (jinmusic) and a page whose menu leads on.
+  const profile = page('/teacher', '<html><head><title>강사 소개</title></head><body><p>부원장 정관우</p></body></html>');
+  const contact = page('/contact', '<html><head><title>오시는 길</title></head><body><nav><a href="/">홈</a><a href="/a">소개</a>' +
+    '<a href="/b">문의</a></nav><p>문의 내용이 없습니다. 전화 주세요.</p></body></html>');
+  const audit = await runAllChecks({ pages: [home, rss, board, profile, contact], config });
+  const soft = fails(audit, 'http-status-ok').filter(row => row.reason === 'soft_error_page');
+  assert.deepEqual(soft.map(row => row.url).sort(), [board.url, rss.url]);
+  assert.ok(soft.every(row => row.template_id === 'soft_error_page'));
+  // Only that finding (and https) stands on the error pages: no title, heading or description advice.
+  for (const url of [rss.url, board.url]) assert.deepEqual(audit.checks.filter(row => row.url === url && row.status === 'fail')
+    .map(row => row.check_id).filter(id => id !== 'https-secure'), ['http-status-ok']);
+  assert.ok(fails(audit, 'meta-description-valid', '/teacher').length);
+  assert.equal(fails(audit, 'http-status-ok', '/contact').length, 0);
+  assert.equal(reasonSummary(soft, 'http-status-ok', 'ko').startsWith('정상 응답(200)으로 열리지만'), true);
+});
+
 test('a "no answer" finding is dropped only when the full page answers it, and kept when it still holds', async () => {
   // The answer paragraph sits on every product page. It is too long for the short site summary the AI is given,
   // so it stays in each page's text: the AI reads it as a visitor does, and nothing on the page goes unseen.
@@ -130,6 +153,40 @@ test('the same "missing" finding on several pages is checked again even when not
   // One page with one such finding and nothing taken out is not asked about again.
   const single = await recheckAbsences({ judgeFileData: { entries: entries.slice(0, 1) }, queue, bodies, runner: 'claude', ask });
   assert.equal(single.findings, 0);
+});
+
+test('an "I cannot tell" from the shortened copy is settled on the full text; a kept finding takes the second look\'s reason', async () => {
+  // mujupension (24th batch): the room's details sat in lines taken out as repeated, and the AI could not tell.
+  const full = '대나무 207호 객실 정보. 원룸형, 욕실 1개, 최대 4인. 국화 208호 객실 정보.';
+  const url = n => origin + '/room' + n;
+  const bodies = new Map([1, 2, 3, 4].map(n => [url(n), { full, unseen: 2, drawn: true }]));
+  const entries = [
+    { url: url(1), unit_id: 'answer_clarity', verdict: 'unknown', reason: '객실 정보가 본문에 없어 판단하기 어렵습니다.' },
+    { url: url(2), unit_id: 'answer_clarity', verdict: 'unknown', reason: '객실 정보가 본문에 없어 판단하기 어렵습니다.' },
+    { url: url(3), unit_id: 'answer_clarity', verdict: 'unknown', reason: 'absence_unverified' },
+    { url: url(4), unit_id: 'claim_support', verdict: 'partial', quote: '대나무 207호', reason: '모든 객실이 넓다고 하지만 근거가 없습니다.' },
+  ];
+  const replies = { [url(1)]: { verdict: 'answered', quote: '원룸형, 욕실 1개, 최대 4인.' },
+    [url(2)]: { verdict: 'still', quote: '국화 208호 객실 정보.', why: '208호의 구성과 인원이 없습니다.' },
+    [url(4)]: { verdict: 'still', why: '객실 크기 근거가 없습니다.' } };
+  const ask = async prompt => JSON.stringify({ entries: [...prompt.matchAll(/^Page (\S+)\nFindings:\n((?:\{.*\}\n)+)/gm)]
+    .flatMap(([, page, lines]) => lines.trim().split('\n').map(line => ({ id: JSON.parse(line).id, ...replies[page] }))) });
+  await recheckAbsences({ judgeFileData: { entries }, bodies, runner: 'claude', ask });
+  assert.deepEqual(entries.map(entry => entry.verdict), ['pass', 'partial', 'unknown', 'partial']);
+  assert.equal(entries[1].quote, '국화 208호 객실 정보.');
+  // A skip code is not an AI's "cannot tell": it is not asked about.
+  assert.equal(entries[2].reason, 'absence_unverified');
+  assert.equal(entries[3].reason, '객실 크기 근거가 없습니다.');
+});
+
+test('terms of use in a read-only text box are page text; an empty or editable box is not', async () => {
+  const terms = '제1조 목적 이 약관은 회원 가입과 서비스 이용 조건을 정합니다. ';
+  const register = page('/register', '<html><body><main><h1>회원가입 약관</h1><textarea readonly>' + terms + '</textarea>' +
+    '<textarea name="memo">메모를 입력하세요</textarea><p>' + korean.slice(0, 80) + '</p></main></body></html>');
+  const queue = await buildJudgeQueue({ pages: [register], judgeMode: 'all' });
+  const text = queue.batches[0].pages[0].text_utf8;
+  assert.ok(text.includes('제1조 목적'));
+  assert.ok(!text.includes('메모를 입력하세요'));
 });
 
 test('a title that repeats a word and a page with no canonical get advice that fits them', () => {

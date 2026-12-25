@@ -1,7 +1,7 @@
 import { emailProtectionHref, normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags, titleText, visibleText } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
-import { canonicalToHome, challengeBody, removedNotice, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
+import { canonicalToHome, challengeBody, removedNotice, httpsUpgrade, selfOrHome, softErrorPage, unreachable, wwwPair } from './page-context.mjs';
 import { documentKeys } from './same-document.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
@@ -244,7 +244,13 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const own = page.normalized_url ?? normalizeUrl(pageUrl(page));
     const named = sitemapUrls.has(own) || seenInSitemap.has(own) || sitemapNamed.has(own);
     const staleEntry = failed && [404, 410].includes(page.status) && named && !linked.has(own);
+    // An error or notice page served with 200 (soft 404) is one finding for the whole site, not page advice per page:
+    // grouped under one template so the report shows it once with every such address.
+    const softError = !failed && isHtml(page) && softErrorPage(page);
     if (staleEntry) add('http-status-ok', page, 'fail', 'removed_page_in_sitemap', { status: page.status }, { severity: 'P2' });
+    else if (softError) add('http-status-ok', page, 'fail', 'soft_error_page',
+      { status: page.status ?? 200, title: titleText(page.html ?? '').slice(0, 120) || null, text: visibleText(page.html ?? '').slice(0, 120) },
+      { severity: linked.has(own) || named ? 'P1' : 'P2', template_id: 'soft_error_page' });
     else add('http-status-ok', page, failed ? 'fail' : 'pass',
       failed ? page.status >= 400 ? 'http_error' : 'fetch_failed' : null, failed ? { status: page.status ?? null } : null);
     const hops = page.redirect_chain ?? [];
@@ -253,7 +259,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     if (hops.length || loop) add('redirect-chain-clean', page, loop || hops.length > 1 ? 'fail' : 'pass',
       loop ? 'redirect_loop' : hops.length > 1 ? 'multiple_redirects' : null, { hop_count: hops.length });
     // An error page gets one finding (http-status-ok above); its noindex, canonical and links are the error template's.
-    if (!isHtml(page) || failed) continue;
+    if (!isHtml(page) || failed || softError) continue;
     const url = safeUrl(pageUrl(page));
     if (!url) continue;
     const directives = indexingDirectives(page);
