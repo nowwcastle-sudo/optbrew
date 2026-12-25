@@ -71,6 +71,7 @@ Performance data (#61, #65, #68, #69, #71)
 - Search Console periods count as complete only when every requested day has a finalized value; recent gaps are delayed, older gaps unknown, never zero.
 - GA4 key-event totals are shown for reference but excluded from period comparisons; freshness uses the property's own calendar.
 - `optbrew performance --google` reads one approved property and period with your own Desktop OAuth client, a loopback PKCE consent, one read-only scope and no stored token. The simpler `--site` connection stays disabled until Google verifies the public app.
+- The GA4 report also shows page views for the 20 most viewed page paths of the selected web stream and host, under the same approval. Paths exclude query strings; an unverifiable answer is shown as unknown, not zero.
 
 Monitoring (#62, #66, #67)
 - `optbrew monitor init|tick|observe|run|status|pause|resume|stop --dir <dir>`: an opt-in local watch that needs the same issue twice on the same scope before one alert, shows a verified recovery once, and keeps open incidents across pause and resume. It provisions no runner and sends no message.

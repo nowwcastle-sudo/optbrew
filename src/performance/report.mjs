@@ -53,7 +53,29 @@ const rank = [...metrics.keys()];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
-export function renderPerformanceHtml(rows, lang = 'en') {
+const pageText = {
+  ko: { title: '페이지별 조회수 (상위 {n}개)', path: '페이지 경로', views: '조회수',
+    note: '선택한 GA4 웹 스트림과 호스트 기준입니다. 조회수는 페이지가 열린 횟수이고, 방문자 수나 문의·주문 수가 아닙니다. 주소의 ? 뒤 값은 빠집니다.',
+    empty: '이 기간에 기록된 페이지 조회가 없습니다.', unknown: '응답을 확인할 수 없어 페이지별 조회수를 표시하지 않습니다. 0이라는 뜻이 아닙니다.' },
+  en: { title: 'Page views by page (top {n})', path: 'Page path', views: 'Views',
+    note: 'For the selected GA4 web stream and host. Views count page loads, not visitors, inquiries or orders. Query strings are excluded.',
+    empty: 'No page views were recorded in this period.', unknown: 'The response could not be verified, so page views are not shown. This does not mean zero.' },
+};
+export function renderTopPagesHtml(pages, lang = 'en') {
+  if (!pages) return '';
+  lang = lang === 'ko' ? 'ko' : 'en';
+  const t = pageText[lang], labels = lang === 'ko' ? ko : en;
+  const number = new Intl.NumberFormat(lang === 'ko' ? 'ko-KR' : 'en-US');
+  const status = labels[pages.state] ?? labels.unknown;
+  const head = '<section aria-labelledby="top-pages"><h2 id="top-pages">' + esc(t.title.replace('{n}', pages.limit)) + '</h2><p>' + esc(t.note) + '</p><p>' +
+    esc(labels.period + ': ' + pages.start + ' ~ ' + pages.end + ' · ' + pages.timezone + ' · ' + status) + '</p>';
+  if (pages.state === 'unknown') return head + '<p class="provisional">' + esc(t.unknown) + '</p></section>';
+  if (!pages.pages.length) return head + '<p>' + esc(t.empty) + '</p></section>';
+  return head + '<table class="pages"><thead><tr><th scope="col">' + esc(t.path) + '</th><th scope="col">' + esc(t.views) + '</th></tr></thead><tbody>' +
+    pages.pages.map(page => '<tr><td>' + esc(page.path) + '</td><td>' + esc(number.format(page.views)) + '</td></tr>').join('') + '</tbody></table></section>';
+}
+
+export function renderPerformanceHtml(rows, lang = 'en', pages = null) {
   lang = lang === 'ko' ? 'ko' : 'en';
   const labels = lang === 'ko' ? ko : en;
   const number = new Intl.NumberFormat(lang === 'ko' ? 'ko-KR' : 'en-US');
@@ -115,8 +137,8 @@ export function renderPerformanceHtml(rows, lang = 'en') {
     }).join('') + '</ul></section>').join('');
   return '<!doctype html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + onboardingCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
-    renderStartGuide({lang,kind:'performance'}) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + '</div></main></html>\n';
+    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + onboardingCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}table.pages{width:100%;border-collapse:collapse;background:var(--surface)}table.pages th,table.pages td{text-align:start;padding:.5rem .75rem;border-bottom:1px solid var(--rule)}table.pages td:last-child,table.pages th:last-child{text-align:end;white-space:nowrap}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
+    renderStartGuide({lang,kind:'performance'}) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + renderTopPagesHtml(pages, lang) + '</div></main></html>\n';
 }
 
 export async function readAggregateFile(file) {
@@ -141,9 +163,9 @@ export async function readAggregateFile(file) {
 export async function writePerformanceReport({file,outDir,lang}) {
   return writePerformanceRows({rows:await readAggregateFile(file),outDir,lang});
 }
-export async function writePerformanceRows({rows:input,outDir,lang}) {
+export async function writePerformanceRows({rows:input,outDir,lang,pages=null}) {
   const rows=buildMetricLedger(input);
-  const content = renderPerformanceHtml(rows, lang);
+  const content = renderPerformanceHtml(rows, lang, pages);
   await mkdir(outDir);
   const html = join(outDir, 'performance.html');
   await writeFile(html, content, { encoding: 'utf8', flag: 'wx' });

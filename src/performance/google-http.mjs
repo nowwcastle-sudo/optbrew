@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {GoogleConsentTimeoutError} from './google-desktop-oauth.mjs';
 import {gaScopeFilter,validPublicHost} from './google-property-selection.mjs';
+import {analyticsTopPagesBody} from './google-readonly.mjs';
 const LIMIT = 1_000_000;
 const scopes = {
   'google-analytics': 'https://www.googleapis.com/auth/analytics.readonly',
@@ -19,6 +20,9 @@ function aggregateOnly(body, ga, binding) {
   if (ga) {
     const filter=gaScopeFilter(binding);
     if(!isDeepStrictEqual(body?.dimensionFilter??null,filter))return false;
+    const range=body?.dateRanges?.[0];
+    if(Array.isArray(body?.dimensions))return keys(range,['startDate','endDate'])&&boundedWindow(range.startDate,range.endDate)&&
+      isDeepStrictEqual(body,analyticsTopPagesBody(binding,range.startDate,range.endDate));
     if (!keys(body, ['dateRanges', 'metrics', 'limit','dimensionFilter']) ||
         !Array.isArray(body.dateRanges) || body.dateRanges.length !== 1 ||
         !keys(body.dateRanges[0], ['startDate', 'endDate']) ||
