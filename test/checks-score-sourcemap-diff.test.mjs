@@ -892,6 +892,15 @@ test('the AI gets each page title and the shared header and footer once; a missi
   assert.equal(row.severity, 'P2');
 });
 
+test('the AI reads a month or date a script changed, not the fetched one; a drawing that lost the page is not used', async () => {
+  const shell = month => '<html><body><main><h1>예약</h1><p>' + body + '</p><p>예약 달력 2026년 ' + month + '</p></main></body></html>';
+  const fetched = page('/booking', shell('10월'));
+  const read = async drawn => (await buildJudgeQueue({ pages: [fetched], judgeMode: 'all',
+    rendered: { rendered: [{ url: fetched.url, rendered_html: drawn }] } })).batches[0].pages[0].text_utf8;
+  assert.match(await read(shell('12월')), /2026년 12월/);
+  assert.match(await read('<html><body><main><p>쿠키 사용에 동의해 주세요.</p></main></body></html>'), /2026년 10월/);
+});
+
 test('text a script draws inside main reaches the AI, but the drawn menu does not', async () => {
   const fetched = page('/inquiry', '<html><body><nav><a href="/">메뉴 홈</a></nav><main><h1>문의</h1><p>' + body + '</p></main></body></html>');
   const drawn = '<html><body><nav><a href="/">메뉴 홈</a></nav><main><h1>문의</h1><p>' + body + '</p>' +

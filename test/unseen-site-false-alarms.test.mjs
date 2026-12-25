@@ -8,6 +8,7 @@ import { hostDuplicate } from '../src/checks/crawl-index.mjs';
 import { crawlSite, normalizeUrl } from '../src/crawl.mjs';
 import { extractAiMarkdown } from '../src/html.mjs';
 import { buildJudgeQueue } from '../src/judge.mjs';
+import { reasonSummary } from '../src/report/json.mjs';
 import { createScope } from '../src/scope.mjs';
 import { createTransport } from '../src/transport.mjs';
 
@@ -327,4 +328,48 @@ test('every page sending its canonical to the home is reported, and its duplicat
   assert.deepEqual(failed('canonical-consistent').map(row => [row.url.replace(origin, ''), row.reason]),
     [['/day/guide/', 'canonical_to_home'], ['/gym/guide/', 'canonical_to_home']]);
   assert.deepEqual(failed('title-present-unique').map(row => row.url.replace(origin, '')).sort(), ['/day/guide/', '/gym/guide/']);
+});
+
+test('a Cloudflare email-protection link is no page and is not followed; a dead page link still is', async () => {
+  const links = '<a href="/cdn-cgi/l/email-protection#a1b2c3">mail</a><a href="/gone">gone</a>';
+  const home = page('/', doc('<title>Shop</title>', '<h1>Shop</h1>' + links + '<p>' + text + '</p>'), { depth: 0 });
+  const audit = await runAllChecks({ pages: [home, page('/gone', 'x', { status: 404, headers: {} })], config });
+  assert.deepEqual(rows(audit, 'internal-links-healthy').flatMap(row => row.evidence.issues).map(issue => issue.href), [origin + '/gone']);
+  const seen = [];
+  const transport = { ...createTransport(), sleep: async () => {}, async request(url) {
+    seen.push(url.pathname);
+    if (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') return { status: 404, headers: {}, body: Buffer.alloc(0) };
+    return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(doc('<title>Shop</title>', links)) };
+  } };
+  const startUrl = origin + '/';
+  await crawlSite({ startUrl, scope: createScope('production', { startUrl }), transport, fresh: true, resolve: async () => ['8.8.4.4'] });
+  assert.ok(!seen.some(path => path.includes('email-protection')));
+  assert.ok(seen.includes('/gone'));
+});
+
+test('a bare-host page whose canonical names its www spelling is consistent; another host still is not', async () => {
+  const bare = 'https://shop.example/';
+  const make = target => ({ ...page('/', doc('<title>Home</title><link rel="canonical" href="' + target + '">', '<h1>Home</h1><p>' + text + '</p>'),
+    { depth: 0 }), url: bare, normalized_url: bare });
+  const www = await runAllChecks({ pages: [make('https://www.shop.example/')], config });
+  assert.equal(rows(www, 'canonical-consistent').length, 0);
+  const other = await runAllChecks({ pages: [make('https://shop2.example/')], config });
+  assert.equal(rows(other, 'canonical-consistent')[0]?.reason, 'canonical_cross_origin');
+});
+
+test('a sitemap-only page asks for a link, not a broken-link fix, and is not urgent; a dead link stays urgent', async () => {
+  const home = links => page('/', doc('<title>Shop</title>', '<h1>Shop</h1>' + links + '<p>' + text + '</p>'), { depth: 0 });
+  const listed = page('/event', doc('<title>Event</title>', '<h1>Event</h1><p>' + text + '</p>'), { from_sitemap: true });
+  const run = async (links, extra = []) => {
+    const pages = [home(links), listed, ...extra];
+    return runAllChecks({ pages, config, discoveredCount: pages.length });
+  };
+  const orphan = await run('<a href="/about">about</a>');
+  const row = rows(orphan, 'internal-links-healthy').find(item => item.url.endsWith('/event'));
+  assert.equal(row.reason, 'orphan_sitemap_page');
+  assert.equal(row.severity, 'P2');
+  assert.match(reasonSummary(orphan.checks, 'internal-links-healthy', 'ko'), /링크하지 않는 페이지/);
+  const dead = await run('<a href="/event">event</a><a href="/gone">gone</a>', [page('/gone', 'x', { status: 404, headers: {} })]);
+  assert.equal(rows(dead, 'internal-links-healthy')[0].severity, 'P1');
+  assert.equal(reasonSummary(dead.checks, 'internal-links-healthy', 'ko'), null);
 });

@@ -122,6 +122,13 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '사이트맵에는 들어 있는데 페이지에는 「검색에서 빼 달라」(noindex) 표시가 있어 서로 어긋납니다. 검색에 나와야 하는 페이지면 noindex를 지우고, 일부러 뺀 페이지(안내서·시험 페이지 등)면 사이트맵에서 빼세요.'
       : 'These pages are in the sitemap but carry noindex, so the two signals disagree. Remove noindex if they should appear in search; if they are kept out on purpose, take them out of the sitemap.';
   }
+  // A page found only through the sitemap is not a broken link: say what is missing (a link to it) instead.
+  if (check_id === 'internal-links-healthy' && row && checks.every(item => item.check_id !== check_id || item.status !== 'fail' ||
+    (item.evidence?.issues ?? []).every(issue => issue.reason === 'orphan_sitemap_page'))) {
+    return lang === 'ko'
+      ? '사이트맵에는 있지만 사이트의 메뉴·목록 어디에서도 링크하지 않는 페이지가 있습니다. 손님과 검색엔진이 찾을 수 있게 관련 메뉴나 목록에서 링크하세요. 일부러 숨긴 페이지면 사이트맵에서 빼세요.'
+      : 'Some pages are in the sitemap but no menu or list on the site links to them. Link them from a related menu or list so visitors and search engines find them, or take them out of the sitemap if they are hidden on purpose.';
+  }
   if (check_id !== 'sitemap-lastmod') return null;
   const { urls, dated } = row?.evidence ?? {};
   if (row?.reason === 'sitemap_lastmod_missing') return lang === 'ko'
