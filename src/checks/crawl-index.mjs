@@ -154,6 +154,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   // Only a fully observed sitemap can show that a page was left out on purpose.
   const listedUrls = sitemapCoverage?.complete === true && sitemapCoverage.urls?.length ?
     new Set(sitemapCoverage.urls.map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url))) : null;
+  // A page seen in any observed sitemap is listed, even when the sitemap could not be read in full.
+  const seenInSitemap = new Set((sitemapCoverage?.urls ?? []).map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url)));
   for (const page of pages) {
     if (accessBlocked(page)) {
       add('http-status-ok', page, 'unknown', 'access_blocked', { status: page.status });
@@ -191,7 +193,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     else {
       // Listed in the sitemap yet marked noindex: the two signals disagree, and only the owner knows which one is right
       // (a style guide left in the sitemap is as likely as a page wrongly hidden), so the advice names both fixes.
-      const sitemapConflict = directives.noindex && (sitemapUrls.has(key) || Boolean(listedUrls?.has(key))) && !(start && normalizeUrl(start) === key) && page.depth !== 0;
+      const sitemapConflict = directives.noindex && (sitemapUrls.has(key) || seenInSitemap.has(key)) &&
+        !(start && normalizeUrl(start) === key);
       add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass',
         directives.noindex ? sitemapConflict ? 'noindex_in_sitemap' : 'noindex' : null,
         directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
