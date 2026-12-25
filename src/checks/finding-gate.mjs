@@ -12,7 +12,8 @@
 import { normalizeUrl } from '../crawl.mjs';
 import { headingOutline, htmlElements, titleText } from '../html.mjs';
 import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
-import { adminLogin, alertExitPage, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
+import { adminLogin, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
+import { passThroughReason } from './same-document.mjs';
 
 // Checks whose findings were never once confirmed on sites optbrew had not seen (2026-12 validation, 8th and 9th
 // batches: every finding judged unclear). They go to the "check by eye" list, not the fix list or the score, until
@@ -156,8 +157,11 @@ function gateRows(checks, pages) {
     const page = byKey.get(row.normalized_url);
     if (office.has(row.normalized_url) && !BACK_OFFICE_KEEP.includes(row.check_id)) return exempt(row, 'back_office_page');
     const html = page && isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400;
-    // An alert-and-leave page (a removed post's notice) is a message, not a page: the link to it is what is wrong.
-    if (html && alertExitPage(page) && !ALERT_PAGE_KEEP.includes(row.check_id)) return exempt(row, 'alert_exit_page');
+    // An alert-and-leave page (a removed post's notice) or a page whose script moves on at once is not read by anyone:
+    // the link to it, or the move, is what can be fixed. A moving page's broken link is where it sends visitors: kept.
+    const through = html && passThroughReason(page);
+    if (through && !ALERT_PAGE_KEEP.includes(row.check_id) &&
+      !(through === 'script_move_page' && row.check_id === 'internal-links-healthy')) return exempt(row, through);
     const noindex = html && indexingDirectives(page).noindex;
     if (row.check_id === 'index-meta-noindex' && noindex && loginPage(page)) return exempt(row, 'login_page_noindex');
     if (intentional.has(row.normalized_url) && INDEX_ONLY_CHECKS.includes(row.check_id)) return exempt(row, 'excluded_from_search');

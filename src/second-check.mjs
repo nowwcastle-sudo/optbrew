@@ -8,7 +8,7 @@ import { normalizeUrl } from './crawl.mjs';
 import { headingOutline, jsonLdBlocks, metaTags, titleText, visibleText } from './html.mjs';
 import { askRunner } from './judge-runner.mjs';
 import { redact } from './ai-failure.mjs';
-import { fixExample } from './report/fix-examples.mjs';
+import { fixExample, noindexTagOf as noindexTag } from './report/fix-examples.mjs';
 import { reasonSummary } from './report/json.mjs';
 
 const SYSTEM = 'You review findings from an automated website audit before they reach the site owner. For each finding you get ' +
@@ -26,7 +26,7 @@ const address = page => page.url ?? page.final_url ?? page.normalized_url;
 function pageEvidence(page, drawn, pages) {
   const html = page.html ?? '';
   const meta = metaTags(html);
-  const head = Object.fromEntries(Object.entries(meta).filter(([name]) => /^(description|robots|og:|twitter:|viewport)/.test(name))
+  const head = Object.fromEntries(Object.entries(meta).filter(([name]) => /^(description|robots|googlebot|yeti|oai-searchbot|perplexitybot|claude-searchbot|og:|twitter:|viewport)$|^(og:|twitter:)/.test(name))
     .map(([name, values]) => [name, values.slice(0, 2)]));
   const canonical = /<link\b[^>]*rel=["']?canonical["']?[^>]*>/i.exec(html)?.[0] ?? null;
   const links = [...html.matchAll(/<a\b[^>]*?\bhref=["']?([^"' >]+)/gi)].map(match => match[1]);
@@ -48,13 +48,20 @@ function pageEvidence(page, drawn, pages) {
   return view;
 }
 
+// Urgent findings the page's own markup settles: a noindex the page carries (meta tag or header), a robots.txt line that
+// blocks it, an error status the server answered. The rule read them as written, so the AI may not take them off the
+// fix list (19th batch: it doubted a googlebot noindex on 32 sitemap pages because the example named the robots tag).
+const MARKUP_CONFIRMED = ['index-meta-noindex', 'robots-allow-google', 'robots-allow-naver', 'robots-allow-ai-search', 'http-status-ok'];
+export const markupConfirmed = row => row.status === 'fail' && MARKUP_CONFIRMED.includes(row.check_id) &&
+  ['P0', 'P1'].includes(row.severity);
+
 // One item per finding the owner reads: a check and its reason, with the first two pages it names.
 export function secondCheckItems({ checks, pages, rendered, lang = 'ko' }) {
   const drawn = new Map([...(rendered?.rendered ?? []), ...(rendered?.ai_rendered ?? [])].map(row => [key(row.url), row]));
   const byKey = new Map(pages.filter(page => page.html).map(page => [page.normalized_url ?? key(address(page)), page]));
   const groups = new Map();
   for (const row of checks) {
-    if (row.status !== 'fail' || !row.normalized_url) continue;
+    if (row.status !== 'fail' || !row.normalized_url || markupConfirmed(row)) continue;
     const id = row.check_id + '|' + (row.reason ?? '');
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(row);
@@ -64,7 +71,7 @@ export function secondCheckItems({ checks, pages, rendered, lang = 'ko' }) {
     return {
       id, check_id: rows[0].check_id, reason: rows[0].reason ?? null, affected_pages: rows.length,
       finding: reasonSummary(rows, rows[0].check_id, lang),
-      example: fixExample(rows[0].check_id, lang, { page: rows[0].url }) ?? null,
+      example: fixExample(rows[0].check_id, lang, { page: rows[0].url, noindexTag: noindexTag(rows[0]) }) ?? null,
       rows: rows.slice(0, 4).map(row => ({ url: row.url, reason: row.reason ?? null,
         evidence: row.evidence ? JSON.stringify(row.evidence).slice(0, 600) : null })),
       pages: shown.map(page => pageEvidence(page, drawn.get(key(address(page))), pages)),
@@ -87,7 +94,8 @@ export function parseSecondCheck(text, items) {
 export async function runSecondCheck({ checks, anomalies, pages, rendered, lang = 'ko', runner, env = process.env,
   ask = (prompt, options) => askRunner(runner, prompt, options), site }) {
   const items = secondCheckItems({ checks, pages, rendered, lang });
-  if (!items.length) return { checks, anomalies, receipt: { runner, findings: 0 } };
+  const kept_by_markup = checks.filter(markupConfirmed).length;
+  if (!items.length) return { checks, anomalies, receipt: { runner, findings: 0, kept_by_markup } };
   const started = Date.now();
   const prompt = 'Site: ' + site + '\nWrite every "why" in ' + (lang === 'ko' ? 'Korean' : 'English') + '.\nFindings:\n' +
     items.map(({ keys, ...item }) => JSON.stringify(item)).join('\n');
@@ -111,6 +119,6 @@ export async function runSecondCheck({ checks, anomalies, pages, rendered, lang 
       excluded_status: row.status, excluded_reason: row.reason ?? null };
   });
   return { checks: kept, anomalies: [...anomalies, ...moved],
-    receipt: { runner, findings: items.length, answered: entries.length, moved: entries.filter(entry => entry.fits_page === 'no').length,
+    receipt: { runner, findings: items.length, kept_by_markup, answered: entries.length, moved: entries.filter(entry => entry.fits_page === 'no').length,
       ms: Date.now() - started } };
 }

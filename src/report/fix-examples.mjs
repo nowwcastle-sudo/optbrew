@@ -82,7 +82,20 @@ const ROBOTS_RULE = {
     resources: rules => 'delete the robots.txt line that blocks this page\'s stylesheets and scripts (' + rules + '), or open just those files with an Allow line' },
 };
 
-export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell, robotsRules, robotsResourcesOnly } = {}) {
+// The noindex a finding row saw, for the example: the meta tag's name and content, or the header.
+export const noindexTagOf = row => row?.evidence?.source === 'header' ? { header: true } :
+  row?.evidence?.meta_name ? { name: row.evidence.meta_name, content: row.evidence.meta_content ?? 'noindex' } : null;
+
+// The noindex the page carries, as written: a robots, googlebot or yeti meta tag, or the X-Robots-Tag header.
+function noindexExample(tag, lang) {
+  const ko = lang === 'ko';
+  if (tag.header) return ko ? '서버가 보내는 X-Robots-Tag: noindex 머리글을 지웁니다(호스팅·서버 설정)' : 'remove the X-Robots-Tag: noindex header the server sends (hosting or server settings)';
+  const line = '<meta name="' + tag.name + '" content="' + String(tag.content).replace(/"/g, '&quot;') + '">';
+  return ko ? line + ' 줄을 지웁니다' : 'delete the ' + line + ' line';
+}
+
+export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell, robotsRules, robotsResourcesOnly, noindexTag } = {}) {
+  if (checkId === 'index-meta-noindex' && noindexTag && (noindexTag.header || noindexTag.name)) return noindexExample(noindexTag, lang);
   if (checkId === 'html-lang-declared' && language) return LANG_EXAMPLE[lang === 'ko' ? 'ko' : 'en'](language === 'zh' ? 'zh-CN' : language);
   if (/^robots-allow-/.test(checkId) && robotsRules?.length) {
     const text = ROBOTS_RULE[lang === 'ko' ? 'ko' : 'en'][robotsResourcesOnly ? 'resources' : 'page'](robotsRules.map(rule => 'Disallow: ' + rule).join(', '));
@@ -122,6 +135,15 @@ export function fixFile(checkId) {
 // Fixed in the hosting or server settings, not by editing a page.
 // A fix record can name another place (fix_place 'sitemap': removed pages only the sitemap still lists).
 export const isHostSetting = (checkId, fix) => HOST.has(checkId) && !fix?.fix_place;
+
+// A missing page (404, 410) that the site's own links or moves lead to is fixed at the link, not at the host.
+export function linkNote(lang) {
+  return lang === 'ko' ? '호스팅 설정이 아니라 이 주소로 가는 링크(또는 이 주소로 넘기는 곳)에서 고칩니다. 링크를 맞는 주소로 바꾸거나, 지운 페이지라면 링크를 빼세요. 있어야 할 페이지라면 그 페이지를 다시 올리세요.'
+    : 'Fixed at the link that leads here (or the page that moves visitors here), not in the hosting settings. Point the link at the right address, or remove it if the page was deleted; if the page should exist, publish it again.';
+}
+// Where a check's fix is made, when it is not a page file: the host's settings, or the link to a missing page.
+export const placeNote = (checkId, fix, lang) => isHostSetting(checkId, fix) ? hostNote(lang) :
+  fix?.fix_place === 'link' ? linkNote(lang) : null;
 
 export function hostNote(lang) {
   return lang === 'ko' ? '페이지 파일이 아니라 호스팅·서버 설정에서 고칩니다. 호스팅 업체나 제작자에게 이 항목을 그대로 전하세요.'

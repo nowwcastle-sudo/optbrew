@@ -5,6 +5,7 @@ import { VERSION } from './config.mjs';
 import { extractAiMarkdown, sharedPartsText, titleText, visibleText } from './html.mjs';
 import { emptyBody, isHtml, pageUrl } from './checks/crawl-index.mjs';
 import { archiveListing } from './checks/page-context.mjs';
+import { passThrough } from './checks/same-document.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
 // Each unit says what counts as a problem. A fail or partial must name a concrete problem the page itself shows;
@@ -248,7 +249,7 @@ export async function buildJudgeQueue({
   }
   const skipReason = (page, url = pageUrl(page)) => {
     return judgeMode === 'none' ? 'judge_disabled' : thin.has(url) ? 'thin_page' :
-      aiSkip.has(url) ? 'injected_content' : archiveListing(page) ? 'archive_listing' :
+      aiSkip.has(url) ? 'injected_content' : archiveListing(page) ? 'archive_listing' : passThrough(page) ? 'pass_through_page' :
       judgeMode === 'cluster' && !exemplars.has(url) && !flagged.has(url) ? 'skipped_by_cluster' :
         !digest.test(page.decoded_sha256 ?? '') ? 'evidence_unavailable' : null;
   };

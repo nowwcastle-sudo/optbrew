@@ -2,7 +2,7 @@ import { normalizeUrl } from '../crawl.mjs';
 import { alternateLinks, anchorTexts, headingOutline, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
-import { canonicalElsewhere, scriptShell } from './page-context.mjs';
+import { documentKeys } from './same-document.mjs';
 
 const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
@@ -160,36 +160,6 @@ function landingPage(page, startUrl) {
     /(?:^|\/)(?:index|home|contact(?:-us)?|landing|pricing|book|booking|inquiry|문의|상담|예약)(?:\/|\.html?$|$)/i.test(path);
 }
 
-// Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design; count them as one
-// page when looking for duplicate titles.
-// Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).
-// The gnuboard board adds its sort, search and category keys (sst, sod, sop, sfl, stx, sca, spt) to every list and post link.
-const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows|sst|sod|sop|sfl|stx|sca|spt)$/i;
-function listingKey(value) {
-  const url = safeUrl(value);
-  if (!url) return normalizeUrl(value);
-  for (const name of [...url.searchParams.keys()]) if (LISTING_PARAMS.test(name)) url.searchParams.delete(name);
-  return normalizeUrl(url);
-}
-
-const spellingKey = key => key.replace(/^https?:\/\/(?:www\.)?/i, '//');
-
-// An entry form (a booking or write form) reached with a date in its address (?select=2026-12-27, ?date=…) is the same
-// form with that day filled in: the date does not make it another page.
-const PREFILL_VALUE = /^\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{8}$/;
-function entryForm(html) {
-  return htmlForms(html ?? '').some(({ attrs, controls }) => !(attrs.role?.toLowerCase().split(/\s+/).includes('search') ||
-    /(?:^|\/)(?:search|search-results)\/?(?:[?#]|$)/i.test(attrs.action ?? '')) &&
-    controls.filter(control => !/^(?:hidden|submit|reset|button|image|search)$/i.test(control.type ?? '') && !queryName.test(control.name ?? '')).length >= 2);
-}
-function formKey(value, html) {
-  const url = safeUrl(value);
-  if (!url || !entryForm(html)) return value;
-  let changed = false;
-  for (const [name, item] of [...url.searchParams.entries()]) if (PREFILL_VALUE.test(item)) { url.searchParams.delete(name); changed = true; }
-  return changed ? url.href : value;
-}
-
 export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
@@ -197,22 +167,15 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
   // headings are the server's error template, not the owner's page.
   const htmlPages = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
   const titles = new Map(htmlPages.map(page => [page, titleText(page.html)]));
+  // Each document counts once however many addresses serve it, and a page visitors never read (it moves on at once)
+  // counts not at all: same-document.mjs settles both for every check that compares pages.
+  const documents = documentKeys(pages);
   const occurrences = new Map();
-  // One document served at two addresses (/ and /index.html, a page and its ?category= link that the server ignores)
-  // is one page with a missing canonical, which canonical-consistent reports, not two pages sharing a title.
-  // A script shell is the same document at every address by design, and a crawler that does not run scripts sees
-  // one title for all of them: those still count one by one.
-  const sameDocument = new Map();
   for (const [page, title] of titles) {
+    if (!documents.has(page)) continue;
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
-    // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
-    // The www and bare spellings, and the http and https copies, of one page are one page served twice;
-    // canonical-consistent and https-secure report the twin address.
-    const address = spellingKey(listingKey(formKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page), page.html)));
-    if (scriptShell(page)) { occurrences.get(key).add(address); continue; }
-    if (!sameDocument.has(page.html)) sameDocument.set(page.html, address);
-    occurrences.get(key).add(sameDocument.get(page.html));
+    occurrences.get(key).add(documents.get(page));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;
@@ -231,7 +194,7 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     const meta = metaTags(html);
     const title = titles.get(page);
     const repeated = repeatedWord(title);
-    const titleIssue = !title ? 'title_missing' : occurrences.get(title.toLowerCase()).size > 1 ? 'title_duplicate' :
+    const titleIssue = !title ? 'title_missing' : (occurrences.get(title.toLowerCase())?.size ?? 0) > 1 ? 'title_duplicate' :
       repeated ? 'title_word_repeated' : null;
     add('title-present-unique', page, titleIssue ? 'fail' : 'pass', titleIssue, titleIssue ? { title, word: repeated } : null);
     const description = meta.description?.[0];

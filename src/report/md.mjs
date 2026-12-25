@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
+import { fixExample, fixFile, placeNote } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
 import { aiEvidence, aiPolishGroups, verdictLabel } from './ai-findings.mjs';
@@ -295,8 +295,8 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     if (found.length) lines.push('- ' + (ko ? 'AI가 찾은 문장과 이유' : 'What the AI found and why'), ...found.slice(0, 10).map(row => '  - ' + mdEvidence(row, report, lang)));
     const steps = ko ? problem.platform_steps_ko : problem.platform_steps_en;
     if (steps) lines.push('- ' + (ko ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
-    else if (isHostSetting(problem.check_id, problem)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
-    else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: problem.example_url ?? urls[0], missing: problem.missing_tags, noSitemap: problem.no_sitemap, language: problem.example_language, sharedShell: problem.shared_shell, robotsRules: problem.robots_rules, robotsResourcesOnly: problem.robots_resources_only })));
+    else if (placeNote(problem.check_id, problem, lang)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + placeNote(problem.check_id, problem, lang));
+    else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: problem.example_url ?? urls[0], missing: problem.missing_tags, noSitemap: problem.no_sitemap, language: problem.example_language, sharedShell: problem.shared_shell, robotsRules: problem.robots_rules, robotsResourcesOnly: problem.robots_resources_only, noindexTag: problem.noindex_tag })));
     lines.push('- ' + (ko ? '이 문제가 있는 페이지' : 'Pages with this problem') + ' (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report) + ogNote(problem, url, ko)));
     if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
     if (problem.check_id === 'images-load') {

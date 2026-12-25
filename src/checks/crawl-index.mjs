@@ -44,8 +44,12 @@ export function indexingDirectives(page) {
   }).join(' ');
   const metaDirectives = indexingAgents.flatMap(name => meta[name] ?? []).join(' ');
   const has = (text, directive) => new RegExp('(?:^|[\\s,;])(?:' + directive + ')(?=$|[\\s,;])', 'i').test(text);
+  // Which tag says noindex, as written: the fix deletes that line, and a googlebot or yeti tag is not the robots tag.
+  const noindexMeta = indexingAgents.flatMap(name => (meta[name] ?? []).filter(value => has(value, 'noindex|none'))
+    .map(content => ({ name, content: String(content).trim() })))[0] ?? null;
   return {
     noindex: has(metaDirectives, 'noindex|none') || has(headerDirectives, 'noindex|none'),
+    meta: noindexMeta,
     header: has(headerDirectives, 'noindex|none'),
     nosourceinfo: has(metaDirectives, 'nosourceinfo') || has(headerDirectives, 'nosourceinfo'),
   };
@@ -259,7 +263,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         !(start && normalizeUrl(start) === key);
       add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass',
         directives.noindex ? sitemapConflict ? 'noindex_in_sitemap' : 'noindex' : null,
-        directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
+        directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta',
+          ...(directives.meta && { meta_name: directives.meta.name, meta_content: directives.meta.content }) } : null,
         directives.noindex ? minor : undefined);
     }
     if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,

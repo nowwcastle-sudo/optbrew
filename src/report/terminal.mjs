@@ -2,7 +2,7 @@ import { cliCommand } from '../cli-name.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isAbsolute, join, relative } from 'node:path';
-import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
+import { fixExample, placeNote } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
 import { aiEvidence, aiSummaryLine, evidenceLine } from './ai-findings.mjs';
@@ -174,8 +174,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
         (lang === 'ko' ? fix.summary_ko : fix.summary_en) + ' (' + t.pages(fix.affected_urls.length) + ')');
       const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
       if (steps) lines.push('     ' + steps);
-      else if (isHostSetting(fix.check_id, fix)) lines.push('     ' + hostNote(lang));
-      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags, noSitemap: fix.no_sitemap, language: fix.example_language, sharedShell: fix.shared_shell, robotsRules: fix.robots_rules, robotsResourcesOnly: fix.robots_resources_only }));
+      else if (placeNote(fix.check_id, fix, lang)) lines.push('     ' + placeNote(fix.check_id, fix, lang));
+      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags, noSitemap: fix.no_sitemap, language: fix.example_language, sharedShell: fix.shared_shell, robotsRules: fix.robots_rules, robotsResourcesOnly: fix.robots_resources_only, noindexTag: fix.noindex_tag }));
       const found = aiEvidence(report, fix.check_id);
       if (found.length) lines.push('     ' + evidenceLine(found[0], lang, pathOf(found[0].url)) +
         (found.length > 1 ? (lang === 'ko' ? ' 외 ' + (found.length - 1) + '곳' : ' and ' + (found.length - 1) + ' more') : ''));
