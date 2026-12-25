@@ -13,7 +13,7 @@ const groups = {
   links: ['internal-links-healthy'],
   page_markup: ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
     'images-alt-present', 'mobile-viewport', 'https-secure', 'html-lang-declared'],
-  structured_claims: ['jsonld-valid-truth', 'facts-consistency', 'content-dates-present'],
+  structured_claims: ['jsonld-valid-truth', 'facts-consistency', 'content-dates-present', 'naver-channels-marked'],
   rendered_dom: ['render-content-loss', 'conversion-routes-present', 'lcp-image-eager', 'images-load'],
   field_data: ['field-cwv-vitals'],
   owner_export: ['owner-export-signal'],

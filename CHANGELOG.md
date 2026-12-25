@@ -2,6 +2,12 @@
 
 ## 1.3.0
 
+Competition round 3
+- Site builders: MakeShop and Sixshop are recognised, and their admin menus are named in the fix steps.
+- New check `naver-channels-marked`: when the home page links to the business's channels (Naver blog, Instagram, KakaoTalk channel, YouTube, ...) but does not list them in Organization `sameAs`, the channel addresses to add are given.
+- The terminal says what the first three problems are worth: "fixing these 3 takes this audit's technical score from X to Y", recomputed with the same formula (report.json `if_fixed`); it says this is not a promise of higher rankings or AI citations.
+- `optbrew cite`: for a question the site was not cited for, optbrew opens one page the AI cited instead and up to 10 pages of the site (its own name, robots.txt obeyed) and lists in cite.md facts that page gives and the checked pages do not, each with a sentence quoted from that page and checked to be there (also for saved Naver AI Briefing sources).
+
 Usability (virtual-user round 3)
 - A site whose menu is drawn by script now gets more than its start page: when the plain crawl finds only the start page, optbrew renders it once and crawls the same-site links already on that screen (no clicks, no form posts; robots.txt, scope and the page limit still apply).
 - When the first screen is a login form or a bot-check (challenge) page, the terminal, report.md and report.html say so first and show the score as "this screen only", not as the site's score.

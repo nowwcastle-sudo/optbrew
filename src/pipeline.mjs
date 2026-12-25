@@ -23,6 +23,7 @@ import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
 import { createScope } from './scope.mjs';
 import { scoreAudit } from './score.mjs';
+import { problemsOf } from './report/problems.mjs';
 import { enrichSourceMap } from './source-map.mjs';
 import { createTransport } from './transport.mjs';
 
@@ -431,6 +432,18 @@ export async function runAuditPipeline(options = {}) {
     // The site itself was not checked, so it cannot be called ready (a CI gate fails instead of passing a login screen).
     if (entryGate) Object.assign(report, { entry_gate: entryGate, ship_readiness: 'blocked' });
     if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions);
+    // What the technical score would be once the first three problems the summary names are fixed, so the owner
+    // sees what those three fixes are worth before starting. Only the failing rows of those problems change.
+    const firstThree = entryGate ? [] : problemsOf(report).slice(0, 3);
+    if (firstThree.length && scores.planes.plane1_technical.score != null) {
+      const fixedRows = new Map(firstThree.map(problem => [problem.check_id, new Set(problem.affected_urls)]));
+      const fixedChecks = evaluated.checks.map(row => row.status === 'fail' &&
+        fixedRows.get(row.check_id)?.has(normalizeUrl(row.normalized_url ?? row.url)) ? { ...row, status: 'pass' } : row);
+      const after = scoreAudit({ checks: fixedChecks, clusters: pageClusters, pages, judgeResults }).planes.plane1_technical.score;
+      if (after > scores.planes.plane1_technical.score) {
+        report.if_fixed = { problems: firstThree.map(problem => problem.check_id), technical_score: after };
+      }
+    }
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,

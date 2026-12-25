@@ -153,7 +153,7 @@ const CATEGORY = {
   'index-meta-noindex': 'meta', 'ai-snippet-allowed': 'meta',
   'robots-allow-google': 'crawl', 'robots-allow-naver': 'crawl', 'robots-allow-ai-search': 'crawl', 'robots-has-sitemap': 'crawl',
   'sitemap-lastmod': 'crawl',
-  'jsonld-valid-truth': 'head', 'content-dates-present': 'head', 'html-lang-declared': 'head', 'mobile-viewport': 'head',
+  'jsonld-valid-truth': 'head', 'naver-channels-marked': 'head', 'content-dates-present': 'head', 'html-lang-declared': 'head', 'mobile-viewport': 'head',
   'hreflang-valid': 'head', 'lcp-image-eager': 'head',
   'images-alt-present': 'images', 'images-load': 'images', 'https-secure': 'https',
 };

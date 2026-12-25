@@ -10,6 +10,7 @@ const EXAMPLES = {
   'title-present-unique': '<title>페이지 내용 | 가게 이름</title>',
   'index-meta-noindex': '<meta name="robots" content="noindex"> 줄을 지웁니다',
   'html-lang-declared': '<html lang="ko">',
+  'naver-channels-marked': '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"가게 이름","url":"{origin}/","sameAs":["아래 채널 주소들"]}</script>',
   'images-alt-present': '<img src="..." alt="사진이 보여 주는 것">',
   'robots-has-sitemap': 'robots.txt 끝에 Sitemap: {origin}/sitemap.xml',
   'canonical-consistent': '<link rel="canonical" href="{page}">',

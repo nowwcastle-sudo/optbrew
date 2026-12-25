@@ -85,7 +85,10 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
   three from the site. Naver forbids automated searches: save the Naver result page in your browser
   (Ctrl+S) and pass it with `--naver-html` to read the AI Briefing's sources. After a fix, rerun with
   `--baseline before/cite.json` for the same questions; when both report folders hold a cite.json,
-  `optbrew compare` adds the citation change.
+  `optbrew compare` adds the citation change. For a question the site was not cited for, optbrew opens
+  one page the AI cited instead and your site (its own name, robots.txt obeyed) and lists, in cite.md,
+  facts that page gives and the pages of your site it checked (up to 10) do not, each with a sentence
+  quoted from that page and checked to be there.
 - To check on every deploy in GitHub, add this step to a workflow. The job fails on blockers (P0)
   and the report is uploaded as an artifact.
 
