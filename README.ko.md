@@ -1,6 +1,6 @@
 # optbrew 1.3
 
-[제품 소개](https://nowwcastle-sudo.github.io/optbrew/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://nowwcastle-sudo.github.io/optbrew/privacy.html) · [이용약관](https://nowwcastle-sudo.github.io/optbrew/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
+[제품 소개](https://optbrew.abrdns.com/) · [English](README.md) · [에이전트 설치](AGENT_INSTALL.md) · [기여 안내](CONTRIBUTING.md) · [개인정보처리방침](https://optbrew.abrdns.com/privacy.html) · [이용약관](https://optbrew.abrdns.com/terms.html) · [오프라인 방침](PRIVACY.md) · [오프라인 약관](TERMS.md)
 
 **내 홈페이지가 구글·네이버·AI 답변에서 왜 안 보이는지, 무엇부터 고칠지 알려 줍니다.**
 

@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { VERSION } from '../src/config.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
-const productHome = 'https://nowwcastle-sudo.github.io/optbrew/';
+const productHome = 'https://optbrew.abrdns.com/';
 const repositoryHome = 'https://github.com/nowwcastle-sudo/optbrew';
 const description = 'Website readiness, customer journeys, and performance audit CLI and skill';
 const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.json|source-lock\.json|modules)(?:\/|$)/i;
