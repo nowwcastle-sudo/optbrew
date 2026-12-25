@@ -1,0 +1,67 @@
+name: optbrew site check
+description: Check a website for search, AI-answer and inquiry problems on every push or pull request, and fail the job on new blockers.
+author: nowwcastle-sudo
+branding:
+  icon: search
+  color: blue
+inputs:
+  url:
+    description: Public address of the site to check, such as a preview deployment URL.
+    required: true
+  pages:
+    description: Most pages to check.
+    default: '20'
+  fail-on:
+    description: When the job fails. p0 (blockers), p1, regression (worse than the baseline), or score:N.
+    default: p0
+  baseline:
+    description: Path in the repository of a baseline report.json. With it, fail-on regression compares against it.
+    default: ''
+  lang:
+    description: Report language, ko or en.
+    default: ko
+  version:
+    description: optbrew version from npm.
+    default: latest
+  out:
+    description: Folder for the report files.
+    default: optbrew-report
+  upload:
+    description: Upload the report folder as a workflow artifact (true or false).
+    default: 'true'
+outputs:
+  exit-code:
+    description: 0 when the gate passed, 1 when it failed, 2 when optbrew could not run.
+    value: ${{ steps.run.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - id: run
+      shell: bash
+      env:
+        OPTBREW_URL: ${{ inputs.url }}
+        OPTBREW_PAGES: ${{ inputs.pages }}
+        OPTBREW_FAIL_ON: ${{ inputs.fail-on }}
+        OPTBREW_BASELINE: ${{ inputs.baseline }}
+        OPTBREW_LANG: ${{ inputs.lang }}
+        OPTBREW_VERSION: ${{ inputs.version }}
+        OPTBREW_OUT: ${{ inputs.out }}
+      run: |
+        set +e
+        args=(ci "$OPTBREW_URL" --pages "$OPTBREW_PAGES" --fail-on "$OPTBREW_FAIL_ON" --lang "$OPTBREW_LANG" --out "$OPTBREW_OUT" --fresh)
+        if [ -n "$OPTBREW_BASELINE" ]; then args+=(--baseline "$OPTBREW_BASELINE"); fi
+        npx --yes "optbrew@$OPTBREW_VERSION" "${args[@]}" 2>&1 | tee optbrew-summary.txt
+        code=${PIPESTATUS[0]}
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        { echo '### optbrew'; echo; echo '```'; cat optbrew-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        rm -f optbrew-summary.txt
+        exit "$code"
+    - if: always() && inputs.upload == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: optbrew-report
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore

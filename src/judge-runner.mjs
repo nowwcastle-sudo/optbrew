@@ -47,7 +47,7 @@ export function parseEntries(text, batch) {
   });
 }
 
-function onPath(name, env) {
+export function onPath(name, env) {
   const exts = win ? (env.PATHEXT || '.CMD;.EXE').split(';').filter(Boolean) : [''];
   return (env.PATH || env.Path || '').split(delimiter).some(dir => dir &&
     exts.some(ext => existsSync(join(dir, name + ext)) || existsSync(join(dir, name + ext.toLowerCase()))));
@@ -62,7 +62,7 @@ export function pickRunner(choice = 'auto', env = process.env) {
   return null;
 }
 
-function run(command, args, input, { env, cwd }) {
+export function run(command, args, input, { env, cwd, timeoutMs = TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
     // The prompt goes through stdin; arguments are fixed, so the Windows shell sees no page text.
     // cmd.exe needs each argument quoted when it holds spaces or is empty (the claude system prompt, temp paths).
@@ -70,7 +70,7 @@ function run(command, args, input, { env, cwd }) {
     const child = spawn(command, argv, { env, cwd, shell: win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
-    const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill(), timeoutMs);
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
     child.on('error', error => { clearTimeout(timer); reject(error); });

@@ -12,6 +12,7 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 
 import { buildVerifyCmd } from '../source-map.mjs';
+import { detectPlatform, platformSteps } from '../platform.mjs';
 
 const verdictRank = { fail: 0, partial: 1, pass: 2 };
 
@@ -100,10 +101,14 @@ export function buildReportJson({
       previews: buildPagePreviews({ ...page, render: renderedByUrl.get(url) }, target.url),
     };
   });
+  // A local repo means the source files are the place to fix; the builder's admin screen matters only without one.
+  const site_platform = repoDir ? null : detectPlatform(pages);
   const reportClusters = clusters.map(({ id, check_id, cluster_id, severity, roi_score, affected_urls, fix_spec }) => {
     const lens = CHECK_CATALOG[check_id]?.lenses[0] ?? 'ai';
+    const steps = site_platform && platformSteps(site_platform, check_id, 'ko');
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls,
+      ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
       summary_ko: ko.checks[check_id]?.[1] ?? check_id,
       summary_en: en.checks[check_id]?.[1] ?? check_id,
       fix_spec: fix_spec ?? {
@@ -134,7 +139,7 @@ export function buildReportJson({
     planes: scores.planes, ship_readiness: scores.ship_readiness,
     page_clusters: pageClusters.map(({ cluster_id, pattern, exemplar_url, count }) => ({ cluster_id, pattern, exemplar_url, count })),
     clusters: reportClusters, pages: reportPages, sieve_anomalies, semantic_judgments, semantic_summary, field_telemetry,
-    suggested_config, competitor, diff,
+    suggested_config, competitor, diff, site_platform,
     p0_fail_count: scores.p0_fail_count, p1_fail_count: scores.p1_fail_count,
     normalized_urls: knownUrls,
     search_exclusions: [...new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.url))].sort(),

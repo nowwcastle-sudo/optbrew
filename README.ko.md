@@ -74,6 +74,24 @@ Optbrew는 SEO·NEO(네이버)·AEO·GEO·LLMO 감사, `llms.txt`, 고급 JSON-L
 - CLI가 없으면(예: Claude 플러그인 디렉토리의 스킬만 받은 경우) 스킬이 에이전트의 페이지
   읽기 도구로 간이 점검을 하고 바로 결과를 냅니다. 점수·렌더링·속도 측정은 없습니다.
 - `--vs <url>`은 경쟁 사이트를 별도 호스트 범위에서 비교합니다. 자동 검사는 `optbrew ci`를 씁니다.
+- 아임웹·카페24·고도몰·Wix·WordPress·Shopify로 만든 사이트는 제작 도구를 알아보고, 고칠 곳을 그
+  도구의 관리자 화면 메뉴로 안내합니다.
+- `--pdf`를 붙이면 설치된 Chrome·Edge로 `report.pdf`도 만듭니다.
+- `optbrew cite <주소>`는 웹 검색을 하는 AI에게 손님이 할 질문을 묻고, 답변이 이 사이트를 출처로
+  인용하는지 확인합니다. 이미 로그인한 `claude`·`codex` 명령이나 `ANTHROPIC_API_KEY`를 쓰며, 질문은
+  `--question`으로 주거나 비워 두면 AI가 사이트를 보고 3개를 만듭니다. 네이버는 자동 검색을 금지하므로,
+  브라우저에서 네이버 검색 결과를 저장(Ctrl+S)한 파일을 `--naver-html`로 주면 AI 브리핑의 출처를 읽습니다.
+  고친 뒤 `--baseline 이전/cite.json`으로 같은 질문을 다시 묻고, 두 보고서 폴더에 cite.json이 있으면
+  `optbrew compare`가 인용 변화도 함께 보여 줍니다.
+- GitHub에서 배포마다 검사하려면 워크플로에 다음 단계를 넣습니다. 차단 문제(P0)가 있으면 작업이
+  실패하고, 보고서는 작업 결과물로 올라갑니다.
+
+  ```yaml
+  - uses: nowwcastle-sudo/optbrew@main
+    with:
+      url: https://example.com
+      fail-on: p0   # p1, regression(--baseline과 함께), score:80
+  ```
 - `fix_spec`과 Advisory Source Map으로 수정 후보와 검증 방법을 확인합니다. 실제 파일을 확인한 뒤
   승인한 변경만 적용합니다.
 

@@ -16,6 +16,7 @@ import { renderPages } from './render.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
 import { writeEvidenceHtml } from './report/evidence-html.mjs';
+import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
 import { createScope } from './scope.mjs';
 import { scoreAudit } from './score.mjs';
@@ -365,10 +366,11 @@ export async function runAuditPipeline(options = {}) {
       writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
       writeEvidenceHtml(outDir, report, { lang }),
     ]);
+    const pdf = options.pdf ? await writeReportPdf(outDir) : null;
     await manifest();
     if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
     return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
-      planes: report.planes, reports: { json, md, fixes, html, evidence }, exit_code: gate?.exit_code ?? 0 };
+      planes: report.planes, reports: { json, md, fixes, html, evidence, ...(pdf ? { pdf: pdf.path, ...(pdf.reason ? { pdf_reason: pdf.reason } : {}) } : {}) }, exit_code: gate?.exit_code ?? 0 };
   } finally {
     await server?.close();
   }

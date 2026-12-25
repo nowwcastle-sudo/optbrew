@@ -1,0 +1,170 @@
+// AI answer citation check: does an AI answer that searches the web cite or name this site?
+// The answer engine is one the operator already has (see cite-runner.mjs). This module holds the
+// parts that need no engine: matching cited URLs to the site, reading a saved Naver search page,
+// comparing two runs and writing the report.
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export const CITE_VERSION = 'cite-1';
+
+export function siteHost(url) {
+  try { return new URL(url).hostname.toLowerCase().replace(/^(?:www|m)\./, ''); } catch { return null; }
+}
+
+function trimUrl(raw) {
+  return raw.replace(/[)\]}>.,;:!?'"、。」』]+$/u, '');
+}
+
+// URLs written anywhere in an answer: bare, in markdown links or in a JSON sources list.
+export function extractUrls(text) {
+  const found = new Set();
+  for (const match of String(text ?? '').matchAll(/https?:\/\/[^\s<>"'`\])}]+/g)) {
+    const url = trimUrl(match[0]);
+    try { found.add(new URL(url).href); } catch {}
+  }
+  return [...found];
+}
+
+export function belongsTo(url, host) {
+  const own = siteHost(url);
+  return Boolean(own && host && (own === host || own.endsWith('.' + host)));
+}
+
+// Words that name the site in an answer without a link: the brand the operator gave and the
+// first label of the domain (youthdc.com -> youthdc). Short labels are left out to avoid noise.
+export function brandTerms({ host, brand }) {
+  const terms = [];
+  if (brand) terms.push(...String(brand).split(',').map(term => term.trim()).filter(Boolean));
+  const label = host?.split('.')[0];
+  if (label && label.length >= 4) terms.push(label);
+  return [...new Set(terms)];
+}
+
+export function judgeAnswer({ text = '', sources = [], host, brand }) {
+  const urls = [...new Set([...sources, ...extractUrls(text)])];
+  const own = urls.filter(url => belongsTo(url, host));
+  const lower = text.toLowerCase();
+  const mentioned = brandTerms({ host, brand }).some(term => lower.includes(term.toLowerCase()));
+  const others = new Map();
+  for (const url of urls) {
+    const other = siteHost(url);
+    if (other && !belongsTo(url, host)) others.set(other, (others.get(other) ?? 0) + 1);
+  }
+  return {
+    cited: own.length > 0,
+    mentioned,
+    cited_urls: own,
+    other_sites: [...others.keys()].slice(0, 10),
+    source_count: urls.length,
+  };
+}
+
+// A Naver search page the operator saved in a browser (Ctrl+S). Naver's robots.txt does not allow
+// automated search requests, so optbrew reads the operator's own saved page and never fetches one.
+export function parseNaverBriefing(html) {
+  const text = String(html ?? '');
+  const block = text.indexOf('ai-briefing');
+  if (block < 0) return { found: false, query: null, sources: [] };
+  const query = text.slice(block).match(/"query":"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
+  const start = text.indexOf('"sources":[', block);
+  const end = start < 0 ? -1 : text.indexOf('"feedback":{', start);
+  const chunk = start < 0 ? '' : text.slice(start, end > start ? end : start + 200_000);
+  const sources = [...new Set([...chunk.matchAll(/"url":"(https?:[^"]+)"/g)].map(match => match[1].replace(/\\\//g, '/')))];
+  let decoded = query;
+  try { decoded = query === null ? null : JSON.parse('"' + query + '"'); } catch {}
+  return { found: sources.length > 0, query: decoded, sources };
+}
+
+export function summarize(rows) {
+  const asked = rows.filter(row => !row.error);
+  return {
+    asked: asked.length,
+    cited: asked.filter(row => row.cited).length,
+    mentioned_only: asked.filter(row => !row.cited && row.mentioned).length,
+    failed: rows.length - asked.length,
+  };
+}
+
+const rowKey = row => row.engine + '|' + row.question;
+
+// What changed since an earlier run with the same questions: newly cited, no longer cited.
+export function compareCitations(before, after) {
+  const prior = new Map((before?.rows ?? []).filter(row => !row.error).map(row => [rowKey(row), row]));
+  const gained = [];
+  const lost = [];
+  const same = [];
+  for (const row of after.rows.filter(item => !item.error)) {
+    const old = prior.get(rowKey(row));
+    if (!old) continue;
+    if (row.cited && !old.cited) gained.push(row);
+    else if (!row.cited && old.cited) lost.push(row);
+    else same.push(row);
+  }
+  return {
+    before_at: before?.checked_at ?? null,
+    gained: gained.map(row => ({ engine: row.engine, question: row.question, cited_urls: row.cited_urls })),
+    lost: lost.map(row => ({ engine: row.engine, question: row.question, other_sites: row.other_sites })),
+    unchanged: same.length,
+    before: summarize(before?.rows ?? []),
+    after: summarize(after.rows),
+  };
+}
+
+const ENGINE_NAME = {
+  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
+  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
+};
+
+export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
+  const ko = lang === 'ko';
+  const names = ENGINE_NAME[ko ? 'ko' : 'en'];
+  const s = result.summary;
+  const lines = [ko ? '# AI 답변 인용 확인' : '# AI answer citation check', ''];
+  lines.push((ko ? '- 사이트 · ' : '- Site · ') + result.site);
+  lines.push((ko ? '- 확인 시각 · ' : '- Checked · ') + result.checked_at);
+  lines.push(ko
+    ? `- 결과 · 질문 ${s.asked}개 중 ${s.cited}개 답변이 이 사이트를 출처로 인용했습니다. 링크 없이 이름만 나온 답변은 ${s.mentioned_only}개입니다.`
+    : `- Result · ${s.cited} of ${s.asked} answers cited this site as a source; ${s.mentioned_only} named it without a link.`);
+  if (s.failed) lines.push(ko ? `- 묻지 못한 질문 · ${s.failed}개` : `- Not asked · ${s.failed}`);
+  lines.push('');
+  if (result.change) {
+    const c = result.change;
+    lines.push(ko ? '## 지난 확인과 비교' : '## Since the last check', '');
+    lines.push(ko ? `- 지난 확인 · ${c.before_at ?? '알 수 없음'} · 인용 ${c.before.cited}/${c.before.asked}` : `- Last check · ${c.before_at ?? 'unknown'} · cited ${c.before.cited}/${c.before.asked}`);
+    lines.push(ko ? `- 이번 확인 · 인용 ${c.after.cited}/${c.after.asked}` : `- This check · cited ${c.after.cited}/${c.after.asked}`);
+    for (const row of c.gained) lines.push((ko ? '- 새로 인용됨 · ' : '- Newly cited · ') + names[row.engine] + ' · ' + row.question);
+    for (const row of c.lost) lines.push((ko ? '- 인용이 빠짐 · ' : '- No longer cited · ') + names[row.engine] + ' · ' + row.question);
+    lines.push('');
+  }
+  lines.push(ko ? '## 질문별 결과' : '## Each question', '');
+  for (const row of result.rows) {
+    const engine = names[row.engine] ?? row.engine;
+    lines.push('### ' + row.question, '');
+    lines.push('- ' + engine);
+    if (row.error) { lines.push((ko ? '- 묻지 못함 · ' : '- Not asked · ') + row.error, ''); continue; }
+    lines.push(row.cited
+      ? (ko ? '- 인용됨 · ' : '- Cited · ') + row.cited_urls.join(', ')
+      : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
+    if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
+    lines.push('');
+  }
+  lines.push(ko
+    ? '> AI 답변은 물을 때마다 조금씩 달라집니다. 같은 질문으로 다시 확인하고, 고친 뒤에는 `--baseline`으로 지난 결과와 비교하세요. 이 결과는 위에 적은 AI 기준이며, 다른 AI의 답은 다를 수 있습니다.'
+    : '> AI answers vary between runs. Check again with the same questions, and after a fix compare with `--baseline`. The result holds for the engines named above; other AI products may answer differently.');
+  return lines.join('\n') + '\n';
+}
+
+export async function writeCiteReport(outDir, result, { lang } = {}) {
+  await mkdir(outDir, { recursive: true });
+  const json = join(outDir, 'cite.json');
+  const md = join(outDir, 'cite.md');
+  await writeFile(json, JSON.stringify(result, null, 2) + '\n');
+  await writeFile(md, renderCiteMarkdown(result, { lang }));
+  return { json, md };
+}
+
+export async function readCiteFile(path) {
+  const data = JSON.parse(await readFile(path, 'utf8'));
+  if (data?.version !== CITE_VERSION || !Array.isArray(data.rows)) throw new Error('Not an optbrew cite.json: ' + path);
+  return data;
+}
