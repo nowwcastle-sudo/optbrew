@@ -3,6 +3,7 @@
 ## 1.3.0
 
 First run
+- New checks (8): AI citation blocks (nosnippet), article published and modified dates, sitemap lastmod, image alt text, mobile viewport (recognizes m. sites), https and mixed content, html lang, lazy-loaded LCP image. `naver-og-complete` no longer looks at the viewport.
 - Add `--ai auto|claude|codex|anthropic`: the CLI runs the content and AI-answer review with the `claude` or `codex` command the operator is signed in to, or `ANTHROPIC_API_KEY`, and judges every sampled page. A verdict counts only when its quote is found in the fetched page; failed batches stay unknown and are named in the terminal. The terminal hint for unchecked content now shows this option.
 - When the command-line tool is absent (the skill-only Claude plugin directory copy), the skill runs a bounded quick check with the agent's own page-reading tools and gives a plain result in the same turn instead of asking for setup first.
 - Stop reporting deliberately excluded pages as release blockers. A noindex page that is absent from a fully observed sitemap (inquiry forms, print flyers) is listed as "kept out of search on purpose" and skipped by search-presentation checks; the start page and pages listed in the sitemap still fail.
