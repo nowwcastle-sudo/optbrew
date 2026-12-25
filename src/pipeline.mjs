@@ -277,6 +277,17 @@ export async function runAuditPipeline(options = {}) {
         : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
           'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
       const moved = !staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to;
+      // A bot check (cafe24 challenge, captcha) is not another address to audit: say so instead of offering its one-time URL.
+      const challenge = moved && (() => {
+        try { const url = new URL(moved); return /challenge|captcha|cf_chl|bot-?check|verify-human/i.test(url.pathname + url.search) ? url.host : null; }
+        catch { return null; }
+      })();
+      if (challenge) {
+        throw new Error(ko ? '사이트가 자동 접속을 막는 확인 화면(' + challenge + ')으로 보냅니다. 사람이 브라우저로 열 때만 통과하는 화면이라 optbrew가 검사할 수 없습니다. ' +
+          '호스팅 업체(관리자 화면의 보안·봇 차단 설정)나 사이트 관리자에게 검사 도구 접속 허용을 요청하세요. 보고서를 생성하지 않았습니다.' :
+          'The site sends automated visitors to a bot check (' + challenge + ') that only a person in a browser passes, so optbrew cannot audit it. ' +
+          'Ask the host (security or bot-blocking settings) or the site admin to allow the audit. No report was generated.');
+      }
       if (moved) {
         throw new Error(ko ? '시작 주소가 ' + moved + ' (으)로 이동합니다. 다른 사이트로 가거나 https 보안 연결이 풀리는 이동이라 따라가지 않았습니다. ' +
           '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
