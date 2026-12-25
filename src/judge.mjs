@@ -193,15 +193,31 @@ function aiBody(page, drawn, siteChrome) {
 // template, so the rest of a script-filled template (an inquiry form under many query strings) stays undrawn.
 // The emptiest few are drawn for the AI review alone, one per address before the "?", so it reads what a
 // visitor sees; pages at the same address with the same shell then share that drawing (see aiBody).
-export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limit = 4 } = {}) {
+export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limit = 4, clientLimit = 16 } = {}) {
   const drawn = new Set((rendered?.rendered ?? []).map(row => row?.url).filter(Boolean));
   const paths = new Set();
-  return pages.filter(page => page?.html && Number(page.status ?? 200) < 400 && !drawn.has(pageUrl(page)))
-    .map(page => ({ page, size: normalize(fetchedAiText(fetchedSeenHtml(page.html), siteChrome)).length }))
+  const open = pages.filter(page => page?.html && Number(page.status ?? 200) < 400 && !drawn.has(pageUrl(page)));
+  const shells = open.map(page => ({ page, size: normalize(fetchedAiText(fetchedSeenHtml(page.html), siteChrome)).length }))
     .filter(row => row.size < SHELL_CHARS).sort((a, b) => a.size - b.size)
     .filter(({ page }) => { const path = addressOf(page); return !paths.has(path) && paths.add(path); })
     .slice(0, Math.max(0, limit)).map(row => row.page);
+  // A page whose server gave up drawing its body and left it to the browser shows visitors text its HTML lacks
+  // (designpine, 21st batch: the article only in <noscript>). Those are drawn too, so the AI reads what a visitor reads.
+  const client = open.filter(page => !shells.includes(page) && clientDrawn(page.html)).slice(0, Math.max(0, clientLimit));
+  return [...shells, ...client];
 }
+
+// Signs that the body is drawn in the browser, not in the HTML: a React boundary the server bailed out of
+// (<!--$!--> with a client-render template) or a <noscript> holding a real body of text.
+export function clientDrawn(html = '') {
+  const text = String(html);
+  if (/<!--\$!-->/u.test(text) || /BAILOUT_TO_CLIENT_SIDE_RENDERING/u.test(text)) return true;
+  for (const match of text.matchAll(/<noscript\b[^>]*>([\s\S]*?)<\/noscript>/giu)) {
+    if (normalize(match[1].replace(/<[^>]+>/gu, ' ')).length >= NOSCRIPT_BODY) return true;
+  }
+  return false;
+}
+const NOSCRIPT_BODY = 400;
 
 const SHELL_CHARS = 200;
 const fetchedAiText = (html, siteChrome) => extractAiMarkdown(html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
@@ -227,7 +243,7 @@ export async function buildJudgeQueue({
   const queue = {
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
-    prompt_hash: sha256(rubric),
+    prompt_hash: sha256(rubric + '\nabsence findings stand only on the drawn page'),
     // The lines actually left out of the AI text are part of what it judged: a judgment kept from before a line was
     // let back in does not stand for the page as it is sent now.
     site_chrome_hash: sha256((site_chrome_hash ?? sha256([...siteChrome].sort().join('\n'))) + '\nleft out:\n' + [...chrome].sort().join('\n')),
@@ -299,17 +315,20 @@ export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set()
   const html = pages.filter(judgeable);
   const told = new Set((queue?.site_context?.common_lines ?? []).map(normalize));
   const chrome = toldChrome(siteChrome, queue?.site_context);
+  const queued = new Map((queue?.batches ?? []).flatMap(batch => batch.pages).map(page => [page.url, page]));
   const bodies = new Map();
   for (const page of html) {
     const url = pageUrl(page);
     const drawn = renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome);
     const full = aiBody(page, drawn, new Set());
-    const sent = new Set(aiBody(page, drawn, chrome).split('\n').map(normalize));
+    // What the AI read: the queued text when there is one (a page drawn after the review was read as its HTML).
+    const queuedText = queued.get(url)?.text_utf8?.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '');
+    const sent = new Set((queuedText ?? aiBody(page, drawn, chrome)).split('\n').map(normalize));
     const unseen = full.split('\n').map(normalize).filter(line => [...line].length >= UNSEEN_LINE && !sent.has(line) &&
       !told.has(line.replace(/^#+\s+|^[-*]\s+/u, '').trim()));
     // A page whose sent text was already whole is read again as everything a visitor sees on it.
     const whole = normalize(visibleText(seenHtml(page, drawn)));
-    bodies.set(url, { full: unseen.length ? full : whole, unseen: unseen.length });
+    bodies.set(url, { full: unseen.length ? full : whole, unseen: unseen.length, drawn: Boolean(drawn?.rendered_html || drawn?.rendered_text?.trim()) });
   }
   return bodies;
 }

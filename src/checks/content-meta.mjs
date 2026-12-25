@@ -96,6 +96,25 @@ function shownStreet(address, compactText) {
   return value.length >= 4 && compactText.includes(value);
 }
 
+// One address written two ways: 「경기도 고양시 덕양구 화정로 53-1, 501호」 in the code and 「경기 고양시 덕양구 화정로
+// 53-1 (화정동) 501호」 on the page (sumteo, 21st batch). The dong name in brackets, the postal code, the country and the
+// long or short province name are left out before the two are compared.
+const PROVINCES = [['서울특별시', '서울'], ['부산광역시', '부산'], ['대구광역시', '대구'], ['인천광역시', '인천'], ['광주광역시', '광주'],
+  ['대전광역시', '대전'], ['울산광역시', '울산'], ['세종특별자치시', '세종'], ['경기도', '경기'], ['강원특별자치도', '강원'], ['강원도', '강원'],
+  ['충청북도', '충북'], ['충청남도', '충남'], ['전북특별자치도', '전북'], ['전라북도', '전북'], ['전라남도', '전남'], ['경상북도', '경북'],
+  ['경상남도', '경남'], ['제주특별자치도', '제주']];
+export function addressCore(value) {
+  let text = String(value ?? '').normalize('NFKC').replace(/\([^)]*\)/gu, ' ').replace(/\b\d{5}\b/gu, ' ')
+    .replace(/대한민국|\bkorea\b|\bkr\b/giu, ' ');
+  for (const [long, short] of PROVINCES) text = text.replaceAll(long, short);
+  return text.toLowerCase().replace(/[\p{P}\p{Z}\s]+/gu, '');
+}
+export function sameAddress(visible, claim) {
+  const a = addressCore(visible);
+  const b = addressCore(claim);
+  return a.length >= 6 && b.length >= 6 && (a === b || a.endsWith(b) || b.endsWith(a));
+}
+
 function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
   const seen = visibleFacts(html);
   const text = visibleText(html);
@@ -139,6 +158,7 @@ function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
           // where this page lists other addresses (branches, partners, venues).
           if (key === 'address' && siteAddresses.some(visible => visible.includes(claim) || claim.includes(visible))) return false;
           if (key === 'address' && shownStreet(node.address, compactText)) return false;
+          if (key === 'address' && observations.some(visible => sameAddress(visible, value))) return false;
           return !actual.some(visible => visible === claim ||
             (key === 'address' && (visible.includes(claim) || claim.includes(visible))) ||
             (key === 'name' && sameName(visible, claim)) ||

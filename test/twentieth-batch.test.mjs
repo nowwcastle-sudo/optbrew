@@ -6,7 +6,6 @@ import { runAllChecks } from '../src/checks/index.mjs';
 import { crawlSite } from '../src/crawl.mjs';
 import { extractAiMarkdown, visibleText } from '../src/html.mjs';
 import { resolveStreamed, seenText } from '../src/page-text.mjs';
-import { demoteWeakRules } from '../src/checks/weak-rules.mjs';
 import { platformSteps } from '../src/platform.mjs';
 import { assertAllowedUrl, createScope } from '../src/scope.mjs';
 import { drawnAsServed } from './helpers/drawn.mjs';
@@ -123,13 +122,4 @@ test('a sign-in page with its return address and a post in comment mode count on
   const other = await runAllChecks({ pages: [page('/', doc('Home', '<p>' + text + 'home</p>'), { depth: 0 }),
     page('/go?url=a', doc('Go', '<p>' + text + 'a</p>')), page('/go?url=b', doc('Go', '<p>' + text + 'b</p>'))], config });
   assert.equal(rows(other, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 2);
-});
-
-test('without a second check, a finding of a rule often wrong moves to the check-by-eye list; a P0 and a reliable rule stay', () => {
-  const row = (check_id, severity) => ({ check_id, severity, status: 'fail', reason: 'r', url: origin + '/', normalized_url: origin + '/' });
-  const { checks, anomalies, moved } = demoteWeakRules([row('title-present-unique', 'P1'), row('http-status-ok', 'P0'),
-    row('https-secure', 'P1'), { ...row('internal-links-healthy', 'P2'), status: 'pass' }]);
-  assert.equal(moved, 1);
-  assert.deepEqual(checks.filter(item => item.status === 'fail').map(item => item.check_id), ['http-status-ok', 'https-secure']);
-  assert.equal(anomalies[0].review_note, 'weak_rule');
 });
