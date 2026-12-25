@@ -51,6 +51,7 @@ export const messages = {
     static_noindex_intent_unverified: '정적 문서에 noindex 표시가 있습니다. 제외 의도와 운영 사이트 색인은 확인하지 못했습니다.',
     static_preview_no_live_evidence: '정적 파일만으로는 운영 상태를 확인할 수 없습니다.',
     broken_link: '선택한 범위에 연결 경로가 없습니다.',
+    removed_post_link: '지운 글로 가는 링크 — 열면 「글이 존재하지 않습니다」 알림만 뜨고 다른 쪽으로 넘어감. 링크를 지우거나 지금 있는 글로 바꾸세요',
     javascript_link: '자바스크립트 전용 링크의 확인이 필요합니다.',
     malformed_link: '링크 주소 형식이 올바르지 않습니다.',
     competitor_fetch_failed: '경쟁 사이트를 가져오지 못함', timeout: '요청 시간 초과',

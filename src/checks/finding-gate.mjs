@@ -12,7 +12,7 @@
 import { normalizeUrl } from '../crawl.mjs';
 import { headingOutline, htmlElements, titleText } from '../html.mjs';
 import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
-import { adminLogin, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
+import { adminLogin, alertExitPage, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
 
 // Checks whose findings were never once confirmed on sites optbrew had not seen (2026-12 validation, 8th and 9th
 // batches: every finding judged unclear). They go to the "check by eye" list, not the fix list or the score, until
@@ -22,8 +22,10 @@ export const REVIEW_ONLY_CHECKS = Object.freeze(['naver-channels-marked', 'sitem
 // not rank on heading order, so it is worth a look, not a fix. A page with no H1 stays on the fix list.
 // A lazy picture read as the largest element on a page whose fonts or stylesheets were not loaded (13th batch:
 // the heading visitors see in a web font was larger) is worth a look, not a fix.
+// An article that has its datePublished and lacks only dateModified (12th and 16th batches: never edited posts, judged
+// unclear) is worth a look, not a fix: Google lists dateModified as recommended, and a post never changed has none.
 export const REVIEW_ONLY_REASONS = Object.freeze({ 'heading-h1-structure': ['heading_level_skipped'],
-  'lcp-image-eager': ['lcp_image_lazy_styles_unloaded'] });
+  'lcp-image-eager': ['lcp_image_lazy_styles_unloaded'], 'content-dates-present': ['date_modified_missing'] });
 const reviewOnly = row => REVIEW_ONLY_CHECKS.includes(row.check_id) ||
   (REVIEW_ONLY_REASONS[row.check_id] ?? []).includes(row.reason);
 
@@ -92,6 +94,9 @@ function screenGate(row, screen) {
   return screen.drawn.size && !screen.linksAdded ? row : { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
 }
 
+// Kept on an alert-and-leave page: whether it is served safely, and whether it answers at all.
+const ALERT_PAGE_KEEP = ['https-secure', 'http-status-ok'];
+
 // What a customer never sees: https stays, since a password sent over plain http is a real risk wherever it is typed.
 const BACK_OFFICE_KEEP = ['https-secure'];
 
@@ -151,6 +156,8 @@ function gateRows(checks, pages) {
     const page = byKey.get(row.normalized_url);
     if (office.has(row.normalized_url) && !BACK_OFFICE_KEEP.includes(row.check_id)) return exempt(row, 'back_office_page');
     const html = page && isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400;
+    // An alert-and-leave page (a removed post's notice) is a message, not a page: the link to it is what is wrong.
+    if (html && alertExitPage(page) && !ALERT_PAGE_KEEP.includes(row.check_id)) return exempt(row, 'alert_exit_page');
     const noindex = html && indexingDirectives(page).noindex;
     if (row.check_id === 'index-meta-noindex' && noindex && loginPage(page)) return exempt(row, 'login_page_noindex');
     if (intentional.has(row.normalized_url) && INDEX_ONLY_CHECKS.includes(row.check_id)) return exempt(row, 'excluded_from_search');

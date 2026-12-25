@@ -51,6 +51,7 @@ export const messages = {
     static_noindex_intent_unverified: 'Noindex is present in the static markup. Intended exclusion and live indexing are unverified.',
     static_preview_no_live_evidence: 'Static files cannot verify this live behavior.',
     broken_link: 'Linked route is missing in the selected scope',
+    removed_post_link: 'Link to a removed post: it opens only a "post does not exist" alert and moves away. Remove the link or point it at a current post',
     javascript_link: 'JavaScript-only link requires review',
     malformed_link: 'Malformed link target',
     competitor_fetch_failed: 'Competitor could not be fetched', timeout: 'Request timed out',

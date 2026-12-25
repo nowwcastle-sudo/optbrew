@@ -1,7 +1,7 @@
 import { emailProtectionHref, normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
-import { canonicalToHome, challengeBody, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
+import { canonicalToHome, challengeBody, removedNotice, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -175,6 +175,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       const final = record ? normalizeUrl(pageUrl(record)) : key;
       if (final !== normalizeUrl(url)) incoming.add(final);
       if (broken(record)) issues.push({ reason: 'broken_link', href: key, status: record.status });
+      // A removed post answers 200 with only an alert ("the post does not exist"): to a visitor the link leads nowhere.
+      else if (record && isHtml(record) && removedNotice(record)) issues.push({ reason: 'removed_post_link', href: key, status: record.status });
     }
     pageLinks.set(page, issues);
   }
@@ -268,7 +270,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         add(id, page, serverError || denied.length ? 'fail' : unknown ? 'unknown' : 'pass',
           serverError ? 'robots_unreachable' : pageDenied ? 'robots_disallowed' : denied.length ? 'robots_resources_blocked' :
             unknown ? 'robots_unavailable' : null,
-          denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null,
+          denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources),
+            blocked_rules: [...new Set(denied.flatMap(bot => pageDenied ?
+              matrix[bot].matched_rules.filter(rule => rule.type === 'disallow').map(rule => rule.path) : matrix[bot].blocked_resource_rules))] } : null,
           !serverError && denied.length && (!pageDenied || minor) ?
             { severity: pageDenied && customerPage(url, page.html) ? 'P1' : 'P2' } : undefined);
       }

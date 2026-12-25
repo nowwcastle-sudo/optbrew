@@ -101,11 +101,15 @@ export function evaluateRobotsMatrix({ robotsText, url, resourceUrls = [], engin
     const training = trainingAgents.includes(agent);
     const engine = agent === 'googlebot' ? 'google' : agent === 'yeti' ? 'naver' : 'ai';
     const page = evalRobots(doc, agent, target.pathname + target.search);
+    // The Disallow lines that block those files, so a fix names the real line (Disallow: /skin/), not the page's path.
+    const blocked_rules = new Set();
     const blocked_resources = agent === 'yeti' ? [...resources].filter(value => {
       const resource = new URL(value);
-      return !evalRobots(doc, agent, resource.pathname + resource.search).allowed;
+      const verdict = evalRobots(doc, agent, resource.pathname + resource.search);
+      if (!verdict.allowed) for (const rule of verdict.matched_rules) if (rule.type === 'disallow') blocked_rules.add(rule.path);
+      return !verdict.allowed;
     }) : [];
-    return [agent, { ...page, blocked_resources, severity: training || agent === '*' ? 'info' : engine === 'ai' ? 'P1' : 'P0',
+    return [agent, { ...page, blocked_resources, blocked_resource_rules: [...blocked_rules], severity: training || agent === '*' ? 'info' : engine === 'ai' ? 'P1' : 'P0',
       applicable: !training && agent !== '*' && engines.includes(engine) }];
   });
   return Object.fromEntries(rows);

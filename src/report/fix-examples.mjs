@@ -73,8 +73,21 @@ const SHARED_SHELL = {
 };
 const ADDRESS_TAGS = { 'canonical-consistent': true, 'naver-og-complete': 'og:url' };
 
-export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell } = {}) {
+// The robots.txt line the check found. When only the page's stylesheets or scripts are blocked, the line to change
+// blocks those files (Disallow: /skin/), and the page itself has no line to delete.
+const ROBOTS_RULE = {
+  ko: { page: rules => 'robots.txt에서 이 페이지를 막는 줄(' + rules + ')을 지웁니다',
+    resources: rules => 'robots.txt에서 이 페이지의 스타일·스크립트 파일을 막는 줄(' + rules + ')을 지우거나, 그 파일들만 Allow 줄로 엽니다' },
+  en: { page: rules => 'delete the robots.txt line that blocks this page (' + rules + ')',
+    resources: rules => 'delete the robots.txt line that blocks this page\'s stylesheets and scripts (' + rules + '), or open just those files with an Allow line' },
+};
+
+export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell, robotsRules, robotsResourcesOnly } = {}) {
   if (checkId === 'html-lang-declared' && language) return LANG_EXAMPLE[lang === 'ko' ? 'ko' : 'en'](language === 'zh' ? 'zh-CN' : language);
+  if (/^robots-allow-/.test(checkId) && robotsRules?.length) {
+    const text = ROBOTS_RULE[lang === 'ko' ? 'ko' : 'en'][robotsResourcesOnly ? 'resources' : 'page'](robotsRules.map(rule => 'Disallow: ' + rule).join(', '));
+    return checkId === 'robots-allow-ai-search' ? text + (lang === 'ko' ? '. AI 검색에서 빼려던 것이면 그대로 둡니다' : ', unless you meant to keep it out of AI search') : text;
+  }
   const shell = sharedShell && ADDRESS_TAGS[checkId] ? SHARED_SHELL[lang === 'ko' ? 'ko' : 'en'] : null;
   if (shell && checkId === 'canonical-consistent') return fillAddress(shell, page, lang);
   if (shell) {

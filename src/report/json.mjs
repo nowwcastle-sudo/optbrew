@@ -144,11 +144,15 @@ export function reasonSummary(checks = [], check_id, lang) {
   const host = checks.find(item => item.check_id === check_id && item.status === 'fail' && item.reason === 'host_duplicate');
   if (check_id === 'canonical-consistent' && host) {
     const pair = (host.url ?? host.normalized_url) + ', ' + host.evidence?.duplicate_url;
-    const others = checks.some(item => item.check_id === check_id && item.status === 'fail' && item.reason !== 'host_duplicate');
+    const rest = checks.filter(item => item.check_id === check_id && item.status === 'fail' && item.reason !== 'host_duplicate');
+    const toHome = new Set(rest.filter(item => item.reason === 'canonical_to_home').map(item => item.url ?? item.normalized_url)).size;
     return (lang === 'ko'
       ? '같은 홈페이지가 두 주소로 열립니다: ' + pair + '. 한쪽 주소를 다른 쪽으로 301 이동시키세요(호스팅·도메인 관리 화면의 「www 연결」·「리다이렉트」 설정). 그게 어려우면 두 주소의 canonical이 같은 한 주소를 가리키게 하세요.'
       : 'The same home page opens at two addresses: ' + pair + '. Redirect one to the other with a 301 (the hosting or domain settings, "www" or "redirect"), or make both canonicals point to one address.') +
-      (others ? (lang === 'ko' ? ' 다른 페이지의 대표 주소 표시도 아래 목록대로 고치세요.' : ' Fix the other pages\' canonical tags as listed too.') : '');
+      (toHome ? (lang === 'ko'
+        ? ' 이와 따로, 다른 페이지 ' + toHome + '개의 canonical이 홈 주소를 가리킵니다. 그 페이지들은 검색에서 홈으로 합쳐집니다. 페이지마다 canonical에 자기 주소를 넣으세요(공통 머리글에 홈 주소 한 줄을 넣지 마세요).'
+        : ' Separately, ' + toHome + ' other pages name the home page as canonical, so search engines fold them into it. Give each page its own address as canonical (not one home-page line in a shared header).')
+        : rest.length ? (lang === 'ko' ? ' 다른 페이지의 대표 주소 표시도 아래 목록대로 고치세요.' : ' Fix the other pages\' canonical tags as listed too.') : '');
   }
   if (check_id === 'index-meta-noindex' && row?.reason === 'noindex_in_sitemap' &&
       checks.every(item => item.check_id !== check_id || item.status !== 'fail' || item.reason === 'noindex_in_sitemap')) {
@@ -162,6 +166,16 @@ export function reasonSummary(checks = [], check_id, lang) {
     return lang === 'ko'
       ? '사이트맵에는 있지만 사이트의 메뉴·목록 어디에서도 링크하지 않는 페이지가 있습니다. 손님과 검색엔진이 찾을 수 있게 관련 메뉴나 목록에서 링크하세요. 일부러 숨긴 페이지면 사이트맵에서 빼세요.'
       : 'Some pages are in the sitemap but no menu or list on the site links to them. Link them from a related menu or list so visitors and search engines find them, or take them out of the sitemap if they are hidden on purpose.';
+  }
+  // A link to a removed post opens only an alert: name the posts, since the page list shows only where the links are.
+  const removed = [...new Set(checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail')
+    .flatMap(item => (item.evidence?.issues ?? []).filter(issue => issue.reason === 'removed_post_link').map(issue => issue.href)))];
+  const linkIssues = checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail').flatMap(item => item.evidence?.issues ?? []);
+  if (check_id === 'internal-links-healthy' && removed.length && linkIssues.every(issue => issue.reason === 'removed_post_link')) {
+    const list = removed.slice(0, 5).join(', ') + (removed.length > 5 ? ' …' : '');
+    return lang === 'ko'
+      ? '지운 글로 가는 링크가 있습니다: ' + list + '. 이 주소를 열면 「글이 존재하지 않습니다」 알림만 뜨고 목록으로 넘어갑니다. 아래 페이지에서 이 링크를 지우거나 지금 있는 글로 바꾸세요.'
+      : 'Links point to removed posts: ' + list + '. Those addresses open only a "post does not exist" alert and move to the list. Remove these links from the pages below or point them at current posts.';
   }
   if (check_id !== 'sitemap-lastmod') return null;
   const { urls, dated } = row?.evidence ?? {};
@@ -211,6 +225,24 @@ function exampleLanguage(checks, urls = []) {
   return row?.evidence?.language ? { example_language: row.evidence.language } : {};
 }
 
+// A canonical example names a page whose own tag is wrong. The home page found at both www and bare addresses is fixed
+// by a redirect, so when other pages fail too the example is one of theirs: an example naming the home page, pasted
+// into a shared header, would point every page at the home page.
+function ownCanonicalExample(checks, urls = []) {
+  const failing = new Map(checks.filter(item => item.check_id === 'canonical-consistent' && item.status === 'fail')
+    .flatMap(item => [item.url, item.normalized_url].filter(Boolean).map(key => [key, item.reason])));
+  return urls.find(url => failing.has(url) && failing.get(url) !== 'host_duplicate') ?? urls[0];
+}
+
+// The robots.txt lines that block the example page, or only its stylesheets and scripts, so the example names the
+// line that is really there instead of a guess built from the page's path.
+function robotsRules(checks, checkId, urls = []) {
+  const row = checks.find(item => item.check_id === checkId && item.status === 'fail' && [item.url, item.normalized_url].includes(urls[0]));
+  const rules = row?.evidence?.blocked_rules;
+  if (!rules?.length) return {};
+  return { robots_rules: rules.slice(0, 5), ...(row.reason === 'robots_resources_blocked' ? { robots_resources_only: true } : {}) };
+}
+
 // The example names what its own page lacks; when pages lack different keys each address carries its own list.
 function ogTags(checks, urls = []) {
   const byUrl = ogMissingByUrl(checks);
@@ -247,12 +279,14 @@ export function buildReportJson({
   const reportClusters = clusters.map(({ id, check_id, cluster_id, severity, roi_score, affected_urls, fix_spec }) => {
     const lens = CHECK_CATALOG[check_id]?.lenses[0] ?? 'ai';
     const steps = site_platform && platformSteps(site_platform, check_id, 'ko');
-    const example_url = affected_urls?.length ? servedAt.get(affected_urls[0]) ?? affected_urls[0] : undefined;
+    const first = check_id === 'canonical-consistent' ? ownCanonicalExample(checks, affected_urls) : affected_urls?.[0];
+    const example_url = first ? servedAt.get(first) ?? first : undefined;
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
       ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
       ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } : {}),
       ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
+      ...(/^robots-allow-/.test(check_id) ? robotsRules(checks, check_id, affected_urls) : {}),
       ...(['canonical-consistent', 'naver-og-complete'].includes(check_id) && sharedShell(pages, example_url) ? { shared_shell: true } : {}),
       ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
         item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),

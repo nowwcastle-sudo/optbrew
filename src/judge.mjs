@@ -44,6 +44,9 @@ const rubric = [
   'Tabs or panels shown one at a time (a timetable per route, a menu per day) are separate lists: do not add them up',
   '  or call two of them contradictory.',
   'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
+  'A card or list item that previews another page (a related post, "other works", "more articles": a title or summary',
+  '  that links to its own page) belongs to that page. Do not judge or quote its claims or dates here: judge this',
+  '  page\'s own content.',
 ].join('\n');
 // An AI verdict's weight in the problem list. Outdated or unsupported content misleads customers: urgent (P1).
 // A missing byline or an answer that is hard to find is worth fixing, not urgent (P2).
