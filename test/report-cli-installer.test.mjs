@@ -699,7 +699,7 @@ test('installer refuses linked ancestors and all Windows project-scope commands 
 
 test('command-specific help is safe and useful without starting a session', async () => {
   const options = { transport: { request() { throw new Error('help must not request a website'); } } };
-  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['monitor','--help'], ['install','--help']]) {
+  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['cite','--help'], ['monitor','--help'], ['install','--help']]) {
     const result = await cli(args, options);
     assert.equal(result.code, 0, args.join(' '));
     assert.equal(result.stderr, '');
