@@ -108,19 +108,22 @@ test('codex review runs light (no config.toml, skills, web search or standing in
   assert.ok(codexArgs('/tmp/answer.txt', {}, { webSearch: 'live' }).includes('web_search="live"'));
 });
 
-test('a signed-out claude is named as the reason, with what to do next, and the other batches are not sent',
-  { skip: process.platform === 'win32' && 'the fake claude is a shell-less script' }, async t => {
+test('a signed-out claude is named as the reason, with what to do next, and the other batches are not sent', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'optbrew-signedout-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // What claude -p --output-format json prints when nobody is signed in: the reason is on standard output, exit 1.
-  await writeFile(join(dir, 'claude'), '#!' + process.execPath + '\nrequire("fs").appendFileSync(__dirname + "/calls", "x");' +
-    'process.stdout.write(JSON.stringify({type:"result",is_error:true,result:"Authentication error: owner@example.com isn\'t signed in. Run /login"}));process.exit(1);\n',
-    { mode: 0o755 });
+  await writeFile(join(dir, 'fake-claude.cjs'), 'require("fs").appendFileSync(__dirname + "/calls", "x");' +
+    'process.stdout.write(JSON.stringify({type:"result",is_error:true,result:"Authentication error: owner@example.com isn\'t signed in. Run /login"}));process.exit(1);\n');
+  if (process.platform === 'win32') await writeFile(join(dir, 'claude.cmd'), '@"' + process.execPath + '" "%~dp0fake-claude.cjs" %*\r\n');
+  else await writeFile(join(dir, 'claude'), '#!' + process.execPath + '\nrequire(__dirname + "/fake-claude.cjs");\n', { mode: 0o755 });
+  const env = { ...process.env };
+  delete env.Path;
+  env.PATH = dir + delimiter + dirname(process.execPath) + delimiter + (process.env.PATH ?? process.env.Path ?? '');
   const batches = Array.from({ length: 6 }, (_, i) => ({ batch_id: 'b0' + (i + 1),
     pages: [{ url: 'https://a.test/' + i, units: ['answer_clarity'], evidence_sha256: 'h' + i, text_utf8: 'x' }] }));
   const lines = [];
   const result = await runJudge({ queue: { eval_version: 'v', rubric: 'r', batches }, runner: 'claude', concurrency: 1,
-    env: { PATH: dir + ':' + dirname(process.execPath) }, onBatch: (batch, failed, outcome) => lines.push(outcome) });
+    env, onBatch: (batch, failed, outcome) => lines.push(outcome) });
   assert.equal((await readFile(join(dir, 'calls'), 'utf8')).length, 1);
   assert.equal(result.stopped, 'auth');
   assert.equal(result.failures.length, 6);
