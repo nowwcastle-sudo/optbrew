@@ -21,10 +21,15 @@ export function renderChecks({ pages, rendered }) {
     const rawChars = record?.rawChars ?? page.rawChars ?? visibleText(page.html).length;
     const renderedDomChars = record?.rendered_dom_chars ?? record?.renderedDomChars ?? page.rendered_dom_chars;
     const reason = renderContentLoss(rawChars, renderedChars, renderedDomChars);
-    const check = result('render-content-loss', page, reason ? 'fail' : 'pass', reason, {
-      rawChars, renderedChars, ...(Number.isFinite(renderedDomChars) ? { renderedDomChars } : {}),
-    });
-    if (reason) anomalies.push(check);
+    const evidence = { rawChars, renderedChars, ...(Number.isFinite(renderedDomChars) ? { renderedDomChars } : {}) };
+    // Text in the delivered HTML that the drawn page no longer shows is often a template, a hidden tab or a closed menu,
+    // and search engines already read the HTML: the owner should look, but it is no problem to fix.
+    // Only text that appears solely after scripts run (csr_dependency) can stay unread by crawlers.
+    const collapsed = reason === 'rendered_content_collapsed';
+    const check = collapsed
+      ? result('render-content-loss', page, 'pass', reason, evidence, { severity: 'info', applicable: false })
+      : result('render-content-loss', page, reason ? 'fail' : 'pass', reason, evidence);
+    if (reason) anomalies.push(collapsed ? result('render-content-loss', page, 'fail', reason, evidence) : check);
     // The browser names the element it painted as largest; lazy loading that image delays the paint itself.
     const element = record?.lcp_element;
     if (element?.tag === 'img') {

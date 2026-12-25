@@ -15,15 +15,16 @@ const rubric = [
   'claim_support: Material claims have concrete supporting evidence.',
   '  pass: claims such as numbers, results, rankings or credentials come with concrete support on the page',
   '  (figures, names, dates, sources), or the page makes no such claim. partial or fail: name the claim that has none.',
+  '  Ordinary praise (best quality, premium, trusted) is not a material claim: pass it.',
   'freshness_truth: Date-sensitive claims are current and consistent with confirmed facts.',
   '  Judge only from the page text, today\'s date and the owner\'s confirmed facts. It is a problem only when',
   '  (date_passed) the page presents something as current or upcoming whose date is before today,',
   '  (contradicts_site) it contradicts another statement on these pages, or',
   '  (contradicts_owner_fact) it contradicts a confirmed fact from the owner.',
   '  A date that is today or later passes. Having no source to check a statement against is not a problem: pass.',
-  '  A news, blog or notice post that shows its own publish date more than a year before today is an archive record:',
-  '  an event, deadline or plan it describes as upcoming relative to that publish date is history, not presented as',
-  '  current, so it passes unless the page or the site presents it as still open today.',
+  '  A dated news, blog or notice post (a meeting, recruitment, event or deadline announced on a board) is a record:',
+  '  once its date has passed it is history, not presented as current, however recent, so it passes unless the page',
+  '  itself presents it as still open today (labelled open or in progress, or listed among current items).',
   '  For fail or partial set "basis" to date_passed, contradicts_site or contradicts_owner_fact and name in the',
   '  reason the date or the statement it conflicts with.',
   'source_transparency: Publication, authorship, and evidence sources are identifiable.',
@@ -40,6 +41,11 @@ const rubric = [
 export const UNIT_SEVERITY = Object.freeze({ answer_clarity: 'P2', claim_support: 'P1', freshness_truth: 'P1', source_transparency: 'P2' });
 export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
+// An error page (404, 500) shows the server's error template, not the owner's content: nothing there to review.
+const judgeable = page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400;
+// Only an outdated statement misleads a customer the way a wrong fact does. The other units weigh how well a page
+// argues or explains, where a reader can fairly disagree: their worst verdict is advice to polish, not a problem.
+const ADVISORY_UNITS = new Set(['answer_clarity', 'claim_support', 'source_transparency']);
 const digest = /^[a-f0-9]{64}$/;
 const status = new Set(['pass', 'fail', 'partial', 'unknown']);
 const identityFields = ['decoded_sha256', 'family_id', 'eval_version', 'model_id', 'prompt_hash', 'site_chrome_hash', 'slice_hash'];
@@ -74,6 +80,9 @@ function verify(entry, page, text, sent = '') {
     !FRESHNESS_BASES.includes(entry.basis)) {
     return { status: entry.verdict === 'fail' ? 'unknown' : 'pass', quote: entry.quote,
       reason: entry.verdict === 'fail' ? entry.reason ?? null : null, evidence_sha256: entry.evidence_sha256, basis_missing: true };
+  }
+  if (ADVISORY_UNITS.has(entry.unit_id) && entry.verdict === 'fail') {
+    return { status: 'partial', demoted_from: 'fail', quote: entry.quote, reason: entry.reason ?? null, evidence_sha256: entry.evidence_sha256 };
   }
   return { status: entry.verdict, ...(entry.basis && FRESHNESS_BASES.includes(entry.basis) ? { basis: entry.basis } : {}), quote: entry.quote, reason: entry.reason ?? null, evidence_sha256: entry.evidence_sha256 };
 }
@@ -191,7 +200,7 @@ export async function buildJudgeQueue({
   pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash, rendered, siteFacts,
   config = {}, judgeMode = config.judge ?? 'none', cas,
 } = {}) {
-  const html = pages.filter(isHtml);
+  const html = pages.filter(judgeable);
   const renderedTexts = renderedTextFor(rendered);
   const suppliedClusters = clusters ?? clusterPages(html);
   const membership = clusterLookup(suppliedClusters);
@@ -277,7 +286,7 @@ export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, ev
   const cached = new Map((queue.cached ?? []).map(row => [entryKey(row.url, row.unit_id), row]));
   const results = [];
   const writes = new Map();
-  for (const page of pages.filter(isHtml)) {
+  for (const page of pages.filter(judgeable)) {
     const url = pageUrl(page);
     const queued = matches.get(url);
     const omitted = skipped.get(url);
@@ -291,7 +300,7 @@ export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, ev
       const verified = omitted ? { status: 'unknown', reason: omitted.reason } :
         !versionMatches ? { status: 'unknown', reason: 'eval_version_mismatch' } :
           queued && queued.evidence_sha256 !== page.decoded_sha256 ? { status: 'unknown', reason: 'quote_mismatch' } :
-            verify(supplied, page, text, sentText(queued));
+            verify(supplied && { ...supplied, unit_id }, page, text, sentText(queued));
       results.push({ url, cluster_id: queued?.cluster_id ?? omitted?.cluster_id ?? prior?.cluster_id ?? null,
         unit_id, check_id: unit_id, plane: 'plane2', severity: UNIT_SEVERITY[unit_id] ?? 'P1', applicable: true, ...verified });
       if (cas?.putJudgment && verified.status !== 'unknown') {

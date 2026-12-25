@@ -41,6 +41,8 @@ In Claude Code you can instead add this repository as a plugin: `/plugin marketp
 
 `pulse` checks a small sample of pages in a few seconds; `audit --repo .` also maps findings to files in your checkout.
 
+`audit` and `pulse` are for checking **your own site**: they also read pages your robots.txt disallows, because a site that blocked itself by mistake is one of the problems they look for. To look at someone else's site, add `--obey-robots`; pages that site's robots.txt disallows are then not read.
+
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation
 and `report.md` for the summary. Open the single-file `report.html` for the **KO/EN toggle**,
 fix board, and Live Preview Inspector. The inspector shows Google SERP, Naver SERP,

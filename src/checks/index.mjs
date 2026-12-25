@@ -46,7 +46,7 @@ export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(def
   })])));
 
 export async function runAllChecks({
-  pages = [], robots, sitemaps = [], sitemapCoverage, discoveredCount, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
+  pages = [], robots, sitemaps = [], sitemapCoverage, discoveredCount, hostVariant, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
 } = {}) {
   const first = pages[0];
   const startUrl = config.url ?? (first && pageUrl(first));
@@ -74,7 +74,7 @@ export async function runAllChecks({
     enabled('owner-export-signal') ? ownerExportChecks({ page: first, ownerExports }) : [],
   ]);
   const checks = [
-    ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, engines, startUrl, enabled,
+    ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, hostVariant, engines, startUrl, enabled,
       crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length }),
     ...contentMetaChecks({ pages: allPages.filter(page => !accessBlocked(page)), engines, goals, enabled, only, startUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),

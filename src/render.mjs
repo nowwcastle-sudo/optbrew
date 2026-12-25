@@ -337,7 +337,7 @@ const percentile = (rows, key) => {
 export async function renderPages({
   pages = [], clusters, maxRenderPages = DEFAULT_LIMITS.maxRenderPages,
   tabConcurrency = DEFAULT_LIMITS.maxRenderTabs, env = process.env, timeoutMs = DEFAULT_LIMITS.timeoutMs,
-  scope, resolve, cas, fresh = false, alsoDraw = [],
+  scope, resolve, cas, fresh = false, alsoDraw = [], obeyRobots = false,
 } = {}) {
   const executable = findChromePath(env);
   if (!executable) return unavailable('chrome_not_found');
@@ -354,7 +354,7 @@ export async function renderPages({
   const transport = createTransport({ timeoutMs });
   const robotCache = new Map();
   async function checkRobots(url) {
-    if (targetClass !== 'competitor') return;
+    if (targetClass !== 'competitor' && !obeyRobots) return;
     if (!robotCache.has(url.origin)) {
       robotCache.set(url.origin, fetchScoped({ url: new URL('/robots.txt', url), scope: runScope, transport, resolve })
         .then(record => {
