@@ -73,3 +73,29 @@ test('bound reporting preserves only the localized safe consent-expiry recovery 
  await assert.rejects(readGooglePerformance({binding,start:'2026-12-01',end:'2026-12-07',collected_at:'2026-12-19T06:00:00Z'},unsafe),
    error=>error.message==='Read-only Google grant unavailable');
 });
+
+test('page breakdown: only the exact top-pages request passes, and an unverifiable answer is unknown, not zero', async () => {
+  const { analyticsTopPagesBody, readAnalyticsTopPages } = await import('../src/performance/google-readonly.mjs');
+  const calls = [];
+  let answer = { dimensionHeaders: [{ name: 'pagePath' }], metricHeaders: [{ name: 'screenPageViews' }],
+    rows: [{ dimensionValues: [{ value: '/menu' }], metricValues: [{ value: '9' }] }], metadata: { timeZone: 'Asia/Seoul' } };
+  const reader = createBoundGoogleReader({ binding, obtainGrant: async () => syntheticGrant, fetcher: async (url, request) => {
+    calls.push(JSON.parse(request.body));
+    return new Response(JSON.stringify(answer), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  } });
+  const window = { binding, start: '2026-12-01', end: '2026-12-10', collected_at: '2026-12-19T06:00:00Z' };
+  const pages = await readAnalyticsTopPages(window, reader);
+  assert.deepEqual([pages.state, pages.pages], ['complete', [{ path: '/menu', views: 9 }]]);
+  // Wider reads are refused before any credential is used: query strings, more rows, another host filter.
+  const exact = analyticsTopPagesBody(binding, '2026-12-01', '2026-12-10');
+  const request = body => reader({ endpoint: 'https://analyticsdata.googleapis.com/v1beta/properties/808:runReport',
+    property: binding.property, scope, method: 'POST', body });
+  for (const body of [{ ...exact, dimensions: [{ name: 'pagePathPlusQueryString' }] }, { ...exact, limit: '10000' },
+    { ...exact, dimensionFilter: gaScopeFilter({ host: 'other.example', streamId: '8081' }) }]) {
+    await assert.rejects(request(body), /binding/i);
+  }
+  assert.equal(calls.length, 1);
+  answer = { ...answer, rows: [{ dimensionValues: [{ value: 'https://evil.example/x' }], metricValues: [{ value: '9' }] }] };
+  const bad = await readAnalyticsTopPages(window, reader);
+  assert.deepEqual([bad.state, bad.pages], ['unknown', []]);
+});
