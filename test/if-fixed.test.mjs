@@ -33,6 +33,9 @@ test('the score after fixing the first three problems is projected from those pr
   const said = /먼저 볼 문제 3개\(1~3번\)를 고치면 이 검사의 기술 점수가 [\d.]+점에서 [\d.]+점이 됩니다/;
   for (const text of [renderTerminalSummary(report, { lang: 'ko' }), renderReportMarkdown(report, { lang: 'ko' }),
     renderFixesMarkdown(report, { lang: 'ko' }), renderReportHtml(report, { lang: 'ko' })]) assert.match(text, said);
+  // One problem is named without a range (it read 「1개(1~1번)」).
+  const one = { ...report, clusters: report.clusters.filter(cluster => cluster.check_id === problemsOf(report)[0].check_id) };
+  assert.match(renderTerminalSummary(one, { lang: 'ko' }), /먼저 볼 문제 1개\(1번\)를 고치면/);
   // A partial run shows no score, so it shows no score after fixing either.
   const partial = { ...report, comparison_profile: { ...report.comparison_profile, lens: 'technical' } };
   for (const text of [renderTerminalSummary(partial, { lang: 'ko' }), renderReportMarkdown(partial, { lang: 'ko' }), renderReportHtml(partial, { lang: 'ko' })])

@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
-import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
-import { aiFindings, aiFindingsHeading, verdictLabel } from './ai-findings.mjs';
+import { isUrgent, problemChanges, problemSource, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
+import { aiEvidence, verdictLabel } from './ai-findings.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -113,7 +113,16 @@ function customerPaths(report, lang) {
   return [...lines, ''];
 }
 
-function readinessLine(state, lang, problemCount = 0) {
+// The sentence the AI quoted and why, with the page as a link-safe route.
+function mdEvidence(row, report, lang) {
+  const ko = lang === 'ko';
+  return (row.quote ? (ko ? 'AI가 찾은 문장: 「' : 'Sentence the AI found: "') + literal(row.quote) + (ko ? '」' : '"') + ' · ' : '') +
+    route(row.url, report) + (row.reason ? (ko ? ' · 이유: ' : ' · Why: ') + literal(row.reason) : '');
+}
+
+function readinessLine(state, lang, problemCount = 0, urgentCount = 0) {
+  if (state === 'ready' && urgentCount) return lang === 'ko' ? '기술 항목에는 급한 문제가 없지만, 기술 점수 밖 검사(AI 내용 검사 등)에서 급한 문제 ' + urgentCount + '가지를 찾았습니다. 아래 목록 위쪽부터 보세요.' :
+    'The technical checks have no urgent problem, but checks outside the technical score (such as the AI content review) found ' + urgentCount + '. Start at the top of the list below.';
   if (state === 'ready' && problemCount) return lang === 'ko' ? '「매우 급함」·「급함」 문제는 없습니다. 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' :
     'No urgent or important problem. The improvements below are worth doing when there is time.';
   const ko = { ready: '이번에 본 페이지는 기술 기준을 모두 충족했습니다.', needs_work: '고치면 좋은 항목이 있습니다. 아래 목록의 위쪽부터 보세요. 할 일 목록은 fixes.md에 있습니다.',
@@ -121,19 +130,6 @@ function readinessLine(state, lang, problemCount = 0) {
   const en = { ready: 'The checked pages meet the technical criteria.', needs_work: 'Some items are worth fixing. Start at the top of the list below; the to-do list is fixes.md.',
     blocked: 'An urgent problem (P0) can keep pages out of search, or too much was unchecked to judge. Start with the urgent items.' };
   return (lang === 'ko' ? ko : en)[state] ?? '';
-}
-
-// The AI content review rows that need work, placed next to the problem list: name, page, quoted sentence, reason.
-function aiFindingsMarkdown(report, m, lang, withFix = false) {
-  const rows = aiFindings(report);
-  if (!rows.length) return [];
-  const ko = lang === 'ko';
-  return ['', '## ' + aiFindingsHeading(rows.length, lang), '', ...rows.flatMap(row => [
-    '- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** (' + verdictLabel(row.status, lang) + ') · ' + route(row.url, report),
-    ...(row.quote ? ['  - ' + (ko ? '문제 문장' : 'Sentence') + ' · ' + literal(row.quote)] : []),
-    ...(row.reason ? ['  - ' + (ko ? '이유' : 'Why') + ' · ' + literal(row.reason)] : []),
-    ...(withFix && m.checks[row.unit_id]?.[1] ? ['  - ' + (ko ? '고치는 법' : 'How to fix') + ' · ' + m.checks[row.unit_id][1]] : []),
-  ])];
 }
 
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
@@ -145,7 +141,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
       lang === 'ko' ? '그 첫 화면을 검사한 원자료(그 화면의 점수 포함)는 기록용으로 report.json에만 남겼습니다. 사이트 점수가 아니니 쓰지 마세요.' : 'The raw record of that first screen (its score included) is kept in report.json for the record only; it is not the site score.', ''] :
-      ['## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang, problems.length), ''])];
+      ['## ' + m.readiness + ' · ' + readinessText(report, lang, m), '', readinessLine(report.ship_readiness, lang, problems.length, problems.filter(isUrgent).length), ''])];
   if (report.entry_gate) return finish(lines);
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
@@ -209,9 +205,10 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     const samples=urls.length ? ' · ' + urls.slice(0,3).map(url=>route(url,report)).join(', ') + (rest>0?' (+'+rest+')':'') : '';
     lines.push((index + 1) + '. **' + m.severities[problem.severity] + '** — ' + checkTitle(problem,m) + ' — ' + checkSummary(problem,m,lang) +
       ' (' + (lang === 'ko' ? m.affected + ' ' + urls.length + '개' : urls.length + ' ' + m.affected) + samples + ')');
+    for (const row of aiEvidence(report, problem.check_id).slice(0, 3)) lines.push('   - ' + mdEvidence(row, report, lang));
   }
   if (ifFixedNote(report, lang)) lines.push('', '> ' + ifFixedNote(report, lang));
-  lines.push(...aiFindingsMarkdown(report, m, lang));
+  if (problems.length && outsideScoreNote(problems, lang)) lines.push('', '> ' + outsideScoreNote(problems, lang).replace(/^이 중 /, '목록 중 ').replace(/^(\d+) of them/, '$1 of these problems'));
   const exclusions = report.search_exclusions ?? [];
   if (exclusions.length) {
     lines.push('', '## ' + m.searchExclusions + ' (' + exclusions.length + ')', '', m.searchExclusionsIntro, '',
@@ -241,11 +238,10 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   if (report.semantic_judgments?.length) {
     lines.push('', '## ' + m.semanticJudgments, '');
     const notables = report.semantic_judgments.filter(row => row.status !== 'pass');
-    // Rows to fix are already listed next to the problems; here only the passes are summarized.
-    const sample = notables.length ? [] : report.semantic_judgments.slice(0, 12);
+    const sample = notables.length ? notables : report.semantic_judgments.slice(0, 12);
     for (const row of sample) {
       lines.push('- **' + literal(verdictLabel(row.status, lang)) + '** · ' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + ' · ' +
-        route(row.url,report) + (row.quote ? ' · ' + (lang === 'ko' ? '근거 문장 ' : 'quote ') + literal(row.quote) : '') +
+        route(row.url,report) + (row.quote ? ' · ' + (lang === 'ko' ? '인용 문장 ' : 'quote ') + literal(row.quote) : '') +
         (row.reason ? ' · ' + (lang === 'ko' ? '이유 ' : 'why ') + literal(row.reason) : ''));
     }
     const passedCount = report.semantic_judgments.filter(row => row.status === 'pass').length;
@@ -281,6 +277,11 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   for (const [index, problem] of problems.entries()) {
     const urls = problem.affected_urls;
     lines.push('### ' + (index + 1) + '. ' + checkTitle(problem,m) + ' — ' + m.severities[problem.severity], '', checkSummary(problem,m,lang), '');
+    const source = problemSource(problem.check_id);
+    if (source !== 'technical') lines.push('- ' + (ko ? '기술 점수에 들어가지 않는 문제입니다 (' + (source === 'content' ? 'AI 내용 검사' : '실제 방문자 속도 자료') + ')'
+      : 'Does not count in the technical score (' + (source === 'content' ? 'AI content review' : 'real-visitor speed data') + ')'));
+    const found = aiEvidence(report, problem.check_id);
+    if (found.length) lines.push('- ' + (ko ? 'AI가 찾은 문장과 이유' : 'What the AI found and why'), ...found.slice(0, 10).map(row => '  - ' + mdEvidence(row, report, lang)));
     const steps = ko ? problem.platform_steps_ko : problem.platform_steps_en;
     if (steps) lines.push('- ' + (ko ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
     else if (isHostSetting(problem.check_id)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
@@ -303,7 +304,6 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
-  lines.push(...aiFindingsMarkdown(report, m, lang, true));
   return finish(lines);
 }
 

@@ -6,9 +6,9 @@ import { VERSION } from '../config.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
-import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
-import { aiFindings, aiFindingsHeading, verdictLabel } from './ai-findings.mjs';
+import { problemChanges, problemSource, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
+import { aiEvidence, evidenceLine, verdictLabel } from './ai-findings.mjs';
 
 function viewer() {
   'use strict';
@@ -169,9 +169,9 @@ function viewer() {
   function liveSummaryFor(stepId) {
     const isKo = lang === 'ko';
     if (stepId === 'verdict') {
-      const status = m[report.ship_readiness] ?? m.unknown;
+      const status = report.readiness_text?.[lang] ?? m[report.ship_readiness] ?? m.unknown;
       const p0 = report.p0_fail_count ?? 0;
-      const p1 = report.p1_fail_count ?? 0;
+      const p1 = (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
       const lcp = report.render?.lab_cwv?.lcp_ms;
       const lcpPart = lcp == null ? '' : ' · Lab LCP ' + Math.round(lcp) + 'ms';
       return isKo ? '이 사이트 현황: ' + status + ' · 매우 급함 ' + p0 + '건 · 급함 ' + p1 + '건' + lcpPart :
@@ -569,7 +569,7 @@ function viewer() {
     }
     const readiness = report.ship_readiness;
     const readyBar = el('p', null, 'readiness ' + readiness);
-    readyBar.append(el('span', m.readiness + ' · ' + (report.entry_gate ? report.entry_gate.status[lang] : m[readiness] ?? m.unknown)));
+    readyBar.append(el('span', m.readiness + ' · ' + (report.entry_gate ? report.entry_gate.status[lang] : report.readiness_text?.[lang] ?? m[readiness] ?? m.unknown)));
     if (report.entry_gate) readyBar.className = 'readiness blocked';
     const readyDot = helpDot('readiness', m.readiness);
     if (readyDot) readyBar.append(readyDot);
@@ -581,7 +581,7 @@ function viewer() {
     const clsGrade = lab?.cls == null ? null : lab.cls <= 0.1 ? [m.grades.clsGood, 'passed'] :
       lab.cls <= 0.25 ? [m.grades.clsWarn, 'partial'] : [m.grades.clsPoor, 'failed'];
     const p0Count = report.entry_gate ? '—' : report.p0_fail_count ?? 0;
-    const p1Count = report.entry_gate ? '—' : report.p1_fail_count ?? 0;
+    const p1Count = report.entry_gate ? '—' : (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
     telemetry.append(
       metric(ui.crawled, report.pages.length, '', '', 'crawled'),
       metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
@@ -761,6 +761,12 @@ function viewer() {
     );
     content.append(el('h3', m.checks[fix.check_id]?.[0] ?? fix.check_id),
       el('p', fix['summary_' + lang], 'fix-summary'), metadata);
+    if (fix.score_note) content.append(el('p', fix.score_note[lang], 'muted'));
+    if (fix.ai_evidence?.length) {
+      const found = el('ul', null, 'customer-path-list');
+      for (const item of fix.ai_evidence) found.append(el('li', item[lang]));
+      content.append(found);
+    }
     const platformSteps = fix['platform_steps_' + lang];
     const how = howTo[fix.check_id]?.[lang];
     if (how && !(platformSteps && report.site_platform)) content.append(el('p', how, 'fix-summary'));
@@ -853,16 +859,6 @@ function viewer() {
       severity, value => { severity = value; filter(); }), count);
     panel.append(el('p',lang==='ko'?'링크 오류는 이동 경로, 메타 설명은 검색 결과 안내를 확인합니다. 같은 기술 등급이어도 사업 영향은 다르며 낮은 점수가 매출 손실을 뜻하지 않습니다.':'Link failures concern navigation; description checks concern search-result information. The same technical severity does not establish equal business impact or lost sales.','plane-description'),toolbar, list);
     filter();
-    const aiRows = report.ai_view?.findings ?? [];
-    if (aiRows.length) {
-      const section = el('section', null, 'ai-findings');
-      section.append(el('h3', report.ai_view.heading[lang]), table(
-        [m.unit, ui.url, m.verdict, lang === 'ko' ? 'AI가 찾은 문장' : 'Sentence the AI found', lang === 'ko' ? '이유' : 'Why', lang === 'ko' ? '고치는 법' : 'How to fix'],
-        aiRows.map(row => [m.checks[row.unit_id]?.[0] ?? row.unit_id, link(row.url), report.ai_view.verdicts[lang][row.status] ?? row.status,
-          row.quote || '—', row.reason || '—', m.checks[row.unit_id]?.[1] ?? '—']),
-      ));
-      panel.append(section);
-    }
     const anomalies = report.sieve_anomalies ?? [];
     if (anomalies.length) {
       const sieve = el('details', null, 'sieve-panel');
@@ -1245,20 +1241,16 @@ function fallback(report, m, lang) {
     esc(m.severities[fix.severity] ?? fix.severity) + '</strong><code>' + esc(fix.id) + '</code><code>' + esc(fix.check_id) +
     '</code><span class="roi">' + esc(m.roi) + ' ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
     esc(m.checks[fix.check_id]?.[0] ?? fix.check_id) + '</h3><p class="fix-summary">' + esc(fix['summary_' + lang]) +
-    '</p><p class="fix-meta">' + esc(m.affected) + ' · ' + fix.affected_urls.length +
+    '</p>' + (fix.score_note ? '<p class="fix-meta">' + esc(fix.score_note[lang]) + '</p>' : '') +
+    (fix.ai_evidence ?? []).map(row => '<p class="fix-meta">' + esc(row[lang]) + '</p>').join('') + '<p class="fix-meta">' + esc(m.affected) + ' · ' + fix.affected_urls.length +
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
-  const ai = report.ai_view?.findings ?? [];
-  const aiFallback = ai.length ? '<h3>' + esc(report.ai_view.heading[lang]) + '</h3><ul>' + ai.map(row => '<li><strong>' +
-    esc(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '</strong> (' + esc(report.ai_view.verdicts[lang][row.status] ?? row.status) + ') · ' + esc(row.url) +
-    (row.quote ? ' · ' + esc(lang === 'ko' ? '문제 문장 「' + row.quote + '」' : 'Sentence "' + row.quote + '"') : '') +
-    (row.reason ? ' · ' + esc((lang === 'ko' ? '이유: ' : 'Why: ') + row.reason) : '') + '</li>').join('') + '</ul>' : '';
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
     '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
-    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : m[report.ship_readiness]) +
+    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : report.readiness_text?.[lang] ?? m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (report.if_fixed_note?.[lang] ? '<p>' + esc(report.if_fixed_note[lang]) + '</p>' : '') + (clusters ||
-      '<p>' + esc(m.noFindings) + '</p>') + aiFallback + '</section></div></noscript>';
+      '<p>' + esc(m.noFindings) + '</p>') + '</section></div></noscript>';
 }
 
 const css = `
@@ -1764,12 +1756,24 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   ].filter(Boolean)])) } : report.diff;
   // A gated run checked a login or bot-check screen: show no fix list for it.
   const worth = { ko: ifFixedNote(report, 'ko'), en: ifFixedNote(report, 'en') };
-  // AI content review rows to fix are shown under the problem list, with the sentence the AI found and why.
-  const aiRows = report.entry_gate ? [] : aiFindings(report);
-  const ai_view = { verdicts: Object.fromEntries(['ko', 'en'].map(l => [l, Object.fromEntries(['pass', 'fail', 'partial'].map(status => [status, verdictLabel(status, l)]))])),
-    ...(aiRows.length && { findings: aiRows, heading: { ko: aiFindingsHeading(aiRows.length, 'ko'), en: aiFindingsHeading(aiRows.length, 'en') } }) };
-  const view = { ...report, planes, diff, clusters: report.entry_gate ? [] : problems,
+  // Verdict words for the AI content review table; each AI problem carries the sentence the AI found and why, and a
+  // problem outside the technical score says so, so the list never implies it moves that score.
+  const ai_view = { verdicts: Object.fromEntries(['ko', 'en'].map(l => [l, Object.fromEntries(['pass', 'fail', 'partial'].map(status => [status, verdictLabel(status, l)]))])) };
+  const pathOf = url => { try { const { pathname, search } = new URL(url); return pathname + search; } catch { return url; } };
+  const shown = (report.entry_gate ? [] : problems).map(problem => {
+    const source = problemSource(problem.check_id);
+    const found = aiEvidence(report, problem.check_id).slice(0, 5);
+    return { ...problem,
+      ...(source !== 'technical' && { score_note: { ko: outsideScoreNote([problem], 'ko').replace(/^이 중 1가지는 /, '이 문제는 '), en: outsideScoreNote([problem], 'en').replace(/^1 of them comes/, 'This problem comes') } }),
+      ...(found.length && { ai_evidence: found.map(row => ({ ko: evidenceLine(row, 'ko', pathOf(row.url)), en: evidenceLine(row, 'en', pathOf(row.url)) })) }) };
+  });
+  const readiness = { ko: readinessText(report, 'ko', ko), en: readinessText(report, 'en', en) };
+  // Failing rows of urgent problems outside the technical score, added to the technical count in the 「급함」 tile.
+  const contentP1 = shown.filter(problem => problem.score_note && problem.severity === 'P1').reduce((sum, problem) => sum + problem.affected_urls.length, 0);
+  const view = { ...report, planes, diff, clusters: shown,
     ...(report.semantic_judgments?.length && { ai_view }),
+    ...(readiness.en !== en[report.ship_readiness] && { readiness_text: readiness }),
+    ...(contentP1 && { content_p1_count: contentP1 }),
     ...(worth.en && { if_fixed_note: worth }),
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
   const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });

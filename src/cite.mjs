@@ -196,6 +196,12 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       lines.push('');
     }
   }
+  if (result.gap_notes?.length) {
+    if (!result.gaps?.length) lines.push(ko ? '## 대신 인용된 페이지와 비교' : '## Comparison with the pages cited instead', '');
+    else lines.push(ko ? '비교하지 못한 질문:' : 'Questions not compared:', '');
+    for (const note of result.gap_notes) lines.push('- ' + gapNoteText(note, lang));
+    lines.push('');
+  }
   if (result.change) {
     const c = result.change;
     lines.push(ko ? '## 지난 확인과 비교' : '## Since the last check', '');
@@ -251,4 +257,31 @@ export async function readCiteFile(path) {
   const data = JSON.parse(await readFile(path, 'utf8'));
   if (data?.version !== CITE_VERSION || !Array.isArray(data.rows)) throw new Error('Not an optbrew cite.json: ' + path);
   return data;
+}
+
+// Why a question (or the whole run) has no "cited instead" comparison, in one line.
+export function gapNoteText(note, lang = 'ko') {
+  const ko = lang === 'ko';
+  const text = (ko ? {
+    all_cited: '모든 질문에서 우리 사이트가 인용되어 비교할 질문이 없습니다.',
+    none_answered: 'AI 답을 하나도 받지 못해 비교하지 않았습니다.',
+    no_cited_page: 'AI 답에 대신 인용된 페이지 주소가 없어 비교하지 못했습니다.',
+    own_unreadable: '우리 사이트 페이지를 열지 못해 비교하지 못했습니다.',
+    cited_unreadable: '대신 인용된 페이지를 열지 못해 비교하지 못했습니다.',
+    cited_robots: '대신 인용된 페이지가 robots.txt로 자동 접속을 막아 열지 않았습니다.',
+    cited_too_short: '대신 인용된 페이지의 글이 너무 짧아 비교하지 않았습니다.',
+    no_verified_difference: '비교했지만 대신 인용된 페이지에 실제로 있고 우리 페이지에 없는 문장은 확인되지 않았습니다.',
+    compare_failed: 'AI가 비교 결과를 돌려주지 못했습니다.',
+  } : {
+    all_cited: 'Your site was cited for every question, so there is nothing to compare.',
+    none_answered: 'No AI answer came back, so nothing was compared.',
+    no_cited_page: 'The AI answer named no page it cited instead, so it was not compared.',
+    own_unreadable: 'Your site\'s page could not be opened, so nothing was compared.',
+    cited_unreadable: 'The page cited instead could not be opened.',
+    cited_robots: 'The page cited instead blocks automated visits in robots.txt, so it was not opened.',
+    cited_too_short: 'The page cited instead has too little text to compare.',
+    no_verified_difference: 'Compared, but no sentence was found that is really on the page cited instead and missing from yours.',
+    compare_failed: 'The AI did not return a comparison.',
+  })[note.reason] ?? note.reason;
+  return (note.question ? note.question + ' · ' : '') + text;
 }

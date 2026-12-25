@@ -10,36 +10,50 @@ import { renderTerminalSummary } from '../src/report/terminal.mjs';
 import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
 import { renderReportHtml } from '../src/report/html.mjs';
 
-// An AI content finding must be readable where the owner reads the problems: its plain name, the sentence the
-// AI quoted and the reason, never the internal id or a raw "fail".
-test('AI content findings appear next to the problems with the quoted sentence and the reason', async t => {
+// youthdc.com with --ai (2026-12-25): the first line said 「급한 문제 없음」 above a [급함] AI content problem, and the
+// "fix the first 3 → 100" sentence counted that AI problem, which does not move the technical score.
+test('AI content problems: readable with their sentence and reason, counted in the first line, not in the score promise', async t => {
+  const body = '<p>지역 최고의 돌봄 서비스를 제공합니다. 어르신 주간보호와 방문요양을 함께 운영합니다.</p>';
   const http = createServer((req, res) => {
     if (req.url === '/robots.txt') return res.end('User-agent: *\nAllow: /');
-    res.setHeader('content-type', 'text/html');
-    res.end('<html><body><p>안녕하세요</p></body></html>');
+    if (req.url !== '/') { res.statusCode = 404; return res.end('no'); }
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>청춘 돌봄</title></head><body><h1>청춘 돌봄</h1>' + body.repeat(4) + '</body></html>');
   });
   http.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => http.close(resolve)));
   await once(http, 'listening');
+  const url = 'http://127.0.0.1:' + http.address().port + '/';
   const root = await mkdtemp(join(tmpdir(), 'optbrew-ai-findings-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const receipt = await runAuditPipeline({ mode: 'preview', target: 'http://127.0.0.1:' + http.address().port + '/', cwd: root,
-    noRepo: true, noRender: true, offline: true });
-  const base = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
-  const url = base.pages[0].url;
-  const report = { ...base, semantic_judgments: [
-    { url, cluster_id: null, unit_id: 'freshness_truth', status: 'fail', quote: '2024년 가을 행사 신청 받습니다', reason: '행사 날짜가 이미 지났습니다.' },
-    { url, cluster_id: null, unit_id: 'answer_clarity', status: 'pass', quote: '안녕하세요', reason: null },
-  ] };
-  const outputs = { terminal: renderTerminalSummary(report, { lang: 'ko' }), report: renderReportMarkdown(report, { lang: 'ko' }),
-    fixes: renderFixesMarkdown(report, { lang: 'ko' }), html: renderReportHtml(report, { lang: 'ko' }) };
-  for (const [name, text] of Object.entries(outputs)) {
-    assert.match(text, /AI 내용 검사에서 고칠 곳 1건/, name);
-    assert.match(text, /지난 내용·틀린 내용이 없는지/, name);
-    assert.match(text, /2024년 가을 행사 신청 받습니다/, name);
-    assert.match(text, /행사 날짜가 이미 지났습니다/, name);
-    assert.doesNotMatch(text, /\*\*fail\*\*|최신성·정확성/, name);
+  const judgeAsk = async () => JSON.stringify({ entries: [
+    { url, unit_id: 'claim_support', verdict: 'fail', quote: '지역 최고의 돌봄 서비스를 제공합니다', reason: '「최고」라는 말에 근거가 없습니다.' },
+    { url, unit_id: 'answer_clarity', verdict: 'pass', quote: '어르신 주간보호와 방문요양을 함께 운영합니다', reason: '' },
+  ] });
+  const receipt = await runAuditPipeline({ mode: 'preview', target: url, cwd: root, noRepo: true, noRender: true, offline: true,
+    ai: 'claude', env: { PATH: '' }, judgeAsk });
+  const report = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
+  const first = report.clusters.find(cluster => cluster.check_id === 'claim_support');
+  assert.equal(first?.severity, 'P1');
+  const surfaces = r => ({ terminal: renderTerminalSummary(r, { lang: 'ko' }), report: renderReportMarkdown(r, { lang: 'ko' }),
+    fixes: renderFixesMarkdown(r, { lang: 'ko' }), html: renderReportHtml(r, { lang: 'ko' }) });
+  for (const [name, text] of Object.entries(surfaces(report))) {
+    assert.match(text, /내세운 말에 근거가 있는지/, name);
+    assert.match(text, /지역 최고의 돌봄 서비스를 제공합니다/, name);
+    assert.match(text, /「최고」라는 말에 근거가 없습니다/, name);
+    assert.doesNotMatch(text, /\*\*fail\*\*|주장 근거 —/, name);
   }
-  // The passed row is not listed as something to fix.
-  assert.doesNotMatch(outputs.terminal, /손님 질문에 바로 답하는지/);
+  // The score sentence names only technical problems; the AI one is said not to count.
+  const terminal = surfaces(report).terminal;
+  const aiNumber = terminal.split('\n').find(line => /내세운 말에 근거가 있는지/.test(line)).trim()[0];
+  assert.match(terminal, new RegExp(aiNumber + '번은 AI 내용 검사 문제라 기술 점수에 들어가지 않습니다'));
+  assert.doesNotMatch(terminal, /먼저 볼 문제 3개\(1~3번\)를 고치면/);
+  // A site whose technical checks have no urgent problem is still not shown as 「급한 문제 없음」 above an urgent AI problem.
+  const technicalOnly = { ...report, ship_readiness: 'ready', p1_fail_count: 0,
+    clusters: report.clusters.filter(cluster => cluster.check_id === 'claim_support' || cluster.severity === 'P2') };
+  for (const [name, text] of Object.entries(surfaces(technicalOnly)).filter(([name]) => name !== 'fixes')) {
+    assert.match(text, /급한 문제 1가지\(AI 내용 검사에서 찾음 · 기술 항목에는 급한 문제 없음\)/, name);
+    assert.doesNotMatch(text, /점검 결과(:| ·) 급한 문제 없음/, name);
+  }
+  assert.equal(receipt.exit_code, 0);
 });

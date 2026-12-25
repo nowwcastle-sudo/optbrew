@@ -27,3 +27,18 @@ test('a question the site was not cited for gets the cited page compared, and ci
   assert.equal(result.gaps[0].cited_url, 'https://other-center.kr/guide');
   assert.match(renderCiteMarkdown(result), /확인한 우리 페이지 · https:\/\/youthdc.com\/ 등 1쪽[\s\S]*하루 이용 비용 — 근거: 「본인부담금은 하루 약 1만 원입니다\.」/);
 });
+
+// An empty comparison says why: all cited, a cited page blocked by robots.txt, or no verified difference.
+test('cite.md says why there is no comparison with the pages cited instead', async () => {
+  const cited = async () => ({ text: '더청춘을 추천합니다. SOURCES: https://youthdc.com/', sources: ['https://youthdc.com/'] });
+  const all = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask: cited, readPage: async () => ours, questions: ['남양주 주야간보호 추천'] });
+  assert.match(renderCiteMarkdown(all), /모든 질문에서 우리 사이트가 인용되어 비교할 질문이 없습니다/);
+  const other = async prompt => prompt.includes('PAGE A') ? { text: '{"gaps":[]}', sources: [] }
+    : { text: '다른 센터를 추천합니다. SOURCES: https://other-center.kr/guide', sources: ['https://other-center.kr/guide'] };
+  const blocked = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask: other, questions: ['남양주 주야간보호 비용은?'],
+    readPage: async (url, { onFail } = {}) => url.startsWith('https://youthdc.com') ? ours : (onFail?.('robots'), null) });
+  assert.match(renderCiteMarkdown(blocked), /남양주 주야간보호 비용은\? · 대신 인용된 페이지가 robots\.txt로 자동 접속을 막아 열지 않았습니다/);
+  const same = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask: other, questions: ['남양주 주야간보호 비용은?'],
+    readPage: async url => url.startsWith('https://other-center.kr') ? theirs : ours });
+  assert.match(renderCiteMarkdown(same), /실제로 있고 우리 페이지에 없는 문장은 확인되지 않았습니다/);
+});

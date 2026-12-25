@@ -2,6 +2,17 @@
 // becomes several fix records (fix-1, fix-6, ...) so each can name its own source file; people count
 // and read problems, so every screen groups the records here and uses the same order.
 import { isHostSetting } from './fix-examples.mjs';
+import { CHECK_CATALOG } from '../checks/index.mjs';
+import { EVALUATION_UNITS } from '../judge.mjs';
+
+// Which part of the audit a problem comes from. Only 'technical' problems count in the technical score and in
+// the readiness verdict; AI content review ('content') and real-visitor speed data ('field') are listed with them.
+export function problemSource(checkId) {
+  if (EVALUATION_UNITS.includes(checkId)) return 'content';
+  return CHECK_CATALOG[checkId]?.plane === 'plane3' ? 'field' : 'technical';
+}
+
+export const isUrgent = problem => problem.severity === 'P0' || problem.severity === 'P1';
 
 export function problemsOf(report) {
   const byCheck = new Map();
