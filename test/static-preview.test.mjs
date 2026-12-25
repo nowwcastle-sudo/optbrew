@@ -119,7 +119,7 @@ test('static directory routes resolve relative links and distinguish local absen
     const build=join(dir,'build'); const shop=join(build,'shop');
     await mkdir(shop,{recursive:true});
     await writeFile(join(build,'index.html'),'<html lang="en"><head><meta name="robots" content="noindex"></head><a href="/shop">Shop</a></html>');
-    await writeFile(join(shop,'index.html'),'<html lang="en"><a href="item.html">Item</a><a href="/missing">Missing</a><a href="javascript:openItem(1)">JS</a><a href="http://[">Malformed</a><a href="/menu.pdf">PDF</a></html>');
+    await writeFile(join(shop,'index.html'),'<html lang="en"><a href="item.html">Item</a><a href="/missing">Missing</a><a href="javascript:goPage(\'/item.html\')">JS</a><a href="http://[">Malformed</a><a href="/menu.pdf">PDF</a></html>');
     await writeFile(join(shop,'item.html'),'<html lang="en"><h1>Item</h1></html>');
     await writeFile(join(build,'menu.pdf'),'uninspected');
     await writeFile(join(build,'robots.txt'),'User-agent: *\\nDisallow: /\\nSitemap: /sitemap.xml'.replaceAll('\\n','\n'));

@@ -122,9 +122,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     for (const link of anchorTexts(page.html, url)) {
       const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
       if (/^javascript:/i.test(raw)) {
-        // href="javascript:;" or "javascript:void(0)" marks a button whose click handler does the work (menus, tabs).
-        // It leads nowhere by design and works for visitors, so it is not a broken link.
-        if (/^javascript:\s*(?:;|void\s*\(?\s*0?\s*\)?\s*;?|false\s*;?|)\s*$/i.test(raw)) continue;
+        // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
+        // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
+        if (!/['"](?:\/[^'"]*|[^'"]*\.(?:s?html?|do|php|aspx?|jsp)(?:[?#][^'"]*)?|https?:[^'"]*)['"]/i.test(raw)) continue;
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
       }
