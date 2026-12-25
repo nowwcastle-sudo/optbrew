@@ -37,7 +37,7 @@ Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance meas
 
    Other hosts, `doctor` checks and uninstalling are in the [agent installation guide](AGENT_INSTALL.md).
 
-The Claude plugin (`/plugin marketplace add nowwcastle-sudo/optbrew`, then `/plugin install optbrew@optbrew`) carries the skill only, not the CLI. If you use it, also run step 2 or keep the CLI on your `PATH`; otherwise the skill stops and asks for it.
+In Claude Code you can instead add this repository as a plugin: `/plugin marketplace add nowwcastle-sudo/optbrew`, then `/plugin install optbrew@optbrew`. It installs the skill and the CLI together and puts `optbrew` on the agent's command path. A copy taken from the Claude plugin directory carries only the skill, by that directory's rules; with it, run step 2 as well.
 
 `pulse` checks a small sample of pages in a few seconds; `audit --repo .` also maps findings to files in your checkout.
 

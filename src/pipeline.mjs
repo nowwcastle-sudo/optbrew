@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, parse, resolve as absolute } from 'node:path';
 import { createCas } from './cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
-import { isHtml } from './checks/crawl-index.mjs';
+import { accessBlocked, isHtml } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
 import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
@@ -236,9 +236,23 @@ export async function runAuditPipeline(options = {}) {
           'Check the preview folder has an entry document and that this host permits local loopback. Do not disable security controls; retry in an authorized local environment.')
         : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
           'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
+      const moved = !staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to;
+      if (moved) {
+        throw new Error(ko ? '시작 주소가 ' + moved + ' (으)로 이동합니다. 다른 사이트로 가거나 https 보안 연결이 풀리는 이동이라 따라가지 않았습니다. ' +
+          '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
+          'The start address redirects to ' + moved + '. It leaves the site or drops the HTTPS connection, so it was not followed. ' +
+          'To audit that address, run again with ' + moved + ' as the start address. No report was generated.');
+      }
       throw new Error((ko ? '감사 대상 페이지를 수집하지 못했습니다. 보고서를 생성하지 않았습니다. ' :
         'Could not collect the audit target; no audit report was generated. ') + hint +
         (reason ? ' (' + reason + ')' : ''));
+    }
+    if (!staticPreview && accessBlocked(pages[0])) {
+      const ko = detectLocale({ url, html: pages[0].html, flagLang: config.lang }) === 'ko';
+      throw new Error(ko ? '사이트가 자동 검사를 막았습니다(상태 ' + pages[0].status + ', 접근 제한 화면). 실제 방문자에게는 정상으로 열릴 수 있어 결과를 만들지 않았습니다. ' +
+        '사이트 관리자라면 방화벽·봇 차단 설정에서 이 검사를 허용하거나, 로컬 빌드를 preview로 검사하세요. 차단을 우회하지 않습니다.' :
+        'The site blocked the automated check (status ' + pages[0].status + ', access-denied page). Visitors may still see the site, so no report was generated. ' +
+        'If you run the site, allow this check in its firewall or bot protection, or audit a local build with preview. The block is not bypassed.');
     }
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
     if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {

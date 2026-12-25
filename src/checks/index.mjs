@@ -1,7 +1,7 @@
 import { detectLocale } from '../config.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { contentMetaChecks } from './content-meta.mjs';
-import { crawlIndexChecks, INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, pageUrl } from './crawl-index.mjs';
+import { accessBlocked, crawlIndexChecks, INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, pageUrl } from './crawl-index.mjs';
 import { runFactsSieve } from './facts-sieve.mjs';
 import { fieldCwvCheck, ownerExportChecks, renderChecks } from './render-perf.mjs';
 
@@ -55,8 +55,9 @@ export async function runAllChecks({
     !audited.has(row.normalized_url ?? normalizeUrl(row.url)))
     .map(row => ({ ...row, fetch_failed: true }));
   const allPages = [...pages, ...failures];
-  const stored = runFactsSieve({ pages, config });
-  const render = renderChecks({ pages, rendered });
+  const readable = pages.filter(page => !accessBlocked(page));
+  const stored = runFactsSieve({ pages: readable, config });
+  const render = renderChecks({ pages: readable, rendered });
   const field = await Promise.all([
     enabled('field-cwv-vitals') ? fieldCwvCheck({ page: first, config, fieldDataFetcher }) : null,
     enabled('owner-export-signal') ? ownerExportChecks({ page: first, ownerExports }) : [],
@@ -64,7 +65,7 @@ export async function runAllChecks({
   const checks = [
     ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, engines, startUrl, enabled,
       crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length }),
-    ...contentMetaChecks({ pages: allPages, engines, goals, enabled, only, startUrl }),
+    ...contentMetaChecks({ pages: allPages.filter(page => !accessBlocked(page)), engines, goals, enabled, only, startUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),
     ...render.checks.filter(row => enabled(row.check_id)),
     ...[field[0], ...field[1]].filter(Boolean),

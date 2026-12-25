@@ -9,11 +9,15 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
     pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 에이전트에서 $optbrew로 실행하면 함께 검사합니다.',
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
+    coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
+    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 대기 화면이거나 스크립트로만 이동하는 페이지일 수 있습니다. 주요 페이지 주소로 다시 검사하세요.',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
     pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. Run $optbrew in an agent to include them.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
+    coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
+    thin: 'No links to follow were found on the start page, so only 1 page was checked. It may be a waiting room or a script-only redirect. Check again with a main page address.',
   };
   const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0)];
   // One line per kind of problem: fix records of the same check are summed by distinct page.
@@ -35,7 +39,10 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
     }
     if (fixes.length > 3) lines.push('  ... (+' + (fixes.length - 3) + ')');
   }
+  const technical = report.planes?.plane1_technical;
+  if (report.ship_readiness === 'blocked' && !report.p0_fail_count && technical?.coverage < 80) lines.push(t.coverage(technical.coverage));
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
+  if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push(t.thin);
   const semantic = report.planes?.plane2_semantic;
   if (semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push(t.semantic);
   if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {

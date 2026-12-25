@@ -191,7 +191,7 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
   assert.deepEqual(find(audit, 'naver-og-complete', '/').evidence.missing,
     ['og:title', 'og:description', 'og:image', 'og:url', 'og:type', 'viewport']);
   assert.equal(find(audit, 'heading-h1-structure', '/').reason, 'heading_level_skipped');
-  assert.equal(find(audit, 'heading-h1-structure', '/contact').evidence.h1_count, 2);
+  assert.equal(find(audit, 'heading-h1-structure', '/contact').status, 'pass');
   assert.equal(find(audit, 'hreflang-valid', '/good').status, 'pass');
   assert.deepEqual(find(audit, 'hreflang-valid', '/').evidence.issues.map(row => row.reason),
     ['hreflang_invalid_tag', 'hreflang_broken_href']);
@@ -735,4 +735,37 @@ test('competitor caps attempted pages and honors octet-based robots precedence b
     },
   } });
   assert.equal(blocked.status, 'blocked');
+});
+
+test('a bot wall answering the checker is unknown, while a real error page still fails', async () => {
+  const wall = '<html><head><meta name="robots" content="noindex"><title>Access to this page has been denied</title></head>' +
+    '<body><div id="px-captcha"></div></body></html>';
+  const pages = [
+    page('/', '<title>Home</title><h1>Home</h1><a href="/pricing">Pricing</a><a href="/gone">Gone</a>'),
+    page('/pricing', wall, { status: 403 }),
+    page('/gone', '<title>Not found</title><h1>Not found</h1>', { status: 404 }),
+  ];
+  const audit = await runAllChecks({ pages, robots: robots('User-agent: *\nAllow: /'), config: defaults });
+  const status = path => find(audit, 'http-status-ok', path);
+  assert.deepEqual([status('/pricing').status, status('/pricing').reason], ['unknown', 'access_blocked']);
+  assert.equal(audit.checks.some(row => row.url === absolute('/pricing') && row.status === 'fail'), false);
+  assert.equal(status('/gone').status, 'fail');
+  const links = find(audit, 'internal-links-healthy', '/').evidence.issues.map(issue => issue.href);
+  assert.deepEqual(links, [absolute('/gone')]);
+});
+
+test('search exclusions block release only on the start page or pages the owner lists', async () => {
+  const noindex = '<meta name="robots" content="noindex"><title>Old</title><h1>Old</h1>';
+  const pages = [
+    page('/', '<title>Home</title><h1>Home</h1><a href="/old/">Old</a><a href="/terms">Terms</a><a href="/listed">L</a>'),
+    page('/old/', '<title>Old docs</title><h1>Old docs</h1>', { depth: 1 }),
+    page('/terms', noindex, { depth: 1 }),
+    page('/listed', noindex, { depth: 1 }),
+  ];
+  const sitemaps = [{ url: absolute('/sitemap.xml'), status: 200, urls: [absolute('/'), absolute('/listed')] }];
+  const audit = await runAllChecks({ pages, sitemaps, robots: robots('User-agent: *\nDisallow: /old/'), config: defaults });
+  const row = (id, path) => find(audit, id, path);
+  assert.deepEqual([row('index-meta-noindex', '/terms').status, row('index-meta-noindex', '/terms').severity], ['fail', 'P2']);
+  assert.equal(row('index-meta-noindex', '/listed').severity, 'P0');
+  assert.deepEqual([row('robots-allow-google', '/old/').status, row('robots-allow-google', '/old/').severity], ['fail', 'P2']);
 });

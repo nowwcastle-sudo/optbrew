@@ -387,7 +387,8 @@ export async function crawlSite({
         /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? record.body.toString('utf8') : '';
       return { ...record, url: normalizeUrl(record.final_url), depth, html };
     } catch (error) {
-      skipped.push({ url, reason: error.code ?? error.message, error: error.message });
+      skipped.push({ url, reason: error.code ?? error.message, error: error.message,
+        ...(error.redirect_to && { redirect_to: error.redirect_to }) });
       return null;
     }
   }
@@ -422,7 +423,9 @@ export async function crawlSite({
     if (url.origin === startOrigin) seedUrls.add(normalizeUrl(url));
   }
   for (const url of seedUrls) enqueue(url, start, 0);
-  const { allows: _allows, ...robots } = await (robotsPromise ?? getRobots(new URL(start).origin));
+  // Read robots.txt where the start page actually lives: a site that moves http to https serves the pages from there.
+  const siteOrigin = first?.url ? new URL(first.url).origin : new URL(start).origin;
+  const { allows: _allows, ...robots } = await (robotsPromise && siteOrigin === new URL(start).origin ? robotsPromise : getRobots(siteOrigin));
   if (mode === 'competitor' && (!first || first.status >= 400)) {
     return { pages, robots, sitemaps, skipped, discoveredCount: discovered.size };
   }

@@ -228,6 +228,7 @@ test('direct lookup pins the vetted answer and every redirect revalidates all an
     assert.match(req.headers.host, /^localhost:/);
     if (req.url === '/redirect') res.writeHead(302, { Location: '/final' }).end();
     else if (req.url === '/escape') res.writeHead(302, { Location: 'http://example.test/' }).end();
+    else if (req.url === '/big-headers') res.writeHead(200, { 'Content-Security-Policy': 'x'.repeat(20000) }).end('large');
     else res.end('pinned');
   });
   const origin = 'http://localhost:' + port;
@@ -242,6 +243,7 @@ test('direct lookup pins the vetted answer and every redirect revalidates all an
   assert.equal(result.body.toString(), 'pinned');
   assert.deepEqual(result.redirect_chain, [{ from_url: origin + '/redirect', to_url: origin + '/final', status: 302 }]);
   await assert.rejects(fetchScoped({ url: origin + '/escape', scope: preview, resolve }), { code: 'cross_plane_redirect' });
+  assert.equal((await fetchScoped({ url: origin + '/big-headers', scope: preview, resolve })).body.toString(), 'large');
   await assert.rejects(fetchScoped({ url: origin + '/redirect', scope: preview, resolve,
     transport: createTransport({ maxRedirects: 0 }) }), /redirect limit exceeded/);
 });
