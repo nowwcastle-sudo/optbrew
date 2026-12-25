@@ -2,13 +2,13 @@
 
 ## 1.3.0
 
-Competition round 3
+New checks and AI citation comparison
 - Site builders: MakeShop and Sixshop are recognised, and their admin menus are named in the fix steps.
 - New check `naver-channels-marked`: when the home page links to the business's channels (Naver blog, Instagram, KakaoTalk channel, YouTube, ...) but does not list them in Organization `sameAs`, the channel addresses to add are given.
-- The terminal says what the first three problems are worth: "fixing these 3 takes this audit's technical score from X to Y", recomputed with the same formula (report.json `if_fixed`); it says this is not a promise of higher rankings or AI citations.
+- The terminal, report.md, fixes.md and report.html say what the first three problems are worth: "fixing the first 3 problems takes this audit's technical score from X to Y", recomputed with the same formula (report.json `if_fixed`); it says this is not a promise of higher rankings or AI citations. A partial (`--only`) run or a login/bot-check first screen shows no score, so it shows none here either. report.html's operator briefing names the same first problem as the terminal.
 - `optbrew cite`: for a question the site was not cited for, optbrew opens one page the AI cited instead and up to 10 pages of the site (its own name, robots.txt obeyed) and lists in cite.md facts that page gives and the checked pages do not, each with a sentence quoted from that page and checked to be there (also for saved Naver AI Briefing sources).
 
-Usability (virtual-user round 3)
+Usability
 - A site whose menu is drawn by script now gets more than its start page: when the plain crawl finds only the start page, optbrew renders it once and crawls the same-site links already on that screen (no clicks, no form posts; robots.txt, scope and the page limit still apply).
 - When the first screen is a login form or a bot-check (challenge) page, the terminal, report.md and report.html say so first and show the score as "this screen only", not as the site's score.
 - A run with `--only` checks part of the list, so its score is not shown (it could not be compared with a full run's 99.3 → 97.6 and looked like a drop). `optbrew compare` does not count Google field data (which Google may or may not return on a given day) as fixed, new or worse, and says so.
@@ -93,7 +93,7 @@ Performance data (#61, #65, #68, #69, #71)
 - Until then, `--site` without `--oauth-client` stops before any prompt, file or network call and says in the chosen language to use `--import` instead.
 - Every plugin manifest, the npm package and the directory README now point to the product site (`optbrew.abrdns.com`, the address submitted for Google review) and its privacy and terms pages.
 - The GA4 report also shows page views for the 20 most viewed page paths of the selected web stream and host, under the same approval. Paths exclude query strings; an unverifiable answer is shown as unknown, not zero.
-- A GA4 web stream set up on a directory (for example `https://example.github.io/shop/`) can now be selected by entering that exact directory URL. Its report covers only that page (case-sensitive, pages under it excluded) and leaves out the top-20 list, which would repeat that one page. Contributed by the watcher agent, rebased on the top-20 report.
+- A GA4 web stream set up on a directory (for example `https://example.github.io/shop/`) can now be selected by entering that exact directory URL. Its report covers only that page (case-sensitive, pages under it excluded) and leaves out the top-20 list, which would repeat that one page.
 
 Monitoring (#62, #66, #67)
 - `optbrew monitor init|tick|observe|run|status|pause|resume|stop --dir <dir>`: an opt-in local watch that needs the same issue twice on the same scope before one alert, shows a verified recovery once, and keeps open incidents across pause and resume. It provisions no runner and sends no message.

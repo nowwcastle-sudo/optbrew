@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { runAuditPipeline } from '../src/pipeline.mjs';
 import { problemsOf } from '../src/report/problems.mjs';
 import { renderTerminalSummary } from '../src/report/terminal.mjs';
+import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
+import { renderReportHtml } from '../src/report/html.mjs';
 
 // A bare page fails several technical checks; the projection must name the summary's first three problems and
 // score higher than now, because only their failing rows turn into passes.
@@ -27,5 +29,12 @@ test('the score after fixing the first three problems is projected from those pr
   const report = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
   assert.deepEqual(report.if_fixed.problems, problemsOf(report).slice(0, 3).map(problem => problem.check_id));
   assert.ok(report.if_fixed.technical_score > report.planes.plane1_technical.score);
-  assert.match(renderTerminalSummary(report, { lang: 'ko' }), /위 3개를 고치면 이 검사의 기술 점수가 [\d.]+점에서 [\d.]+점이 됩니다/);
+  // Every place the owner reads the first problems says what fixing them is worth, in the same words.
+  const said = /먼저 볼 문제 3개\(1~3번\)를 고치면 이 검사의 기술 점수가 [\d.]+점에서 [\d.]+점이 됩니다/;
+  for (const text of [renderTerminalSummary(report, { lang: 'ko' }), renderReportMarkdown(report, { lang: 'ko' }),
+    renderFixesMarkdown(report, { lang: 'ko' }), renderReportHtml(report, { lang: 'ko' })]) assert.match(text, said);
+  // A partial run shows no score, so it shows no score after fixing either.
+  const partial = { ...report, comparison_profile: { ...report.comparison_profile, lens: 'technical' } };
+  for (const text of [renderTerminalSummary(partial, { lang: 'ko' }), renderReportMarkdown(partial, { lang: 'ko' }), renderReportHtml(partial, { lang: 'ko' })])
+    assert.doesNotMatch(text, /고치면 이 검사의 기술 점수가/);
 });
