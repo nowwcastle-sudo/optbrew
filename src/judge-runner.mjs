@@ -47,10 +47,47 @@ export function parseEntries(text, batch) {
   });
 }
 
+function pathExts(env) {
+  // Only programs and command scripts: a codex.js or codex.ps1 on PATH is not started.
+  return win ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(ext => /^\.(com|exe|bat|cmd)$/i.test(ext)) : [''];
+}
+
+// Full path of a command on PATH, or null.
+export function findOnPath(name, env) {
+  for (const dir of (env.PATH || env.Path || '').split(delimiter)) {
+    if (!dir) continue;
+    for (const ext of pathExts(env)) {
+      for (const candidate of [join(dir, name + ext), join(dir, name + ext.toLowerCase())]) {
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
+}
+
 export function onPath(name, env) {
-  const exts = win ? (env.PATHEXT || '.CMD;.EXE').split(';').filter(Boolean) : [''];
-  return (env.PATH || env.Path || '').split(delimiter).some(dir => dir &&
-    exts.some(ext => existsSync(join(dir, name + ext)) || existsSync(join(dir, name + ext.toLowerCase()))));
+  return findOnPath(name, env) !== null;
+}
+
+const CMD_META = /[()\][%!^"`<>&|;, *?]/g;
+
+// Quote one argument for cmd.exe running a .cmd/.bat shim (the cross-spawn rules): backslashes before a quote
+// are doubled, the quote is escaped for the C runtime, the whole is quoted, and every cmd.exe metacharacter is
+// escaped with ^ so that no part of it can start another command. The escaping is done twice: cmd.exe reads the
+// line once, then reads the arguments again when the shim's %* hands them on.
+export function cmdQuote(arg) {
+  const text = String(arg);
+  if (/[\r\n\0]/.test(text)) throw new Error('An argument for the Windows command shell cannot contain a line break.');
+  const quoted = '"' + text.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1') + '"';
+  return quoted.replace(CMD_META, '^$&').replace(CMD_META, '^$&');
+}
+
+// How to start a command without handing arguments to a shell: an .exe starts directly; a .cmd/.bat shim
+// (npm global installs) runs through cmd.exe with every argument escaped by cmdQuote.
+export function windowsLaunch(file, args) {
+  if (/\.(exe|com)$/i.test(file)) return { file, args, options: {} };
+  const line = [file.replace(CMD_META, '^$&'), ...args.map(cmdQuote)].join(' ');
+  return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '"' + line + '"'], options: { windowsVerbatimArguments: true } };
 }
 
 export function pickRunner(choice = 'auto', env = process.env) {
@@ -64,20 +101,31 @@ export function pickRunner(choice = 'auto', env = process.env) {
 
 export function run(command, args, input, { env, cwd, timeoutMs = TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
-    // The prompt goes through stdin; arguments are fixed, so the Windows shell sees no page text.
-    // cmd.exe needs each argument quoted when it holds spaces or is empty (the claude system prompt, temp paths).
-    const argv = win ? args.map(arg => /^[\w.:\\/=-]+$/.test(arg) ? arg : '"' + arg.replaceAll('"', '\\"') + '"') : args;
-    const child = spawn(command, argv, { env, cwd, shell: win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    // The prompt and any page text go through stdin. Arguments are fixed strings, the model name and temp paths.
+    let launch = { file: command, args, options: {} };
+    if (win) {
+      const file = findOnPath(command, env);
+      if (!file) { reject(new Error(command + ' was not found on PATH')); return; }
+      launch = windowsLaunch(file, args);
+    }
+    const child = spawn(launch.file, launch.args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launch.options });
     let out = '';
     let err = '';
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // On Windows a shim's cmd.exe has the real tool as a child that keeps the pipes open: end the whole tree.
+      if (win && child.pid) spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+      else child.kill();
+    }, timeoutMs);
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
+    child.stdin.on('error', () => {});
     child.on('error', error => { clearTimeout(timer); reject(error); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code === 0) resolve(out);
-      else reject(new Error(command + ' exited with ' + code + ': ' + err.trim().split('\n').slice(-2).join(' ').slice(0, 300)));
+      if (code === 0 && !timedOut) resolve(out);
+      else reject(new Error(command + (timedOut ? ' timed out' : ' exited with ' + code) + ': ' + err.trim().split('\n').slice(-2).join(' ').slice(0, 300)));
     });
     child.stdin.end(input);
   });
