@@ -3,6 +3,9 @@
 ## 1.3.0
 
 First run
+- Add `optbrew cite <site-url>`: ask an AI answer engine (the `claude` or `codex` command the operator is signed in to, or `ANTHROPIC_API_KEY`) the questions a customer would ask and record whether the answer cites or only names the site. `--naver-html` reads the sources of a saved Naver AI briefing page. `compare` shows citation changes when both folders hold a `cite.json`.
+- Detect the site builder (imweb, cafe24, godomall, Wix, WordPress, Shopify) and give fixes as the admin menu steps of that builder.
+- Add `--pdf` to write the report as a PDF, and a GitHub Action (`action.yml` at the repository root, not shipped in the npm package) to run an audit in CI.
 - On Windows, a Chrome profile lockfile still held after the browser closed (`EBUSY ... optbrew-chrome-*\lockfile`) no longer ends the whole audit; the temp folder removal is retried and a leftover folder is ignored. `--ai` quotes command arguments for the Windows shell.
 - New checks (8): AI citation blocks (nosnippet), article published and modified dates, sitemap lastmod, image alt text, mobile viewport (recognizes m. sites), https and mixed content, html lang, lazy-loaded LCP image. `naver-og-complete` no longer looks at the viewport.
 - Add `--ai auto|claude|codex|anthropic`: the CLI runs the content and AI-answer review with the `claude` or `codex` command the operator is signed in to, or `ANTHROPIC_API_KEY`, and judges every sampled page. A verdict counts only when its quote is found in the fetched page; failed batches stay unknown and are named in the terminal. The terminal hint for unchecked content now shows this option.

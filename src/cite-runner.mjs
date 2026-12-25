@@ -9,7 +9,6 @@ import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBri
 
 export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'anthropic']);
 const TIMEOUT_MS = 240_000;
-const win = process.platform === 'win32';
 
 const ANSWER_SYSTEM = [
   'You are a general assistant answering a member of the public. Search the web before answering.',
@@ -59,7 +58,7 @@ async function askClaude(prompt, { env, system }) {
     '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
     '--model', env.OPTBREW_AI_MODEL || 'sonnet', '--system-prompt', system];
   return inTemp(async cwd => {
-    const out = await run('claude', win ? args.map(arg => JSON.stringify(arg)) : args, prompt, { env, cwd, timeoutMs: TIMEOUT_MS });
+    const out = await run('claude', args, prompt, { env, cwd, timeoutMs: TIMEOUT_MS });
     const data = JSON.parse(out);
     if (data.is_error) throw new Error('claude: ' + String(data.result).slice(0, 300));
     return { text: String(data.result ?? ''), sources: [] };
