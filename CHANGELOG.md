@@ -3,6 +3,8 @@
 ## 1.3.0
 
 First run
+- Add `--ai auto|claude|codex|anthropic`: the CLI runs the content and AI-answer review with the `claude` or `codex` command the operator is signed in to, or `ANTHROPIC_API_KEY`, and judges every sampled page. A verdict counts only when its quote is found in the fetched page; failed batches stay unknown and are named in the terminal. The terminal hint for unchecked content now shows this option.
+- When the command-line tool is absent (the skill-only Claude plugin directory copy), the skill runs a bounded quick check with the agent's own page-reading tools and gives a plain result in the same turn instead of asking for setup first.
 - Stop reporting deliberately excluded pages as release blockers. A noindex page that is absent from a fully observed sitemap (inquiry forms, print flyers) is listed as "kept out of search on purpose" and skipped by search-presentation checks; the start page and pages listed in the sitemap still fail.
 - Stop flagging fax numbers, runs of years and other numbers shown beside the site's usual phone number as phone conflicts.
 - Fetch a rendered page's subresources in parallel. Script-heavy pages no longer exhaust the render deadline, which left Lab CWV and render checks empty.

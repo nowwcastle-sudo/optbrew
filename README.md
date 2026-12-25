@@ -66,8 +66,15 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
 
 - Results cover `plane1_technical`, `plane2_semantic`, and `plane3_field`.
   The Deterministic Sieve flags fact discrepancies with zero model tokens.
-- For semantic review, run with `--emit-judge-queue`. Review evidence in isolated
-  3–5-page batches and rerun with `--judge-file judgments.json`.
+- For semantic review from the CLI alone, add `--ai auto`. It uses the `claude` or
+  `codex` command you are already signed in to, or `ANTHROPIC_API_KEY`, to judge each
+  page in 3–5-page batches. A verdict counts only when its quote is found in the
+  fetched page. `--ai claude|codex|anthropic` picks one; `OPTBREW_AI_MODEL` sets the model.
+- In an agent, or to review by hand, run with `--emit-judge-queue`, review the
+  batches and rerun with `--judge-file judgments.json`.
+- Without the CLI (for example the skill-only copy from the Claude plugin directory),
+  the skill runs a quick check with the agent's own page-reading tools: no score,
+  rendering or speed, but a plain result in the same turn.
 - Use `--vs <url>` for a host-isolated competitor benchmark and `optbrew ci` for gates.
 - The Advisory Source Map and `fix_spec` show candidate files and ways to verify fixes.
   Confirm the files before applying approved edits.

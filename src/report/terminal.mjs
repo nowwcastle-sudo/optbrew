@@ -6,14 +6,14 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
   const m = lang === 'ko' ? ko : en;
   const t = lang === 'ko' ? {
     checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 항목', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
-    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 에이전트에서 $optbrew로 실행하면 함께 검사합니다.',
+    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 가지고 있는 Claude Code·Codex 명령이나 ANTHROPIC_API_KEY로 함께 검사하려면 같은 명령 끝에 --ai auto를 붙이세요. 에이전트에서 $optbrew로 실행해도 됩니다.',
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
     coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
     thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 대기 화면이거나 스크립트로만 이동하는 페이지일 수 있습니다. 주요 페이지 주소로 다시 검사하세요.',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
-    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. Run $optbrew in an agent to include them.',
+    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
     coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',

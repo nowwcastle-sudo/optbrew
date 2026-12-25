@@ -11,6 +11,7 @@ import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
 import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
+import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
@@ -77,6 +78,12 @@ function validateOptions(options, mode) {
     throw new ConfigError('--judge none conflicts with a judge queue or file');
   }
   if (options.emitJudgeQueue && options.judgeFile) throw new ConfigError('--emit-judge-queue conflicts with --judge-file');
+  if (options.ai !== undefined) {
+    if (!JUDGE_RUNNERS.includes(options.ai)) throw new ConfigError('Invalid --ai (use auto, claude, codex or anthropic)');
+    if (options.emitJudgeQueue || options.judgeFile || options.judge === 'none' || options.staticPreview) {
+      throw new ConfigError('--ai conflicts with --emit-judge-queue, --judge-file, --judge none and --static-preview');
+    }
+  }
   return only;
 }
 
@@ -294,7 +301,7 @@ export async function runAuditPipeline(options = {}) {
         return {...rest, status: 'unknown', reason: 'static_preview_no_live_evidence'};
       });
     }
-    const judgeMode = staticPreview ? 'none' : options.judge ?? (options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
+    const judgeMode = staticPreview ? 'none' : options.judge ?? (options.ai ? 'all' : options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
     const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
     const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
       reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, exit_code: 0 };
@@ -311,9 +318,20 @@ export async function runAuditPipeline(options = {}) {
         await manifest();
         return receipt;
       }
-      if (options.judgeFile || queue.cached.length) {
-        judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas,
-          judgeFileData: options.judgeFile ? judgeInput(suppliedJudgments, server?.url) : undefined });
+      let judgeFileData = options.judgeFile ? judgeInput(suppliedJudgments, server?.url) : undefined;
+      if (options.ai && queue.batches.length) {
+        const runner = pickRunner(options.ai, options.env ?? process.env);
+        if (!runner) throw new ConfigError(options.ai === 'auto'
+          ? '--ai auto found no claude or codex command and no ANTHROPIC_API_KEY'
+          : 'Unknown --ai runner');
+        judgeFileData = await runJudge({ queue, runner, env: options.env ?? process.env, ask: options.judgeAsk,
+          onBatch: options.onJudgeBatch });
+        receipt.ai_review = { runner, batches: queue.batches.length, entries: judgeFileData.entries.length,
+          failures: judgeFileData.failures };
+        await writeJsonFile(join(outDir, 'judgments.json'), judgeFileData);
+      }
+      if (judgeFileData || queue.cached.length) {
+        judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas, judgeFileData });
         for (const record of queue.cached) {
           if (judgeResults.some(row => row.url === record.url && row.unit_id === record.unit_id && row.status !== 'unknown')) {
             const page = pages.find(item => item.url === record.url);
