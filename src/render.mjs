@@ -276,6 +276,15 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       }
       await delay(50, undefined, { signal });
     }
+    // A heading or picture that fades or slides in is painted, and becomes the page's largest content, only when its
+    // entrance animation ends. Wait up to 2 s for finite animations to finish (endless sliders do not count), so the
+    // largest-content reading is the element visitors see, not a lazy picture painted before the heading appeared.
+    for (let waited = 0; waited < 2000; waited += 100) {
+      const animating = await evaluate(`(document.getAnimations?.() ?? []).some(animation => animation.playState === 'running' &&
+        Number.isFinite(animation.effect?.getComputedTiming?.().endTime))`);
+      if (!animating) break;
+      await delay(100, undefined, { signal });
+    }
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))', true);
     let record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
     for (let attempt = 0; attempt < 6 && record && record.lcp_ms == null; attempt++) {

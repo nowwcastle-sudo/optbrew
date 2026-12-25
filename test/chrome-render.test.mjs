@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
+import zlib from 'node:zlib';
 import { jsonLdBlocks, metaTags } from '../src/html.mjs';
 import { removeProfile, renderPages } from '../src/render.mjs';
 import { createScope } from '../src/scope.mjs';
@@ -109,4 +110,41 @@ test('slow subresources are fetched in parallel so a script-heavy page renders b
 test('a Chrome profile folder that Windows still locks does not fail the audit', async () => {
   const busy = Object.assign(new Error('EBUSY: resource busy or locked, unlink lockfile'), { code: 'EBUSY' });
   assert.equal(await removeProfile('C:\\Temp\\optbrew-chrome-x', async () => { throw busy; }), false);
+});
+
+test('a heading that fades in becomes the largest content; a lazy picture without animation stays the largest', { timeout: 60_000 }, async () => {
+  const png = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const fading = `<!doctype html><html><head><style>h1{font-size:120px;opacity:0;transition:opacity .9s}h1.in{opacity:1}</style></head><body>
+<img loading="lazy" src="${png}" width="120" height="80"><h1>Big welcome heading for every visitor</h1>
+<script>requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelector('h1').classList.add('in')))</script></body></html>`;
+  const still = `<!doctype html><html><body><img loading="lazy" src="/photo.png" width="600" height="400"><p>short</p></body></html>`;
+  // A noisy 600x400 picture: Chrome skips blank or tiny images when it picks the largest content.
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(Buffer.concat([head.subarray(4), data])));
+    return Buffer.concat([head, data, crc]);
+  };
+  const header = Buffer.alloc(13); header.writeUInt32BE(600); header.writeUInt32BE(400, 4); header.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc(400 * (1 + 600 * 3));
+  for (let i = 0; i < rows.length; i++) rows[i] = i % 1801 === 0 ? 0 : (i * 2654435761 >>> 13) & 255;
+  const photo = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  const server = createServer((request, response) => request.url === '/photo.png'
+    ? response.writeHead(200, { 'content-type': 'image/png' }).end(photo)
+    : response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(request.url === '/fade' ? fading : still));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const urls = [base + '/fade', base + '/still'];
+    const scope = createScope('preview', { targetUrl: base + '/' });
+    const result = await renderPages({ pages: urls.map(url => ({ url, html: url.endsWith('fade') ? fading : still })), scope,
+      maxRenderPages: 2, timeoutMs: 20_000 });
+    assert.equal(result.available, true, result.detail ? result.reason + ': ' + result.detail : result.reason);
+    const byUrl = new Map(result.rendered.map(record => [record.url, record]));
+    assert.equal(byUrl.get(urls[0])?.lcp_element?.tag, 'h1');
+    assert.equal(byUrl.get(urls[1])?.lcp_element?.tag, 'img');
+  } finally {
+    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  }
 });
