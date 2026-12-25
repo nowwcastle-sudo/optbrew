@@ -24,7 +24,7 @@ export const messages = {
   reason: 'Reason', common_urls: 'Common URLs', resolved_clusters: 'Fixed problems',
   new_clusters: 'New problems', persisting_clusters: 'Problems still open',
   new_p0_count: 'New P0 findings', new_p1_count: 'New P1 findings', regression: 'Regression',
-  yes: 'Yes', no: 'No', reviewNotes: { absence_undrawn: 'The AI said something is missing, but this could not be checked again on the page as visitors see it. Open the page and check', screen_unconfirmed: 'Not confirmed on the drawn page: scripts fill this site\'s pages, so the HTML alone is not conclusive', ai_doubt: 'The AI second check doubted this finding for this page' }, sieve: 'Deterministic Sieve anomalies',
+  yes: 'Yes', no: 'No', reviewNotes: { absence_undrawn: 'The AI said something is missing, but this could not be checked again on the page as visitors see it. Open the page and check', screen_unconfirmed: 'Not confirmed on the drawn page: scripts fill this site\'s pages, so the HTML alone is not conclusive', ai_doubt: 'The AI second check doubted this finding for this page', noindex_intent: 'This page asks search engines not to index it (noindex). It is neither the start page nor in the sitemap. Pages like archives, tag lists and search results are often kept out on purpose. Was it meant? If the page should be found, remove the noindex' }, sieve: 'Deterministic Sieve anomalies',
   portableEvidence: 'Open the shareable evidence report',
   evidence: 'Evidence', semanticJudgments: 'Plane 2 · Semantic judgments',
   fieldTelemetry: 'Plane 3 · Field & search telemetry', suggestedConfig: 'Suggested optbrew.config.json',

@@ -33,6 +33,8 @@ import { createTransport } from './transport.mjs';
 const lenses = new Set(Object.values(CHECK_CATALOG).flatMap(check => check.lenses));
 const judges = ['none', 'cluster', 'all'];
 const STATIC_REPORT_ORIGIN = 'https://static-preview.invalid';
+// Pages drawn after the checks to settle a heading finding the drawn sample could not (see runAuditPipeline).
+const SCREEN_DRAW_LIMIT = 16;
 
 function redactStaticOrigin(report, origin) {
   // A reserved, non-resolving display identity preserves route paths and
@@ -378,8 +380,40 @@ export async function runAuditPipeline(options = {}) {
     }
     stage('render');
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
-    const evaluated = await runAllChecks({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : fieldDataFetcher,
+    // Pages drawn after the first pass, for a finding that stands only on the page a visitor sees. A slow site drawn
+    // beside others misses the time limit on some pages (signmet, 22nd-batch replay: 6 of 12); those get one more try,
+    // one tab at a time.
+    const drawLater = async list => {
+      const draw = (pages, tabs) => renderPages({ pages, alsoDraw: pages, maxRenderPages: 0, tabConcurrency: tabs,
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+      const first = await draw(list, config.maxRenderTabs);
+      const added = [...(first?.ai_rendered ?? [])];
+      const missed = list.filter(page => !added.some(row => row?.url === pageUrl(page)));
+      if (missed.length && first?.available) added.push(...((await draw(missed, 1))?.ai_rendered ?? []));
+      return added;
+    };
+    const checkInput = () => ({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : fieldDataFetcher,
       ownerExports: { gsc: local(options.gsc), naver: local(options.naver) } });
+    let evaluated = await runAllChecks(checkInput());
+    // A heading finding the drawn sample could not settle (scripts change this site's headings) is settled by drawing its
+    // own page: what a visitor sees decides it. Up to SCREEN_DRAW_LIMIT pages; the rest stay on the check-by-eye list.
+    let screenDraw = null;
+    const unsettled = new Set(evaluated.anomalies.filter(row => row.review_note === 'screen_unconfirmed' &&
+      row.check_id === 'heading-h1-structure').map(row => row.url));
+    if (unsettled.size && renderAllowed && rendered?.available) {
+      const drawnUrls = new Set([...(rendered.rendered ?? []), ...(rendered.ai_rendered ?? [])].map(row => row?.url));
+      const toDraw = pages.filter(page => isHtml(page) && page.status < 400 && unsettled.has(pageUrl(page)) &&
+        !drawnUrls.has(pageUrl(page))).slice(0, SCREEN_DRAW_LIMIT);
+      if (toDraw.length) {
+        const started = Date.now();
+        const added = await drawLater(toDraw);
+        screenDraw = { pages: toDraw.length, drawn: added.length, ms: Date.now() - started };
+        if (added.length) {
+          rendered = { ...rendered, ai_rendered: [...(rendered.ai_rendered ?? []), ...added] };
+          evaluated = await runAllChecks(checkInput());
+        }
+      }
+    }
     if (staticPreview) {
       const httpChecks = new Set(['http-status-ok', 'redirect-chain-clean', 'robots-allow-google',
         'robots-allow-naver', 'robots-allow-ai-search', 'robots-has-sitemap', 'canonical-consistent',
@@ -409,6 +443,7 @@ export async function runAuditPipeline(options = {}) {
     const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
     const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
       reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, exit_code: 0 };
+    if (screenDraw) receipt.screen_draw = screenDraw;
     const manifest = () => cas?.putRun({ run_id, created_at, mode, target_url: url, fetch_keys: [...fetchKeys],
       render_hashes: [...new Set((rendered?.rendered ?? []).map(row => row.decoded_sha256).filter(Boolean))],
       judgment_keys: [...judgmentKeys] });
@@ -448,9 +483,7 @@ export async function runAuditPipeline(options = {}) {
           const toDraw = pages.filter(page => isHtml(page) && page.status < 400 && wanted.has(pageUrl(page)) && !drawnUrls.has(pageUrl(page)));
           if (toDraw.length && renderAllowed && rendered?.available) {
             const started = Date.now();
-            const extra = await renderPages({ pages: toDraw, alsoDraw: toDraw, maxRenderPages: 0, tabConcurrency: config.maxRenderTabs,
-              scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
-            const added = extra?.ai_rendered ?? [];
+            const added = await drawLater(toDraw);
             judgeRendered = { ...(judgeRendered ?? rendered), rendered: [...(judgeRendered?.rendered ?? []), ...added] };
             receipt.ai_review.absence_draw = { pages: toDraw.length, drawn: added.length, ms: Date.now() - started };
           }
@@ -522,6 +555,7 @@ export async function runAuditPipeline(options = {}) {
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (receipt.ai_skipped) report.ai_skipped = receipt.ai_skipped;
     if (receipt.second_check) report.second_check = receipt.second_check;
+    if (receipt.screen_draw) report.screen_draw = receipt.screen_draw;
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
       timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });

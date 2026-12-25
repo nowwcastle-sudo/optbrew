@@ -40,6 +40,10 @@ export function emailProtectionHref(href) {
   return /(?:^|\/)cdn-cgi\/l\/email-protection(?:[?#]|$)/i.test(String(href ?? ''));
 }
 
+// Child sitemaps read from one sitemap index. A WordPress index lists one per post type and taxonomy (familystudio, 22nd
+// batch: 7). Reading only 5 left the sitemap incomplete, so its deliberate noindex pages were reported as mistakes.
+export const SITEMAP_CHILD_LIMIT = 25;
+
 const mime = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.css': 'text/css',
@@ -566,7 +570,7 @@ export async function crawlSite({
     catch { sitemapGaps.add('sitemap_out_of_scope'); return; }
     if (seenSitemaps.has(url)) return;
     const child = kind === 'child';
-    if (child && children >= 5) {
+    if (child && children >= SITEMAP_CHILD_LIMIT) {
       sitemapGaps.add('child_limit');
       return;
     }

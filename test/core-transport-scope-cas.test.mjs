@@ -8,7 +8,7 @@ import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { createCas, sha256 } from '../src/cas.mjs';
 import { clusterPages, domSimHash, hammingDistance, urlRoutePattern } from '../src/cluster.mjs';
 import { ConfigError, detectLocale, loadConfig, PRESETS } from '../src/config.mjs';
-import { crawlSite, normalizeUrl, startPreviewServer } from '../src/crawl.mjs';
+import { SITEMAP_CHILD_LIMIT, crawlSite, normalizeUrl, startPreviewServer } from '../src/crawl.mjs';
 import { keyStatus, removeGoogleKey, resolveGoogleKey, setGoogleKey } from '../src/keys.mjs';
 import { renderPages } from '../src/render.mjs';
 import { assertAllowedUrl, assertRedirect, assertResolvedAddresses, createScope, isBlockedIp, isLoopbackIp } from '../src/scope.mjs';
@@ -439,8 +439,8 @@ test('crawl prioritizes robots sitemaps, caps children and depth, and reuses CAS
     calls.push(req.url);
     if (req.url === '/robots.txt') res.end('User-agent: *\nDisallow: /blocked*\nAllow: /blocked-ok$\nSitemap: /listed.xml');
     else if (req.url === '/listed.xml') {
-      res.end('<sitemapindex>' + Array.from({ length: 8 }, (_, i) => '<sitemap><loc>/child' + i + '.xml</loc></sitemap>').join('') + '</sitemapindex>');
-    } else if (/^\/child\d\.xml$/.test(req.url)) res.end('<urlset><url><loc>/seed?a=1&amp;b=2</loc></url></urlset>');
+      res.end('<sitemapindex>' + Array.from({ length: SITEMAP_CHILD_LIMIT + 3 }, (_, i) => '<sitemap><loc>/child' + i + '.xml</loc></sitemap>').join('') + '</sitemapindex>');
+    } else if (/^\/child\d+\.xml$/.test(req.url)) res.end('<urlset><url><loc>/seed?a=1&amp;b=2</loc></url></urlset>');
     else if (req.url === '/sitemap.xml') res.end('<urlset><url><loc>/alias</loc></url></urlset>');
     else if (req.url === '/alias') res.writeHead(302, { Location: '/seed?b=2&a=1' }).end();
     else {
@@ -458,8 +458,8 @@ test('crawl prioritizes robots sitemaps, caps children and depth, and reuses CAS
   const options = { startUrl, scope: preview, obeyRobots: true, cas, excludePaths: ['/admin'] };
   const first = await crawlSite(options);
   assert.deepEqual(calls.slice(0, 3), ['/robots.txt', '/', '/listed.xml']);
-  assert.equal(calls.filter(path => /^\/child/.test(path)).length, 5);
-  assert.equal(first.sitemaps.length, 7);
+  assert.equal(calls.filter(path => /^\/child/.test(path)).length, SITEMAP_CHILD_LIMIT);
+  assert.equal(first.sitemaps.length, SITEMAP_CHILD_LIMIT + 2);
   assert.deepEqual(first.pages.map(page => page.url.replace(startUrl, '')),
     ['/', '/seed?a=1&b=2', '/level1', '/blocked-ok', '/level2', '/level3'], JSON.stringify(first.skipped));
   assert.equal(first.discoveredCount, 9);

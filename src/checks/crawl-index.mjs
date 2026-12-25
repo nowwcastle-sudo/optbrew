@@ -218,6 +218,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const target = safeUrl(link.href ?? '', pageUrl(page));
     if (target) linked.add(normalizeUrl(target));
   }
+  const startPage = start && pages.find(page => isHtml(page) && safeUrl(pageUrl(page)) && normalizeUrl(safeUrl(pageUrl(page))) === normalizeUrl(start));
+  const startNoindex = Boolean(startPage && indexingDirectives(startPage).noindex);
   for (const page of pages) {
     if (accessBlocked(page)) {
       add('http-status-ok', page, 'unknown', 'access_blocked', { status: page.status });
@@ -262,7 +264,11 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // Only the start page and pages the owner lists in a sitemap are known to matter for search.
     // A deeper page kept out (old docs versions, terms pages) is usually deliberate: worth confirming, not a blocker.
     const listed = (start && normalizeUrl(start) === key) || sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap;
-    const minor = listed ? undefined : { severity: 'P2' };
+    // Removing noindex is advice only where the page plainly should be found: the start page, a page the owner lists, or
+    // any page when the whole site is kept out (its start page too). Elsewhere (archives, tag and search lists, which
+    // WordPress keeps out on purpose; familystudio, 22nd batch) only the owner knows: the finding asks, it does not advise.
+    const askOwner = !startNoindex && !seenInSitemap.has(key);
+    const minor = listed ? undefined : askOwner ? { severity: 'P2', review_note: 'noindex_intent' } : { severity: 'P2' };
     if (excluded) add('index-meta-noindex', page, 'pass', INTENTIONAL_NOINDEX,
       { directive: 'noindex', source: directives.header ? 'header' : 'meta' }, { severity: 'info', applicable: false });
     else {

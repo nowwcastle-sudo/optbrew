@@ -10,24 +10,27 @@
 //   - language versions of one page (/zh-cn/ and /zh-tw/) are one page in two languages, not two pages with one title.
 // Network trouble (no answer, retried) is settled when the page is fetched and in crawl-index: it is unknown, not broken.
 import { normalizeUrl } from '../crawl.mjs';
-import { headingOutline, htmlElements, titleText } from '../html.mjs';
+import { headingOutline, headingSkip as skips, htmlElements, titleText } from '../html.mjs';
 import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
 import { adminLogin, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
 import { passThroughReason } from './same-document.mjs';
+import { naverChannelIssue } from './page-signals.mjs';
 
-// Checks whose findings were never once confirmed on sites optbrew had not seen (2026-12 validation, 8th and 9th
-// batches: every finding judged unclear). They go to the "check by eye" list, not the fix list or the score, until
-// a batch shows they are right.
-export const REVIEW_ONLY_CHECKS = Object.freeze(['naver-channels-marked', 'sitemap-lastmod']);
-// One reason of a check that stays: a page that has its H1 but skips a level below it (H1, then H3). Search engines do
-// not rank on heading order, so it is worth a look, not a fix. A page with no H1 stays on the fix list.
+// Checks whose findings go to the "check by eye" list, not the fix list or the score. Naver channels and sitemap dates
+// were here after the 8th and 9th batches judged every finding unclear; the 22nd batch judged 13 of 14 right (the 14th
+// was a Bakery the channel check did not read as a business), so they are reported like any finding again.
+export const REVIEW_ONLY_CHECKS = Object.freeze([]);
+// A skipped heading level (H1, then H3) was here too; the 22nd batch judged all 92 right on the drawn page, so it is a
+// finding, settled on the drawn page like a missing H1.
 // A lazy picture read as the largest element on a page whose fonts or stylesheets were not loaded (13th batch:
 // the heading visitors see in a web font was larger) is worth a look, not a fix.
 // An article that has its datePublished and lacks only dateModified (12th and 16th batches: never edited posts, judged
 // unclear) is worth a look, not a fix: Google lists dateModified as recommended, and a post never changed has none.
-export const REVIEW_ONLY_REASONS = Object.freeze({ 'heading-h1-structure': ['heading_level_skipped'],
+export const REVIEW_ONLY_REASONS = Object.freeze({
   'lcp-image-eager': ['lcp_image_lazy_styles_unloaded'], 'content-dates-present': ['date_modified_missing'] });
-const reviewOnly = row => REVIEW_ONLY_CHECKS.includes(row.check_id) ||
+// A finding its check marks as a question for the owner (noindex on a page that may be kept out on purpose) is asked there.
+const QUESTION_NOTES = Object.freeze(['noindex_intent']);
+const reviewOnly = row => REVIEW_ONLY_CHECKS.includes(row.check_id) || QUESTION_NOTES.includes(row.review_note) ||
   (REVIEW_ONLY_REASONS[row.check_id] ?? []).includes(row.reason);
 
 const SNIPPET_ADVICE = ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
@@ -57,7 +60,9 @@ export function applyFindingGate(checks, pages, rendered) {
 // Pages the browser did not draw (only a sample is drawn) borrow the answer from the drawn ones: when every drawn page
 // showed what its HTML said, the HTML is the page; when a drawn page showed something its HTML lacked, an undrawn page's
 // HTML says nothing certain, and the finding goes to the "check by eye" list. No drawn page at all: the same.
-const SCREEN_REASONS = Object.freeze({ 'heading-h1-structure': ['h1_count'], 'internal-links-healthy': ['orphan_sitemap_page'] });
+// The site's own channels can be listed by a script too (site builders add their JSON-LD after load).
+const SCREEN_REASONS = Object.freeze({ 'heading-h1-structure': ['h1_count', 'heading_level_skipped'],
+  'internal-links-healthy': ['orphan_sitemap_page'], 'naver-channels-marked': ['naver_channels_unmarked'] });
 
 function screenView(pages, rendered) {
   const drawn = new Map();
@@ -69,10 +74,12 @@ function screenView(pages, rendered) {
   const staticPage = new Map(pages.filter(page => page.html && isHtml(page)).map(page => [key(pageUrl(page)), page]));
   const h1 = html => headingOutline(html).some(heading => heading.level === 1);
   const staticLinks = new Set(), drawnLinks = new Set();
-  let headingsAdded = false;
+  const levels = html => headingOutline(html).map(heading => heading.level).join(',');
+  let headingsAdded = false, outlineChanged = false;
   for (const [at, row] of drawn) {
     const page = staticPage.get(at);
     if (page && !h1(page.html) && h1(row.rendered_html)) headingsAdded = true;
+    if (page && levels(page.html) !== levels(row.rendered_html)) outlineChanged = true;
     // A page's link to itself is no way in.
     for (const href of row.rendered_links ?? []) { const target = key(href); if (target && target !== at) drawnLinks.add(target); }
     if (page) for (const link of htmlElements(page.html, 'a')) {
@@ -80,19 +87,28 @@ function screenView(pages, rendered) {
     }
   }
   const linksAdded = [...drawnLinks].some(target => !staticLinks.has(target));
-  return { drawn, h1, headingsAdded, linksAdded, drawnLinks };
+  return { drawn, h1, skipped: html => skips(headingOutline(html)), headingsAdded, outlineChanged, linksAdded, drawnLinks };
 }
 
 function screenGate(row, screen) {
   if (!(SCREEN_REASONS[row.check_id] ?? []).includes(row.reason)) return row;
   const own = screen.drawn.get(row.normalized_url);
-  if (row.check_id === 'heading-h1-structure') {
+  const unconfirmed = { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
+  if (row.reason === 'h1_count') {
     if (own) return screen.h1(own.rendered_html) ? exempt(row, 'drawn_page_has_h1') : row;
-    return screen.drawn.size && !screen.headingsAdded ? row : { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
+    return screen.drawn.size && !screen.headingsAdded ? row : unconfirmed;
+  }
+  if (row.reason === 'heading_level_skipped') {
+    if (own) return screen.skipped(own.rendered_html) ? row : exempt(row, 'drawn_page_no_skip');
+    return screen.drawn.size && !screen.outlineChanged ? row : unconfirmed;
+  }
+  if (row.check_id === 'naver-channels-marked') {
+    if (!own) return unconfirmed;
+    return naverChannelIssue(own.rendered_html, own.url ?? row.url)?.status === 'fail' ? row : exempt(row, 'drawn_page_marks_channels');
   }
   // A page the sitemap lists that no fetched page links to: a link the drawn menu holds is a link.
   if (screen.drawnLinks.has(row.normalized_url)) return exempt(row, 'drawn_page_links_here');
-  return screen.drawn.size && !screen.linksAdded ? row : { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
+  return screen.drawn.size && !screen.linksAdded ? row : unconfirmed;
 }
 
 // Kept on an alert-and-leave page: whether it is served safely, and whether it answers at all.

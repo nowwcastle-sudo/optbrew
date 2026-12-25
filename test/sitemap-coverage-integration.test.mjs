@@ -6,7 +6,7 @@ import { runAuditPipeline } from '../src/pipeline.mjs';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { crawlSite } from '../src/crawl.mjs';
+import { SITEMAP_CHILD_LIMIT, crawlSite } from '../src/crawl.mjs';
 import { createScope } from '../src/scope.mjs';
 import { assessSitemapMembership } from '../src/checks/discovery-observations.mjs';
 
@@ -24,7 +24,7 @@ async function fixture(t, { childCount, failingChild = -1, malformedChild = -1 }
       if (+match[1] === failingChild) return res.writeHead(503).end('Temporarily unavailable');
       if (+match[1] === malformedChild) return res.end('<urlset><url><loc>/notice</loc></urlset>');
       const listed = +match[1] === 0 ? '/present' : '/other';
-      const later = +match[1] === 5 ? '<url><loc>/notice</loc></url>' : '';
+      const later = +match[1] === SITEMAP_CHILD_LIMIT ? '<url><loc>/notice</loc></url>' : '';
       return res.end('<urlset><url><loc>' + listed + '</loc></url>' + later + '</urlset>');
     }
     res.setHeader('content-type', 'text/html');
@@ -42,8 +42,8 @@ async function fixture(t, { childCount, failingChild = -1, malformedChild = -1 }
 }
 
 test('child budget preserves an unknown verdict rather than claiming an omission', async t => {
-  const { result, requests, membership } = await fixture(t, { childCount: 6 });
-  assert.equal(requests.filter(path => path.startsWith('/child')).length, 5);
+  const { result, requests, membership } = await fixture(t, { childCount: SITEMAP_CHILD_LIMIT + 1 });
+  assert.equal(requests.filter(path => path.startsWith('/child')).length, SITEMAP_CHILD_LIMIT);
   assert.ok(result.pages.some(page => new URL(page.url).pathname === '/notice'));
   assert.equal(result.sitemapCoverage.complete, false);
   assert.ok(result.sitemapCoverage.gaps.includes('child_limit'));
@@ -72,7 +72,7 @@ test('complete valid sitemap traversal allows an omission verdict', async t => {
 });
 
 test('audit report exports partial membership without publishing the XML inventory', async t => {
-  const { startUrl } = await fixture(t, { childCount: 6 });
+  const { startUrl } = await fixture(t, { childCount: SITEMAP_CHILD_LIMIT + 1 });
   const root = await mkdtemp(join(tmpdir(), 'optbrew-coverage-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const receipt = await runAuditPipeline({ mode: 'preview', target: startUrl, cwd: root,
