@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { sha256 } from './cas.mjs';
 import { clusterPages } from './cluster.mjs';
 import { VERSION } from './config.mjs';
-import { extractAiMarkdown, visibleText } from './html.mjs';
+import { extractAiMarkdown, sharedPartsText, titleText, visibleText } from './html.mjs';
 import { isHtml, pageUrl } from './checks/crawl-index.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
@@ -27,9 +27,14 @@ const rubric = [
   '  pass: the publisher (business name, author or contact) is identifiable. partial: it is, but a dated article or',
   '  claim lacks its date, author or source. fail: nobody can tell who publishes the page.',
   'For every unit: give fail or partial only for a concrete problem you can point to in the page; otherwise pass.',
+  'Each page\'s title and the site-wide information (shared header and footer) are given for reference only: do not',
+  'judge or quote them, but never call something missing that is there.',
   'If the main content has not loaded (only a loading notice where it should be), answer unknown for every unit.',
   'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
 ].join('\n');
+// An AI verdict's weight in the problem list. Outdated or unsupported content misleads customers: urgent (P1).
+// A missing byline or an answer that is hard to find is worth fixing, not urgent (P2).
+export const UNIT_SEVERITY = Object.freeze({ answer_clarity: 'P2', claim_support: 'P1', freshness_truth: 'P1', source_transparency: 'P2' });
 export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
 const digest = /^[a-f0-9]{64}$/;
@@ -97,15 +102,82 @@ function delimited(body, nonce) {
 const BATCH_PAGES = 3;
 const localDate = () => new Date().toLocaleDateString('sv-SE');
 
+// The shared header and footer are left out of each page's text, so the AI is told once per batch what they say
+// (who runs the site and how to reach them). Short lines are menu items and are left out; the total stays small.
+function siteContext(pages, facts = {}, chrome = new Set()) {
+  const counts = new Map();
+  for (const page of pages) for (const line of sharedPartsText(page.html)) counts.set(line, (counts.get(line) ?? 0) + 1);
+  // Lines repeated on most pages inside the content are also taken out of each page's text (siteChrome).
+  const lines = [...new Set([...counts.keys()].filter(line => pages.length < 3 || counts.get(line) >= pages.length * 0.6)
+    .concat([...chrome].map(line => line.replace(/^#+\s+|^[-*]\s+/u, '').trim())))].filter(line => [...line].length >= 8);
+  const common = [];
+  let size = 0;
+  for (const line of lines) {
+    if (line.length > 300 || size + line.length > 800) continue;
+    if (common.length >= 12) break;
+    common.push(line);
+    size += line.length;
+  }
+  const known = Object.fromEntries(['name', 'phone', 'address'].filter(key => facts[key]).map(key => [key, String(facts[key])]));
+  return Object.keys(known).length || common.length ? { ...known, common_lines: common } : null;
+}
+
 // Text a browser drew for a page, when it is fuller than the fetched HTML (a page that fills itself in with script).
 function renderedTextFor(rendered) {
   const map = new Map();
-  for (const row of rendered?.rendered ?? []) if (row?.url && row.rendered_text?.trim()) map.set(row.url, row.rendered_text.trim());
+  for (const row of rendered?.rendered ?? []) if (row?.url && (row.rendered_html || row.rendered_text?.trim())) map.set(row.url, row);
   return map;
 }
 
+// A shell page that was not drawn borrows the drawing of a page at the same address that was a shell too
+// (/inquiry?about=a and /inquiry?about=b), so the form both show reaches the AI without drawing each one.
+function siblingDrawing(page, pages, renderedTexts, siteChrome) {
+  const shell = normalize(fetchedAiText(page.html ?? '', siteChrome));
+  if (shell.length >= SHELL_CHARS) return undefined;
+  for (const other of pages) {
+    const drawn = renderedTexts.get(pageUrl(other));
+    if (drawn?.rendered_html && other !== page && addressOf(other) === addressOf(page) &&
+      normalize(fetchedAiText(other.html ?? '', siteChrome)).length < SHELL_CHARS) return drawn;
+  }
+  return undefined;
+}
+
+// The drawn HTML goes through the same main-content reading as fetched HTML (menus, footer and shared lines stay out),
+// so text a script adds (an inquiry form, a dated note) reaches the AI whenever the browser drew more.
+// Older cached renders carry only the whole-page text, used as before when it is clearly fuller.
+function aiBody(page, drawn, siteChrome) {
+  const read = html => fetchedAiText(html, siteChrome);
+  const fetched = read(page.html);
+  if (drawn?.rendered_html) {
+    const body = read(drawn.rendered_html);
+    return normalize(body).length > normalize(fetched).length + 20 ? body : fetched;
+  }
+  const text = drawn?.rendered_text?.trim();
+  return text && normalize(text).length > normalize(fetched).length * 1.2 ? text : fetched;
+}
+
+// Pages the AI would get only a script's empty shell for ("loading…"): the main renderer draws one page per
+// template, so the rest of a script-filled template (an inquiry form under many query strings) stays undrawn.
+// The emptiest few are drawn for the AI review alone, one per address before the "?", so it reads what a
+// visitor sees; pages at the same address with the same shell then share that drawing (see aiBody).
+export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limit = 4 } = {}) {
+  const drawn = new Set((rendered?.rendered ?? []).map(row => row?.url).filter(Boolean));
+  const paths = new Set();
+  return pages.filter(page => page?.html && Number(page.status ?? 200) < 400 && !drawn.has(pageUrl(page)))
+    .map(page => ({ page, size: normalize(fetchedAiText(page.html, siteChrome)).length }))
+    .filter(row => row.size < SHELL_CHARS).sort((a, b) => a.size - b.size)
+    .filter(({ page }) => { const path = addressOf(page); return !paths.has(path) && paths.add(path); })
+    .slice(0, Math.max(0, limit)).map(row => row.page);
+}
+
+const SHELL_CHARS = 200;
+const fetchedAiText = (html, siteChrome) => extractAiMarkdown(html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
+function addressOf(page) {
+  try { const url = new URL(pageUrl(page)); return url.origin + url.pathname; } catch { return String(pageUrl(page)); }
+}
+
 export async function buildJudgeQueue({
-  pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash, rendered,
+  pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash, rendered, siteFacts,
   config = {}, judgeMode = config.judge ?? 'none', cas,
 } = {}) {
   const html = pages.filter(isHtml);
@@ -121,7 +193,7 @@ export async function buildJudgeQueue({
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
     prompt_hash: sha256(rubric), site_chrome_hash: site_chrome_hash ?? sha256([...siteChrome].sort().join('\n')),
-    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(), ...context, batches: [], skipped: [], cached: [],
+    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
   };
   const skipCache = config.disableJudgeCache || config.fresh || config.preset === 'ci' || config.trustSharedJudgments === false;
   let batch;
@@ -164,16 +236,15 @@ export async function buildJudgeQueue({
       }
     }
     if (!units.length) continue;
-    const fetched = extractAiMarkdown(page.html).split('\n').filter(line => !siteChrome.has(line.trim())).join('\n').trim();
-    const drawn = renderedTexts.get(url);
-    const body = drawn && normalize(drawn).length > normalize(fetched).length * 1.2 ? drawn : fetched;
+    const body = aiBody(page, renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome), siteChrome);
     if (!batch || batch.pages.length >= perBatch || body.includes('OB_PAGE_' + batch.nonce)) nextBatch(body);
     let text_utf8 = delimited(body, batch.nonce);
     if (used + Buffer.byteLength(text_utf8) > maxBytes) {
       nextBatch(body);
       text_utf8 = delimited(body, batch.nonce);
     }
-    batch.pages.push({ url, cluster_id, evidence_sha256: page.decoded_sha256, composite_key, units, text_utf8 });
+    const title = titleText(page.html).slice(0, 200);
+    batch.pages.push({ url, ...(title && { title }), cluster_id, evidence_sha256: page.decoded_sha256, composite_key, units, text_utf8 });
     used += Buffer.byteLength(text_utf8);
   }
   return queue;
@@ -210,7 +281,7 @@ export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, ev
           queued && queued.evidence_sha256 !== page.decoded_sha256 ? { status: 'unknown', reason: 'quote_mismatch' } :
             verify(supplied, page, text, sentText(queued));
       results.push({ url, cluster_id: queued?.cluster_id ?? omitted?.cluster_id ?? prior?.cluster_id ?? null,
-        unit_id, check_id: unit_id, plane: 'plane2', severity: 'P1', applicable: true, ...verified });
+        unit_id, check_id: unit_id, plane: 'plane2', severity: UNIT_SEVERITY[unit_id] ?? 'P1', applicable: true, ...verified });
       if (cas?.putJudgment && verified.status !== 'unknown') {
         const identity = identityFor(queue, page);
         const compositeKey = keyFor(identity);

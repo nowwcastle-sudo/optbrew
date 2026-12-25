@@ -57,7 +57,20 @@ test('AI content problems: readable with their sentence and reason, counted in t
     assert.doesNotMatch(text, /점검 결과(:| ·) 급한 문제 없음/, name);
   }
   // A "partial" verdict is not a problem, but the terminal says it exists and fixes.md shows the sentence and reason.
-  assert.match(terminal, /AI 내용 검사: 다듬으면 좋은 곳 1곳\(1쪽\)/);
+  assert.match(terminal, /AI 내용 검사: 다듬으면 좋은 곳 1곳(?!\()/);
   assert.match(surfaces(report).fixes, /## 다듬으면 좋은 곳 \(AI 내용 검사, 1곳\)[\s\S]*누가 쓴 정보인지 보이는지[\s\S]*운영하는 곳의 연락처가 없습니다/);
   assert.equal(receipt.exit_code, 0);
+});
+
+test('one sentence caught by two AI checks is one place to polish with both reasons', async () => {
+  const quote = '가족휴가제는 연 10일입니다.';
+  const report = { target: { url: 'https://example.kr/', lang: 'ko' }, pages: [], planes: {}, semantic_judgments: [
+    { unit_id: 'claim_support', status: 'partial', url: 'https://example.kr/a', quote, reason: '근거가 없습니다.' },
+    { unit_id: 'source_transparency', status: 'partial', url: 'https://example.kr/a', quote, reason: '출처가 없습니다.' },
+  ] };
+  const { aiSummaryLine } = await import('../src/report/ai-findings.mjs');
+  assert.match(aiSummaryLine(report, 'ko'), /다듬으면 좋은 곳 1곳\./);
+  const md = renderFixesMarkdown(report, { lang: 'ko' });
+  assert.match(md, /다듬으면 좋은 곳 \(AI 내용 검사, 1곳\)/);
+  assert.match(md, /근거가 없습니다\. \/ 「[^」]+」 출처가 없습니다\./);
 });

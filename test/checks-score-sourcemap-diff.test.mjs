@@ -826,3 +826,31 @@ test('an "event ended" note in an aside inside the article reaches the AI; the s
   assert.match(sent, /지난 행사 · 2026-10-17 종료/);
   assert.doesNotMatch(sent, /사이드 배너/);
 });
+
+test('the AI gets each page title and the shared header and footer once; a missing byline is not urgent', async () => {
+  const shared = '<header><a href="/">더청춘</a></header><footer>운영 더청춘요양원 · 전화 02-123-4567 · 서울 광진구</footer>';
+  const pages = ['/a', '/b', '/c'].map(path => page(path, '<html><head><title>식단 | 더청춘요양원</title></head><body>' + shared +
+    '<main><h1>식단 ' + path + '</h1><p>' + path + ' ' + body + '</p></main></body></html>'));
+  const queue = await buildJudgeQueue({ pages, judgeMode: 'all', siteChrome: computeSiteChrome(pages).chromeLines,
+    siteFacts: { phone: '02-123-4567' } });
+  assert.equal(queue.batches[0].pages[0].title, '식단 | 더청춘요양원');
+  assert.deepEqual(queue.site_context.common_lines, ['운영 더청춘요양원 · 전화 02-123-4567 · 서울 광진구']);
+  assert.equal(queue.site_context.phone, '02-123-4567');
+  const [row] = await applyJudgeFile({ queue, pages: [pages[0]], judgeFileData: { entries: [{ url: pages[0].url,
+    unit_id: 'source_transparency', verdict: 'fail', quote: '식단 /a', reason: 'r', evidence_sha256: pages[0].decoded_sha256 }] } })
+    .then(rows => rows.filter(item => item.unit_id === 'source_transparency'));
+  assert.equal(row.status, 'fail');
+  assert.equal(row.severity, 'P2');
+});
+
+test('text a script draws inside main reaches the AI, but the drawn menu does not', async () => {
+  const fetched = page('/inquiry', '<html><body><nav><a href="/">메뉴 홈</a></nav><main><h1>문의</h1><p>' + body + '</p></main></body></html>');
+  const drawn = '<html><body><nav><a href="/">메뉴 홈</a></nav><main><h1>문의</h1><p>' + body + '</p>' +
+    '<form><label>보호자 휴대전화번호</label><p>문의 처리가 끝난 날부터 90일 뒤 지웁니다.</p></form></main></body></html>';
+  const queue = await buildJudgeQueue({ pages: [fetched], judgeMode: 'all',
+    rendered: { rendered: [{ url: fetched.url, rendered_html: drawn, rendered_text: '메뉴 홈 문의 ' + body }] } });
+  const text = queue.batches[0].pages[0].text_utf8;
+  assert.match(text, /보호자 휴대전화번호/);
+  assert.match(text, /90일 뒤 지웁니다/);
+  assert.doesNotMatch(text, /메뉴 홈/);
+});

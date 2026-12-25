@@ -197,7 +197,7 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
     }
   }
   if (result.gap_notes?.length) {
-    if (!result.gaps?.length) lines.push(ko ? '## 대신 인용된 페이지와 비교' : '## Comparison with the pages cited instead', '');
+    if (!result.gaps?.length) lines.push(ko ? '## 우리 사이트가 빠진 질문: 대신 인용된 페이지와 비교' : '## Questions without this site: comparison with the pages cited instead', '');
     else lines.push(ko ? '비교하지 못한 질문:' : 'Questions not compared:', '');
     for (const note of result.gap_notes) lines.push('- ' + gapNoteText(note, lang));
     lines.push('');

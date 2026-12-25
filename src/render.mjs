@@ -157,6 +157,8 @@ function installObservers() {
       if (body) collectText(body);
       return {
         rendered_text: (body?.innerText ?? '').slice(0, 1024 * 1024),
+        // The drawn page as HTML, so the AI review can read its main content the same way as fetched HTML.
+        rendered_html: document.documentElement.outerHTML.length <= 2 * 1024 * 1024 ? document.documentElement.outerHTML : undefined,
         rendered_dom_chars: parts.join('').replace(/\s+/g, ' ').trim().length,
         rendered_links: Array.from(document.querySelectorAll('a[href]')).slice(0, 10000).map(element => element.href)
           .filter(href => href.length <= 4096 && /^https?:\/\//i.test(href)),
@@ -171,6 +173,10 @@ function installObservers() {
       };
     },
   });
+}
+
+function sameOrigin(a, b) {
+  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
 }
 
 function pageUrl(page) { return page.url ?? page.final_url ?? page.normalized_url; }
@@ -215,9 +221,21 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
         await send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
       }
     }
+    let dataRequests = 0;
+    let lastData = 0;
     cdp.sessions.set(sessionId, (method, params) => {
       if (method === 'Fetch.requestPaused') {
-        if (++requestCount <= 200) { const job = fulfill(params); requests = Promise.all([requests, job]); }
+        if (++requestCount <= 200) {
+          const job = fulfill(params);
+          requests = Promise.all([requests, job]);
+          // A page that asks its own site for data by script draws what it gets afterwards: wait for those answers
+          // too. Requests to other sites (analytics, chat widgets) do not fill the page and are not waited for.
+          if (['Fetch', 'XHR'].includes(params.resourceType) && sameOrigin(params.request?.url, url)) {
+            dataRequests++;
+            lastData = Date.now();
+            job.finally(() => { dataRequests--; lastData = Date.now(); });
+          }
+        }
         else send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }).catch(() => {});
       }
       if (method === 'Runtime.exceptionThrown') addError(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
@@ -245,7 +263,8 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       const state = await evaluate('globalThis.__optbrewSnapshot?.(false)');
       if (state?.loaded) {
         loadTime ??= Date.now();
-        if (state.quietMs >= 500 || Date.now() - loadTime >= 5000) break;
+        const dataQuiet = !dataRequests && Date.now() - lastData >= 300 || Date.now() - loadTime >= 2500;
+        if (state.quietMs >= 500 && dataQuiet || Date.now() - loadTime >= 5000) break;
       }
       await delay(50, undefined, { signal });
     }
@@ -318,14 +337,17 @@ const percentile = (rows, key) => {
 export async function renderPages({
   pages = [], clusters, maxRenderPages = DEFAULT_LIMITS.maxRenderPages,
   tabConcurrency = DEFAULT_LIMITS.maxRenderTabs, env = process.env, timeoutMs = DEFAULT_LIMITS.timeoutMs,
-  scope, resolve, cas, fresh = false,
+  scope, resolve, cas, fresh = false, alsoDraw = [],
 } = {}) {
   const executable = findChromePath(env);
   if (!executable) return unavailable('chrome_not_found');
   const byUrl = new Map(pages.map(page => [pageUrl(page), page]));
   const ordered = new Set((clusters ?? clusterPages(pages)).map(cluster => byUrl.get(cluster.exemplar_url)).filter(Boolean));
   for (const page of pages) ordered.add(page);
-  const selected = [...ordered].slice(0, Math.max(0, maxRenderPages));
+  const budget = [...ordered].slice(0, Math.max(0, maxRenderPages));
+  // Pages drawn only for the AI review ride along in the same browser; they stay out of the speed figures and checks.
+  const forAi = new Set(alsoDraw.filter(page => !budget.includes(page)));
+  const selected = [...budget, ...forAi];
   if (!selected.length) return { available: true, reason: null, rendered: [], lab_cwv: null };
   const targetClass = scope?.targetClass ?? selected[0].mode_class ?? 'production';
   const runScope = scope ?? createScope(targetClass, { targetUrl: pageUrl(selected[0]) });
@@ -417,7 +439,9 @@ export async function renderPages({
       }
     }
   }
-  const rendered = records.filter(Boolean);
-  return { available: true, reason: rendered.length ? null : 'render_failed', rendered,
+  const drawnForAi = new Set([...forAi].map(pageUrl));
+  const ai_rendered = records.filter(record => record && drawnForAi.has(record.url));
+  const rendered = records.filter(record => record && !drawnForAi.has(record.url));
+  return { available: true, reason: rendered.length ? null : 'render_failed', rendered, ai_rendered,
     lab_cwv: rendered.length ? { lcp_ms: percentile(rendered, 'lcp_ms'), cls: percentile(rendered, 'cls') } : null };
 }

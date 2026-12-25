@@ -27,12 +27,14 @@ const SYSTEM = [
 ].join(' ');
 
 export function batchPrompt(queue, batch) {
-  const pages = batch.pages.map(page => 'URL: ' + page.url + '\nUnits: ' + page.units.join(', ') + '\n' + page.text_utf8);
+  const pages = batch.pages.map(page => 'URL: ' + page.url + (page.title ? '\nTitle (reference): ' + page.title : '') +
+    '\nUnits: ' + page.units.join(', ') + '\n' + page.text_utf8);
   return [
     'Today\'s date: ' + (queue.today ?? new Date().toLocaleDateString('sv-SE')),
     'Rubric:\n' + queue.rubric,
     'Confirmed facts from the owner (use them to judge freshness_truth): ' + JSON.stringify(queue.confirmed_facts ?? {}),
     'Questions visitors ask: ' + JSON.stringify(queue.questions ?? []),
+    ...(queue.site_context ? ['Site-wide information shown on every page (reference only, not page text): ' + JSON.stringify(queue.site_context)] : []),
     'Pages:\n' + pages.join('\n\n'),
   ].join('\n\n');
 }

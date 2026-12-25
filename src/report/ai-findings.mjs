@@ -26,14 +26,16 @@ export function aiPolish(report) {
   return (report.semantic_judgments ?? []).filter(row => row.status === 'partial');
 }
 
-// The same sentence judged the same way on several pages (a shared footer line, URL variants of one page) is one place
-// to polish. Groups keep the first row and the pages it was found on.
+// The same sentence on several pages (a shared footer line, URL variants of one page) or under several checks
+// (unsupported and unsourced) is one place to polish. Groups keep the first row, the pages it was found on and
+// each check's reason.
 export function aiPolishGroups(report) {
   const groups = new Map();
   for (const row of aiPolish(report)) {
-    const key = row.unit_id + '\u0000' + String(row.quote ?? row.url).replace(/\s+/gu, ' ').trim();
-    const group = groups.get(key) ?? { row, urls: [] };
+    const key = row.quote ? 'q\u0000' + String(row.quote).replace(/\s+/gu, ' ').trim() : 'u\u0000' + row.unit_id + '\u0000' + row.url;
+    const group = groups.get(key) ?? { row, urls: [], units: [] };
     if (!group.urls.includes(row.url)) group.urls.push(row.url);
+    if (!group.units.some(unit => unit.unit_id === row.unit_id)) group.units.push({ unit_id: row.unit_id, reason: row.reason });
     groups.set(key, group);
   }
   return [...groups.values()];
@@ -48,9 +50,12 @@ export function aiSummaryLine(report, lang = 'en') {
   const unknown = rows.filter(row => row.status === 'unknown' && row.reason !== 'quote_mismatch').length;
   if (!groups.length && !unknown && !dropped) return null;
   const ko = lang === 'ko';
-  const parts = ko ? [groups.length && '다듬으면 좋은 곳 ' + groups.length + '곳(' + partialPages + '쪽)', unknown && '확인 못 한 것 ' + unknown + '개',
+  // Pages are named only when one sentence repeats across pages; otherwise 「N곳」 already says it.
+  const spread = partialPages > groups.length ? (groups.length === 1 ? '(같은 문장이 ' + partialPages + '쪽에 있음)' : '(같은 문장이 겹쳐 모두 ' + partialPages + '쪽)') : '';
+  const spreadEn = partialPages > groups.length ? ' (the same sentence is on ' + partialPages + ' pages in all)' : '';
+  const parts = ko ? [groups.length && '다듬으면 좋은 곳 ' + groups.length + '곳' + spread, unknown && '확인 못 한 것 ' + unknown + '개',
     dropped && '인용 문장이 페이지에 없어 뺀 판정 ' + dropped + '개']
-    : [groups.length && groups.length + ' worth polishing (' + partialPages + ' pages)', unknown && unknown + ' not determined',
+    : [groups.length && groups.length + ' worth polishing' + spreadEn, unknown && unknown + ' not determined',
       dropped && dropped + ' dropped because the quoted sentence is not on the page'];
   return (ko ? 'AI 내용 검사: ' : 'AI content review: ') + parts.filter(Boolean).join(' · ') +
     (ko ? '. 문제 목록에는 넣지 않았습니다. 문장과 이유는 ' + (groups.length ? 'fixes.md의 「다듬으면 좋은 곳」 절과 ' : '') + 'report.md의 「콘텐츠·AI 답변 검사 판정 근거」 절에 있습니다.'
