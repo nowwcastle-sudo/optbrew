@@ -169,8 +169,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
         (lang === 'ko' ? fix.summary_ko : fix.summary_en) + ' (' + t.pages(fix.affected_urls.length) + ')');
       const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
       if (steps) lines.push('     ' + steps);
-      else if (isHostSetting(fix.check_id)) lines.push('     ' + hostNote(lang));
-      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags }));
+      else if (isHostSetting(fix.check_id, fix)) lines.push('     ' + hostNote(lang));
+      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.example_url ?? fix.affected_urls[0], missing: fix.missing_tags, noSitemap: fix.no_sitemap, language: fix.example_language }));
       const found = aiEvidence(report, fix.check_id);
       if (found.length) lines.push('     ' + evidenceLine(found[0], lang, pathOf(found[0].url)) +
         (found.length > 1 ? (lang === 'ko' ? ' 외 ' + (found.length - 1) + '곳' : ' and ' + (found.length - 1) + ' more') : ''));

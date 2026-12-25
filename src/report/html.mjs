@@ -793,6 +793,7 @@ function viewer() {
       for (const url of fix.affected_urls.slice(0, 20)) {
         const item = el('li');
         item.append(link(url));
+        if (fix.missing_by_url?.[url]) item.append(' · ' + fix.missing_by_url[url].join(', '));
         urls.append(item);
       }
       if (fix.affected_urls.length > 20) {
@@ -1737,14 +1738,14 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
-  const howFor = (id, l, page, missing) => isHostSetting(id) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
-    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing }) : null;
+  const howFor = (id, l, page, missing, fix) => isHostSetting(id, fix) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language }) : null;
   // The page shows one card per problem: fix records of one check (one per page template) are merged,
   // so the count and the order match the terminal and fixes.md. report.json keeps every record.
   const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
-    { ko: howFor(fix.check_id, 'ko', fix.example_url ?? fix.affected_urls[0], fix.missing_tags), en: howFor(fix.check_id, 'en', fix.example_url ?? fix.affected_urls[0], fix.missing_tags) }]).filter(([, how]) => how.ko));
+    { ko: howFor(fix.check_id, 'ko', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix), en: howFor(fix.check_id, 'en', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix) }]).filter(([, how]) => how.ko));
   // A run with --only checks part of the list: like the terminal and report.md, it shows no score.
   const partial = { ko: partialRunNote(report, 'ko'), en: partialRunNote(report, 'en') };
   const planes = partial.en ? Object.fromEntries(Object.entries(report.planes ?? {}).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;

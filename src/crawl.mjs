@@ -530,6 +530,8 @@ export async function crawlSite({
   const seenSitemaps = new Set();
   const observedSitemaps = new Set();
   const listedUrls = new Set();
+  // Every page address a sitemap names, read in full or not: a removed page it still names is a stale sitemap entry.
+  const namedUrls = new Set();
   const sitemapGaps = new Set();
   let oldestObservation = null;
   let children = 0;
@@ -569,6 +571,7 @@ export async function crawlSite({
       for (const link of parsed.links) {
         if (parsed.index) await discoverSitemap(link, record.final_url, 'child');
         else {
+          try { namedUrls.add(normalizeUrl(link.trim(), record.final_url)); } catch { /* not an address */ }
           try {
             if (!verifiedLinks.has(link.trim())) { enqueue(link, record.final_url, 0); continue; }
             const absolute = new URL(link, record.final_url);
@@ -590,7 +593,7 @@ export async function crawlSite({
   await discoverSitemap('/sitemap.xml', start, 'fallback');
   // Internal evidence only; reports consume allowed verdict fields, not these URL lists.
   const sitemapCoverage = {
-    sources: [...observedSitemaps], urls: [...listedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
+    sources: [...observedSitemaps], urls: [...listedUrls], named: [...namedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
     gaps: [...sitemapGaps], observed_at: oldestObservation,
   };
   follow(first);

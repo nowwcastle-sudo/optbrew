@@ -38,7 +38,10 @@ const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|static-preview\.invalid)$/
 
 // {origin} and {page} become the checked site's own public address, in the scheme the page was read with: a canonical
 // that names https on a site whose https does not answer would send search engines to a dead address. A local preview
-// has no public address yet, so the owner fills in the placeholder.
+// has no public address yet, so the owner fills in the placeholder. The query stays: on a board (board.php?bo_table=gallery)
+// it names the page, and an example without it would point every board page at one address.
+// Ad tracking, sort order and search words change how a page is reached or listed, not which page it is.
+const VIEW_PARAMS = /^(?:utm_\w+|fbclid|gclid|msclkid|sst|sod|sop|sfl|stx|sca|spt|sort\w*|\w*_sort|order_?by)$/i;
 // One tag per Open Graph key, so a page missing only og:type is not told to add the four it already has.
 const OG_TAGS = {
   ko: { 'og:title': '<meta property="og:title" content="페이지 제목">', 'og:description': '<meta property="og:description" content="한두 문장 설명">',
@@ -49,16 +52,31 @@ const OG_TAGS = {
     'og:type': '<meta property="og:type" content="website">', viewport: '<meta name="viewport" content="width=device-width, initial-scale=1">' },
 };
 
-export function fixExample(checkId, lang = 'en', { page, missing } = {}) {
+// A site with no sitemap at all must make the file before robots.txt can name it.
+const NO_SITEMAP = {
+  ko: 'sitemap.xml 파일을 만들어 {origin}/sitemap.xml에 올린 뒤 robots.txt 끝에 Sitemap: {origin}/sitemap.xml',
+  en: 'make a sitemap.xml, publish it at {origin}/sitemap.xml, then add Sitemap: {origin}/sitemap.xml at the end of robots.txt',
+};
+
+// The <html lang> example names the language the example page is written in, when its text shows one.
+const LANG_EXAMPLE = {
+  ko: code => '<html lang="' + code + '"> (이 쪽 글의 언어 코드입니다. 한국어 ko·영어 en·일본어 ja·중국어 zh-CN 등)',
+  en: code => '<html lang="' + code + '"> (the code of the language this page is written in: en, ko, ja, zh-CN…)',
+};
+
+export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language } = {}) {
+  if (checkId === 'html-lang-declared' && language) return LANG_EXAMPLE[lang === 'ko' ? 'ko' : 'en'](language === 'zh' ? 'zh-CN' : language);
   const tags = checkId === 'naver-og-complete' && missing?.length ? OG_TAGS[lang === 'ko' ? 'ko' : 'en'] : null;
   const text = tags && missing.every(key => tags[key]) ? missing.map(key => tags[key]).join(' ')
+    : checkId === 'robots-has-sitemap' && noSitemap ? NO_SITEMAP[lang === 'ko' ? 'ko' : 'en']
     : (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
   if (!text) return null;
   let url = null;
   try { url = page ? new URL(page) : null; } catch {}
   const local = !url || !/^https?:$/.test(url.protocol) || LOCAL.test(url.hostname);
   const origin = local ? (lang === 'ko' ? 'https://내사이트주소' : 'https://your-site') : url.protocol + '//' + url.host;
-  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : origin + url.pathname;
+  if (url) for (const key of [...url.searchParams.keys()]) if (VIEW_PARAMS.test(key)) url.searchParams.delete(key);
+  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : origin + url.pathname + url.search;
   return text.replaceAll('{origin}', origin).replaceAll('{page}', pageUrl).replaceAll('{path}', url?.pathname ?? '/');
 }
 
@@ -68,7 +86,8 @@ export function fixFile(checkId) {
 }
 
 // Fixed in the hosting or server settings, not by editing a page.
-export const isHostSetting = checkId => HOST.has(checkId);
+// A fix record can name another place (fix_place 'sitemap': removed pages only the sitemap still lists).
+export const isHostSetting = (checkId, fix) => HOST.has(checkId) && !fix?.fix_place;
 
 export function hostNote(lang) {
   return lang === 'ko' ? '페이지 파일이 아니라 호스팅·서버 설정에서 고칩니다. 호스팅 업체나 제작자에게 이 항목을 그대로 전하세요.'

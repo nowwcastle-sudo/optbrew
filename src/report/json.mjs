@@ -94,9 +94,29 @@ export function ogMissing(checks = []) {
     .flatMap(item => item.evidence?.missing ?? []))];
 }
 
+// The Open Graph keys each failing page lacks, by the page's address: pages of one site often lack different keys.
+export function ogMissingByUrl(checks = []) {
+  // A row names its page by the address it answered at and by the one the crawl asked for: either can stand in a fix list.
+  return new Map(checks.filter(item => item.check_id === 'naver-og-complete' && item.status === 'fail' && item.evidence?.missing?.length)
+    .flatMap(item => [...new Set([item.url, item.normalized_url].filter(Boolean))].map(key => [key, item.evidence.missing])));
+}
+const ogSetsDiffer = checks => new Set([...ogMissingByUrl(checks).values()].map(keys => [...keys].sort().join(' '))).size > 1;
+
+// A removed page (404, 410) that only the sitemap still lists is fixed where the sitemap is made, not at the host.
+const staleSitemapOnly = checks => {
+  const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
+  return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap');
+};
+
 export function reasonSummary(checks = [], check_id, lang) {
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
+  if (check_id === 'http-status-ok' && staleSitemapOnly(checks)) return lang === 'ko'
+    ? '지운 글·페이지 주소(404·410)가 사이트맵에 남아 있습니다. 어느 페이지도 이 주소로 링크하지 않으니 손님이 오류를 보지는 않습니다. 사이트맵에서 이 주소를 빼세요. 게시판·플러그인이 사이트맵을 만든다면 그 설정에서 사이트맵을 다시 만드세요.'
+    : 'Removed pages (404, 410) are still listed in the sitemap. No page links to them, so visitors do not hit the error. Take these addresses out of the sitemap; if a board or plugin builds the sitemap, rebuild it there.';
   // Name the keys that are missing when the pages have some of the preview already.
+  if (check_id === 'naver-og-complete' && ogSetsDiffer(checks)) return lang === 'ko'
+    ? '링크 공유 미리보기(오픈 그래프) 정보가 페이지마다 다르게 빠졌습니다. 아래 목록에서 페이지마다 빠진 태그만 더하고, 이미 있는 태그는 두세요.'
+    : 'Pages lack different Open Graph tags. Add to each page only the tags listed beside it below, and keep the tags already there.';
   if (check_id === 'naver-og-complete') {
     const missing = ogMissing(checks);
     if (missing.length && !['og:title', 'og:description', 'og:url', 'og:image'].every(key => missing.includes(key))) return lang === 'ko'
@@ -168,6 +188,21 @@ function buildPrivateBrokenImages(checks) {
   return rows.slice(0, 100);
 }
 
+// The language the example page (the first listed) is written in, so its <html lang> example is that page's own.
+function exampleLanguage(checks, urls = []) {
+  const row = checks.find(item => item.check_id === 'html-lang-declared' && item.status === 'fail' &&
+    [item.url, item.normalized_url].includes(urls[0]));
+  return row?.evidence?.language ? { example_language: row.evidence.language } : {};
+}
+
+// The example names what its own page lacks; when pages lack different keys each address carries its own list.
+function ogTags(checks, urls = []) {
+  const byUrl = ogMissingByUrl(checks);
+  const own = urls.map(url => [url, byUrl.get(url)]).filter(([, keys]) => keys);
+  return { missing_tags: own[0]?.[1] ?? ogMissing(checks),
+    ...(ogSetsDiffer(checks) && own.length ? { missing_by_url: Object.fromEntries(own) } : {}) };
+}
+
 export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
@@ -199,7 +234,11 @@ export function buildReportJson({
     const example_url = affected_urls?.length ? servedAt.get(affected_urls[0]) ?? affected_urls[0] : undefined;
     return {
       id, check_id, cluster_id, severity, roi_score, affected_urls, ...(example_url ? { example_url } : {}),
-      ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? { missing_tags: ogMissing(checks) } : {}),
+      ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
+      ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } : {}),
+      ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
+      ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
+        item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),
       summary_ko: reasonSummary(checks, check_id, 'ko') ?? ko.checks[check_id]?.[1] ?? check_id,
       summary_en: reasonSummary(checks, check_id, 'en') ?? en.checks[check_id]?.[1] ?? check_id,
