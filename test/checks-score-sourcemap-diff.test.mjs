@@ -18,7 +18,7 @@ import {
   alternateLinks, anchorTexts, buildPagePreviews, canonicalLink, decodeEntities, extractAiMarkdown,
   headingOutline, jsonLdBlocks, metaTags, stripInert, visibleText, visitAnchorLinks,
 } from '../src/html.mjs';
-import { applyJudgeFile, buildJudgeQueue, EVALUATION_UNITS } from '../src/judge.mjs';
+import { applyJudgeFile, buildJudgeQueue, EVALUATION_UNITS, settleCounters } from '../src/judge.mjs';
 import { scoreAudit, SEVERITY_WEIGHTS } from '../src/score.mjs';
 import { enrichSourceMap } from '../src/source-map.mjs';
 
@@ -820,6 +820,12 @@ test('a freshness problem counts only with a stated basis; a real outdated notic
   const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
   assert.equal(passed.status, 'partial');
   assert.equal(passed.basis, 'date_passed');
+});
+
+test('a count-up counter reaches the AI with its final number, and ordinary numbers stay as written', () => {
+  assert.equal(settleCounters('<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>'),
+    '<div data-value="1973"><span>Founded in </span><strong>1973</strong></div>');
+  for (const html of ['<p>2025년 <span>3</span>월 공지</p>', '<li data-target="#tab1">2025 공지</li>']) assert.equal(settleCounters(html), html);
 });
 
 test('a Korean report asks the AI for Korean reasons even on a Chinese page; other reports keep the page language', async () => {

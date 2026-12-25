@@ -148,8 +148,16 @@ function siblingDrawing(page, pages, renderedTexts, siteChrome) {
 // The drawn HTML goes through the same main-content reading as fetched HTML (menus, footer and shared lines stay out),
 // so text a script adds (an inquiry form, a dated note) reaches the AI whenever the browser drew more.
 // Older cached renders carry only the whole-page text, used as before when it is clearly fuller.
+// A count-up counter ships a placeholder number and its final value in a data attribute
+// (<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>); a script counts up to it.
+// Its first number is replaced by the final value so the AI reads what visitors end up seeing.
+const COUNTER = /(<[a-z][\w-]*\b[^>]*?\sdata-(?:value|count|count-?to|target|to|number|num|end)\s*=\s*["']?(\d[\d,.]*)["']?[^>]*>)((?:[^<]|<(?![a-z][^>]*\sdata-(?:value|count))[^>]*>){0,300}?>?)(\d[\d,.]*)(?=\s*<)/gi;
+export function settleCounters(html = '') {
+  return html.replace(COUNTER, (match, open, target, before, shown) => open + before + target);
+}
+
 function aiBody(page, drawn, siteChrome) {
-  const read = html => fetchedAiText(html, siteChrome);
+  const read = html => fetchedAiText(settleCounters(html), siteChrome);
   const fetched = read(page.html);
   if (drawn?.rendered_html) {
     const body = read(drawn.rendered_html);
