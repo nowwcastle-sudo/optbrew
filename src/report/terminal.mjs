@@ -2,6 +2,7 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
+import { problemChanges, problemsOf } from './problems.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -15,10 +16,10 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   const paths = cwd ? Object.fromEntries(Object.entries(given).map(([key, value]) => [key, shorten(value, cwd)])) : given;
   const m = lang === 'ko' ? ko : en;
   const t = lang === 'ko' ? {
-    checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 항목', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
+    checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 문제', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
     pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 가지고 있는 Claude Code·Codex 명령이나 ANTHROPIC_API_KEY로 함께 검사하려면 같은 명령 끝에 --ai auto를 붙이세요. 에이전트에서 $optbrew로 실행해도 됩니다.',
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
-    example: '예', more: (n, file) => '  그 밖에 ' + n + '가지 더 있습니다. 전체 목록과 고칠 곳: ' + file,
+    example: '예', more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
     score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
     cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: optbrew cite ' + url,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
@@ -28,7 +29,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
     pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
-    example: 'e.g.', more: (n, file) => '  ' + n + ' more. Full list and where to fix: ' + file,
+    example: 'e.g.', more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
     score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
     cite: url => 'To see whether AI answers cite this site: optbrew cite ' + url,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
@@ -40,18 +41,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')];
   if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
     : 'Site builder: ' + report.site_platform.name_en + ' (fix locations refer to its admin screen)'));
-  // One line per kind of problem: fix records of the same check are summed by distinct page.
-  const byCheck = new Map();
-  for (const fix of report.clusters ?? []) {
-    const entry = byCheck.get(fix.check_id) ?? { ...fix, affected_urls: [] };
-    if (String(fix.severity) < String(entry.severity)) entry.severity = fix.severity;
-    entry.affected_urls = [...new Set([...entry.affected_urls, ...(fix.affected_urls ?? [])])];
-    byCheck.set(fix.check_id, entry);
-  }
-  // Within a severity, what the owner can fix in the pages comes before hosting settings.
-  const fixes = [...byCheck.values()].sort((a, b) =>
-    String(a.severity).localeCompare(String(b.severity)) || Number(isHostSetting(a.check_id)) - Number(isHostSetting(b.check_id)) ||
-    b.affected_urls.length - a.affected_urls.length);
+  // One line per problem; fixes.md and report.md list the same problems in the same order.
+  const fixes = problemsOf(report);
   if (!fixes.length) lines.push(t.none);
   else {
     lines.push(t.first + ':');
@@ -61,7 +52,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
       if (steps) lines.push('     ' + steps);
       else if (isHostSetting(fix.check_id)) lines.push('     ' + hostNote(lang));
-      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang));
+      else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.affected_urls[0] }));
     }
     if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
   }
@@ -92,23 +83,22 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
 // Plain-language result of `optbrew compare`: what was fixed, what is new and what remains, by kind of problem.
 export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = {} } = {}) {
   const m = lang === 'ko' ? ko : en;
-  const name = row => m.checks[String(row).split('|').at(-1)]?.[0] ?? String(row).split('|').at(-1);
-  const kinds = rows => { const counts = new Map(); for (const row of rows ?? []) counts.set(name(row), (counts.get(name(row)) ?? 0) + 1);
-    return [...counts].map(([label, n]) => n > 1 ? label + ' ×' + n : label); };
+  const name = check => m.checks[check]?.[0] ?? check;
+  const changes = problemChanges(comparison);
   const t = lang === 'ko' ? {
-    fixed: '고쳐진 것', added: '새로 생긴 것', left: '남은 것', none: '없음',
+    fixed: '고쳐진 문제', added: '새로 생긴 문제', left: '남은 문제', none: '없음',
     notComparable: '두 검사의 범위나 조건이 달라 점수는 비교하지 않았습니다. 같은 주소·같은 쪽수로 다시 검사하세요.',
     worse: '나빠진 항목이 있습니다. 새로 생긴 것부터 확인하세요.', open: '자세한 비교',
   } : {
-    fixed: 'Fixed', added: 'New', left: 'Still open', none: 'none',
+    fixed: 'Fixed problems', added: 'New problems', left: 'Problems still open', none: 'none',
     notComparable: 'The two runs differ in scope or conditions, so scores were not compared. Rerun with the same address and page count.',
     worse: 'Something got worse. Check the new items first.', open: 'Full comparison',
   };
-  const line = (label, rows) => {
-    const list = kinds(rows);
-    return label + ' ' + (rows?.length ?? 0) + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
+  const line = (label, checks) => {
+    const list = checks.map(name);
+    return label + ' ' + list.length + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
   };
-  const lines = [line(t.fixed, comparison.resolved_clusters), line(t.added, comparison.new_clusters), line(t.left, comparison.persisting_clusters)];
+  const lines = [line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
   if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
   if (comparison.regression) lines.push(t.worse);
   if (comparison.citations) {

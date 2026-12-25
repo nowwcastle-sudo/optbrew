@@ -186,11 +186,14 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
     ({ sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }, undefined, signal));
     const send = (method, params) => cdp.send(method, params, sessionId, signal);
     const console_errors = [];
+    // Images the site itself answered with an error status (404, 500...). A request optbrew refused
+    // (outside the audit scope) is not counted: the visitor's browser would load it.
+    const brokenImages = new Map();
     let requestCount = 0;
     const addError = value => {
       if (console_errors.length < 50) console_errors.push(redactSecrets(String(value).slice(0, 1024)));
     };
-    async function fulfill({ requestId, request }) {
+    async function fulfill({ requestId, request, resourceType }) {
       try {
         if (request.method !== 'GET') throw new Error('render request method outside scope');
         const target = assertAllowedUrl(request.url, scope);
@@ -203,6 +206,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
             (response.decoded_encoding && name === 'content-encoding')) return [];
           return [values].flat().map(value => ({ name, value: String(value) }));
         });
+        if (resourceType === 'Image' && response.status >= 400 && brokenImages.size < 20) brokenImages.set(request.url, response.status);
         await send('Fetch.fulfillRequest', {
           requestId, responseCode: response.status, responseHeaders, body: response.body.toString('base64'),
         });
@@ -251,7 +255,17 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
     }
     if (!record) throw new Error('Chrome snapshot missing');
-    return { ...record, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
+    let broken_images = [];
+    if (brokenImages.size) {
+      // Where each broken image sits: one in the first screen (768 px) is the first thing a visitor sees.
+      const places = await evaluate('Array.from(document.images).slice(0, 500).map(img => [img.currentSrc || img.src, ' +
+        'Math.round(img.getBoundingClientRect().top + scrollY)])') ?? [];
+      broken_images = [...brokenImages].map(([src, status]) => {
+        const top = places.find(([value]) => value === src)?.[1];
+        return { src: src.slice(0, 512), status, first_screen: Number.isFinite(top) && top < 768 };
+      });
+    }
+    return { ...record, broken_images, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
   } finally {
     lifecycle.abort();
     if (sessionId) cdp.sessions.delete(sessionId);

@@ -21,7 +21,7 @@ test('pins released check catalog and semantic units for migration', () => {
     'naver-og-complete', 'heading-h1-structure', 'jsonld-valid-truth', 'facts-consistency',
     'render-content-loss', 'conversion-routes-present', 'field-cwv-vitals', 'owner-export-signal',
     'ai-snippet-allowed', 'content-dates-present', 'sitemap-lastmod', 'images-alt-present', 'mobile-viewport',
-    'https-secure', 'html-lang-declared', 'lcp-image-eager',
+    'https-secure', 'html-lang-declared', 'lcp-image-eager', 'images-load',
   ].sort().join(' '));
   assert.deepEqual(EVALUATION_UNITS, ['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
 });

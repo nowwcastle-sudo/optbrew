@@ -35,6 +35,7 @@ const definitions = {
   'https-secure': ['P1', 'technical'],
   'html-lang-declared': ['P2', 'technical,naver'],
   'lcp-image-eager': ['P2', 'technical'],
+  'images-load': ['P2', 'technical'],
 };
 
 export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(definitions)

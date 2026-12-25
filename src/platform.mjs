@@ -123,7 +123,7 @@ const CATEGORY = {
   'sitemap-lastmod': 'crawl',
   'jsonld-valid-truth': 'head', 'content-dates-present': 'head', 'html-lang-declared': 'head', 'mobile-viewport': 'head',
   'hreflang-valid': 'head', 'lcp-image-eager': 'head',
-  'images-alt-present': 'images', 'https-secure': 'https',
+  'images-alt-present': 'images', 'images-load': 'images', 'https-secure': 'https',
 };
 
 export function detectPlatform(pages = []) {

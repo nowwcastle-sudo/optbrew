@@ -180,7 +180,7 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
       '<p>Address: 100 Main Street</p><p>Price: $35</p><script type=application/ld+json>' +
       '{"@type":"Dentist","name":"Bravo Cafe","telephone":"02-4321-8765","address":{"streetAddress":"33 Side Street"},"price":"70"}</script>'),
   ];
-  assert.equal(Object.keys(CHECK_CATALOG).length, 28);
+  assert.equal(Object.keys(CHECK_CATALOG).length, 29);
   const audit = await runAllChecks({ pages, config: defaults });
   assert.equal(find(audit, 'title-present-unique', '/').reason, 'title_duplicate');
   assert.equal(find(audit, 'title-present-unique', '/repeated').reason, 'title_word_repeated');
@@ -763,11 +763,14 @@ test('search exclusions block release only on the start page or pages the owner 
     page('/old/', '<title>Old docs</title><h1>Old docs</h1>', { depth: 1 }),
     page('/terms', noindex, { depth: 1 }),
     page('/listed', noindex, { depth: 1 }),
+    page('/visit', '<title>오시는 길</title><h1>오시는 길</h1>', { depth: 1 }),
   ];
   const sitemaps = [{ url: absolute('/sitemap.xml'), status: 200, urls: [absolute('/'), absolute('/listed')] }];
-  const audit = await runAllChecks({ pages, sitemaps, robots: robots('User-agent: *\nDisallow: /old/'), config: defaults });
+  const audit = await runAllChecks({ pages, sitemaps, robots: robots('User-agent: *\nDisallow: /old/\nDisallow: /visit'), config: defaults });
   const row = (id, path) => find(audit, id, path);
   assert.deepEqual([row('index-meta-noindex', '/terms').status, row('index-meta-noindex', '/terms').severity], ['fail', 'P2']);
   assert.equal(row('index-meta-noindex', '/listed').severity, 'P0');
   assert.deepEqual([row('robots-allow-google', '/old/').status, row('robots-allow-google', '/old/').severity], ['fail', 'P2']);
+  // A blocked page customers use to find or contact the business is important, not an improvement.
+  assert.deepEqual([row('robots-allow-google', '/visit').status, row('robots-allow-google', '/visit').severity], ['fail', 'P1']);
 });

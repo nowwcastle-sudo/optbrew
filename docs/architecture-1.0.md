@@ -228,6 +228,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 | `html-lang-declared` | `plane1` | `technical,naver` | `P2` | Indexable HTML pages | `<html lang>` missing, not BCP 47, or `>=200` letters plainly Korean/non-Korean against the tag |
 | `render-content-loss` | `plane1` | `technical,ai` | `P1` | Chrome `render.available === true` | Significant body content missing in raw HTML (`rawChars < 200 && renderedChars >= 600` -> CSR dependency) OR both visible text (`renderedChars`) and rendered DOM text (`rendered_dom_chars`, avoiding SSR accordion false positives) collapse (`< rawChars * 0.5`) |
 | `lcp-image-eager` | `plane1` | `technical` | `P2` | Chrome render named an `<img>` as LCP | The LCP image has `loading="lazy"` |
+| `images-load` | `plane1` | `technical` | `P2` | Chrome rendered the page | The site answered an image request with HTTP `>=400` (`P1` when the image is in the first 768 px). Requests optbrew refused (outside the audit scope) do not count |
 | `field-cwv-vitals` | `plane3` | `cwv` | `P1` | CrUX or PSI field telemetry present | Any p75 metric in `Poor` tier: `LCP > 4000ms`, `INP > 500ms`, or `CLS > 0.25` (`Needs Improvement`: `>2500 / >200 / >0.1` -> `P2`) |
 | `owner-export-signal` | `plane3` | `cwv` | `P2` | `--gsc` or `--naver` provided | Validated telemetry metrics (`ctr`, `clicks`, `impressions`, date window) recorded; invalid export format triggers `unknown` reason |
 
