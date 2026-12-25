@@ -17,3 +17,14 @@ test('channel links without related-channel markup are named; marked channels an
   assert.equal(naverChannelIssue('<a href="https://www.facebook.com/sharer/sharer.php?u=x">공유</a>' +
     '<a href="https://www.instagram.com/p/C1abc/">사진</a><a href="https://www.youtube.com/watch?v=1">영상</a>', base), null);
 });
+
+test('an unmarked channel list goes to the check-by-eye list, not the fix list or the score', async () => {
+  const { runAllChecks } = await import('../src/checks/index.mjs');
+  const { sha256 } = await import('../src/cas.mjs');
+  const html = '<html><head><title>가게</title></head><body><h1>가게</h1>' + links + '<p>' + '가게 소개 글입니다. '.repeat(30) + '</p></body></html>';
+  const audit = await runAllChecks({ pages: [{ url: base, normalized_url: base, status: 200, depth: 0,
+    headers: { 'content-type': 'text/html' }, html, decoded_sha256: sha256(html) }],
+    config: { url: base, engines: ['google', 'naver', 'ai'], offline: true } });
+  assert.equal(audit.checks.filter(row => row.check_id === 'naver-channels-marked' && row.status === 'fail').length, 0);
+  assert.equal(audit.anomalies.find(row => row.check_id === 'naver-channels-marked').reason, 'naver_channels_unmarked');
+});

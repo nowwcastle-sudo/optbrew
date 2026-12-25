@@ -213,7 +213,7 @@ export async function buildJudgeQueue({
   const membership = clusterLookup(suppliedClusters);
   const exemplars = new Set(suppliedClusters.map(cluster => cluster.exemplar_url));
   const thin = new Set(anomalies.filter(row => row.reason === 'thin_page').map(row => row.url ?? row.normalized_url));
-  const flagged = new Set(anomalies.filter(row => row.reason !== 'thin_page').map(row => row.url ?? row.normalized_url));
+  const flagged = new Set(anomalies.filter(row => row.reason !== 'thin_page' && !row.review).map(row => row.url ?? row.normalized_url));
   const facts = Object.fromEntries(Object.entries(config.confirmed_facts ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const context = { confirmed_facts: facts, questions: config.questions ?? [] };
   const queue = {

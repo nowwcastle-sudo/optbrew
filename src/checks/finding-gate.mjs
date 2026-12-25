@@ -10,6 +10,11 @@ import { normalizeUrl } from '../crawl.mjs';
 import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
 import { canonicalElsewhere, loginPage } from './page-context.mjs';
 
+// Checks whose findings were never once confirmed on sites optbrew had not seen (2026-12 validation, 8th and 9th
+// batches: every finding judged unclear). They go to the "check by eye" list, not the fix list or the score, until
+// a batch shows they are right.
+export const REVIEW_ONLY_CHECKS = Object.freeze(['naver-channels-marked', 'sitemap-lastmod']);
+
 const SNIPPET_ADVICE = ['title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
   'hreflang-valid', 'content-dates-present', 'images-alt-present', 'html-lang-declared'];
 const exempt = (row, reason) => ({ ...row, status: 'pass', reason, severity: 'info', applicable: false,
@@ -19,7 +24,19 @@ const aliasFinding = row => (row.check_id === 'title-present-unique' && row.reas
   (row.check_id === 'hreflang-valid' && (row.evidence?.issues ?? [{ reason: row.reason }])
     .every(issue => issue.reason === 'hreflang_self_reference_missing'));
 
+// Returns the checks to score and report, and the findings moved to the "check by eye" list.
 export function applyFindingGate(checks, pages) {
+  const gated = gateRows(checks, pages);
+  const review = [];
+  const kept = gated.map(row => {
+    if (row.status !== 'fail' || !REVIEW_ONLY_CHECKS.includes(row.check_id)) return row;
+    review.push({ ...row, status: 'unknown', review: true });
+    return exempt(row, 'moved_to_review');
+  });
+  return { checks: kept, review };
+}
+
+function gateRows(checks, pages) {
   const byKey = new Map();
   for (const page of pages) {
     const address = pageUrl(page);

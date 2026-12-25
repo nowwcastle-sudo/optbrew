@@ -83,7 +83,7 @@ export async function runAllChecks({
     ...pageSignalChecks({ pages: readable.filter(page => !page.fetch_failed && (page.status ?? 200) < 400), sitemaps, enabled }),
     ...[field[0], ...field[1]].filter(Boolean),
   ].map(row => ({ ...CHECK_CATALOG[row.check_id], applicable: true, ...row }));
-  const gated = applyFindingGate(checks, allPages);
-  return { checks: gated, anomalies: [...stored.anomalies, ...render.anomalies], siteChrome: stored.chromeLines,
+  const { checks: gated, review } = applyFindingGate(checks, allPages);
+  return { checks: gated, anomalies: [...stored.anomalies, ...render.anomalies, ...review], siteChrome: stored.chromeLines,
     site_chrome_hash: stored.site_chrome_hash, inferredFacts: stored.inferred_summary };
 }
