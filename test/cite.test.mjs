@@ -35,13 +35,32 @@ test('a failed answer is recorded, not fatal, and a recheck reuses the earlier q
     if (prompt === 'q2') throw new Error('rate limited');
     return { text: '답변\nSOURCES:\nhttps://youthdc.com/price', sources: [] };
   };
-  const first = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, count: 2 });
+  const first = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, count: 2, readSite: async () => '' });
   assert.deepEqual(first.rows.map(r => [r.question, r.cited ?? null, r.error ?? null]), [['q1', true, null], ['q2', null, 'rate limited']]);
   assert.deepEqual(first.summary, { asked: 1, cited: 1, unsure: 0, address_only: 0, mentioned_only: 0, failed: 1 });
   asked.length = 0;
   const second = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, baseline: first });
   assert.deepEqual(asked, ['q1', 'q2']);
   assert.equal(second.change.unchanged, 1);
+});
+
+test('no questions written ends with the engine reason and --question, for every engine; the page text is offered', async () => {
+  const { CiteError } = await import('../src/cite-runner.mjs');
+  // As measured with claude on youthdc.com: web search found only a domain-sale listing and no questions came back.
+  const empty = '{"questions":[],"note":"이 도메인은 판매 중이라는 목록만 찾았습니다."}';
+  for (const runner of ['claude', 'codex', 'agy', 'anthropic']) {
+    const prompts = [];
+    const ask = async prompt => { prompts.push(prompt); return { text: empty, sources: [] }; };
+    await assert.rejects(runCite({ url: 'https://youthdc.com', runner, ask, count: 2, readSite: async () => '청춘 주야간보호 · 전주시 노인 돌봄' }),
+      error => error instanceof CiteError && /손님 질문을 만들지 못해/.test(error.message) && /판매 중/.test(error.message) && /--question/.test(error.message));
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0], /청춘 주야간보호 · 전주시 노인 돌봄/);
+  }
+  // JSON after prose and a brace is still read.
+  const ask = async prompt => prompt.includes('Search the web') ? { text: '검색 결과 {요약} 입니다.\n```json\n{"questions":["q1"]}\n```', sources: [] }
+    : { text: '답변', sources: [] };
+  const result = await runCite({ url: 'https://youthdc.com', runner: 'claude', ask, count: 2, readSite: async () => '' });
+  assert.deepEqual(result.rows.map(row => row.question), ['q1']);
 });
 
 test('Claude API sources are the pages the answer cites, not every search result', async () => {
