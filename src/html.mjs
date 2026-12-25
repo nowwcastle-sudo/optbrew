@@ -95,6 +95,38 @@ const boilerplate = (token, stack = []) => hidden(token) ||
   (['footer', 'aside'].includes(token.tag) && !stack.some(open => open.tag === 'main' || open.tag === 'article')) ||
   token.tag === 'nav' || token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation');
 
+// Text of the site-wide parts the AI text leaves out: header and footer outside the main content. One entry per
+// block of text, for telling the AI who runs the site and how to reach them.
+export function sharedPartsText(html) {
+  const parts = [];
+  const open = [];
+  let depth = 0;
+  let current = '';
+  for (const token of without(html, hidden)) {
+    const { tag, close, text, raw } = token;
+    // A tag between two pieces of text (「전화</span><span>031…」) keeps them apart as words.
+    // Menus are links, not facts about the site: leave them out.
+    if (text) { if (depth && !open.includes('nav')) current += ' ' + decodeEntities(raw); continue; }
+    if (!tag) continue;
+    if (close) {
+      // Unclosed or self-closed tags (<li>, <path/>) must not hide the end of a header or footer.
+      const at = open.lastIndexOf(tag);
+      if (at >= 0) for (const gone of open.splice(at)) if (['header', 'footer'].includes(gone) && depth) depth--;
+    } else if (!voidTags.has(tag) && !/\/\s*>$/.test(raw ?? '')) {
+      const inMain = open.includes('main') || open.includes('article');
+      open.push(tag);
+      if (['header', 'footer'].includes(tag) && !inMain) depth++;
+    }
+    // A term and its value (<dt>주소</dt><dd>…</dd>) stay on one line.
+    if (depth && blocks.has(tag) && tag !== 'dt' && !(tag === 'dd' && !close) || (close && ['header', 'footer'].includes(tag))) {
+      const line = normalize(current);
+      if (line) parts.push(line);
+      current = '';
+    }
+  }
+  return [...new Set(parts)];
+}
+
 export function visibleText(html) {
   return [...without(html, hidden)].map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
     .join('').replace(/\s+/gu, ' ').trim();

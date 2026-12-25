@@ -1,7 +1,7 @@
 import { cliCommand } from '../cli-name.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
@@ -196,11 +196,11 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     // This run is a recheck: the comparison people want now is with the run before it, which already exists.
     const before = again ? (again[2] ? (Number(again[2]) > 2 ? again[1] + '-' + (Number(again[2]) - 1) : again[1]) : again[1].replace(/-after$/, '')) : null;
     if (before) lines.push((lang === 'ko' ? '이번 검사를 그 전 검사와 비교: ' : 'Compare this run with the one before: ') + cliCommand() + ' compare --before ' +
-      quote(before + '/report.json') + ' --after ' + quote(paths.json) + ' --out ' + quote(runDir + '-compare'));
+      quote(join(before, 'report.json')) + ' --after ' + quote(paths.json) + ' --out ' + quote(runDir + '-compare'));
     lines.push(t.recheck(cliCommand() + ' ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
       (report.target.lang ? ' --lang ' + report.target.lang : '') + (report.comparison_profile?.lens ? ' --only ' + report.comparison_profile.lens : '') +
       ' --fresh --out ' + quote(afterDir),
-      cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
+      cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(join(afterDir, 'report.json')) + ' --out ' + quote(afterDir + '-compare')));
   }
   if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
   lines.push(...fileLines(paths, lang, 'fixes.md'));

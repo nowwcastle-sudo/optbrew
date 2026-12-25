@@ -10,7 +10,7 @@ import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
 import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
-import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
+import { applyJudgeFile, buildJudgeQueue, pagesToDraw } from './judge.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { detectEntryGate } from './gate.mjs';
@@ -343,7 +343,10 @@ export async function runAuditPipeline(options = {}) {
     // The current renderer uses direct scoped requests. Keep audits explicitly routed through a proxy on that route.
     let rendered = staticPreview ? {available:false, reason: 'static_preview_no_render', rendered: []} : undefined;
     if (!staticPreview && !hasProxy && config.render && !options.noRender && options.render !== false) {
-      rendered = await renderPages({ pages: pages.filter(page => isHtml(page) && page.status < 400),
+      const drawable = pages.filter(page => isHtml(page) && page.status < 400);
+      // With an AI review coming, also draw a few pages the AI would otherwise get as an empty script shell.
+      const aiReview = options.judge ? options.judge !== 'none' : Boolean(options.ai || options.emitJudgeQueue || options.judgeFile) || config.judge !== 'none';
+      rendered = await renderPages({ pages: drawable, alsoDraw: aiReview ? pagesToDraw({ pages: drawable }) : [],
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
         scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh });
     }
@@ -385,8 +388,10 @@ export async function runAuditPipeline(options = {}) {
       judgment_keys: [...judgmentKeys] });
     let judgeResults;
     if (judgeMode !== 'none') {
-      const queue = await buildJudgeQueue({ pages, rendered, clusters: pageClusters, anomalies: evaluated.anomalies,
-        siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, config, judgeMode, cas: auditCas });
+      const judgeRendered = rendered?.ai_rendered?.length ? { ...rendered, rendered: [...rendered.rendered, ...rendered.ai_rendered] } : rendered;
+      const queue = await buildJudgeQueue({ pages, rendered: judgeRendered, clusters: pageClusters, anomalies: evaluated.anomalies,
+        siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, siteFacts: evaluated.inferredFacts,
+        config, judgeMode, cas: auditCas });
       if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
       if (options.emitJudgeQueue) {
         stage('judge_queue');

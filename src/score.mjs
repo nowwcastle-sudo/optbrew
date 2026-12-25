@@ -1,5 +1,5 @@
 import { normalizeUrl } from './crawl.mjs';
-import { EVALUATION_UNITS } from './judge.mjs';
+import { EVALUATION_UNITS, UNIT_SEVERITY } from './judge.mjs';
 import { isHtml, pageUrl } from './checks/crawl-index.mjs';
 
 export const SEVERITY_WEIGHTS = Object.freeze({ P0: 5, P1: 2, P2: 1, info: 0 });
@@ -21,8 +21,8 @@ export function scoreAudit({ checks = [], judgeResults, clusters = [], pages = [
     if (template) membership.set(normalizeUrl(pageUrl(page)), template);
   }
   const semantic = judgeResults ?? pages.filter(isHtml).flatMap(page => EVALUATION_UNITS.map(unit_id =>
-    ({ url: pageUrl(page), unit_id, status: 'unknown', applicable: true, severity: 'P1' })));
-  const evaluations = [...checks, ...semantic.map(row => ({ severity: 'P1', ...row, plane: 'plane2' }))];
+    ({ url: pageUrl(page), unit_id, status: 'unknown', applicable: true, severity: UNIT_SEVERITY[unit_id] ?? 'P1' })));
+  const evaluations = [...checks, ...semantic.map(row => ({ severity: UNIT_SEVERITY[row.unit_id] ?? 'P1', ...row, plane: 'plane2' }))];
   const planes = Object.fromEntries(Object.values(planeNames).map(name => [name, emptyPlane()]));
   const tallies = Object.fromEntries(Object.keys(planes).map(name => [name, { earned: 0, possible: 0 }]));
   const grouped = new Map();
