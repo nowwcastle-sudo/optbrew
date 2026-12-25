@@ -316,10 +316,13 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     lines.push('', '## ' + (ko ? '다듬으면 좋은 곳 (AI 내용 검사, ' + polish.length + '곳)' : 'Worth polishing (AI content review, ' + polish.length + ')'), '',
       ko ? '문제는 아니지만 글을 다듬으면 손님과 AI가 더 잘 알아듣는 곳입니다. 점수에는 들어가지 않습니다. 글을 쓰는 분이나 업체가 보면 됩니다. AI 판정은 실행할 때마다 조금 달라질 수 있습니다.'
         : 'Not problems, but places where clearer text helps visitors and AI answers. Not in any score; for whoever writes the pages. AI verdicts can differ a little from run to run.', '');
-    for (const { row, urls } of polish.slice(0, 30)) {
+    const unitName = unit => literal(m.checks[unit]?.[0] ?? unit);
+    for (const { row, urls, units } of polish.slice(0, 30)) {
       const also = urls.length > 1 ? (ko ? ' · 같은 문장이 ' + urls.length + '쪽에 있음: ' : ' · Same sentence on ' + urls.length + ' pages: ') +
         urls.slice(1, 6).map(url => route(url, report)).join(', ') + (urls.length > 6 ? ' …' : '') : '';
-      lines.push('- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** · ' + mdEvidence(row, report, lang) + also);
+      // One sentence caught by two checks is one place with both reasons.
+      const shown = units.length > 1 ? { ...row, reason: units.map(unit => (ko ? '「' : '"') + (m.checks[unit.unit_id]?.[0] ?? unit.unit_id) + (ko ? '」 ' : '" ') + (unit.reason ?? '')).join(' / ') } : row;
+      lines.push('- **' + units.map(unit => unitName(unit.unit_id)).join(' · ') + '** · ' + mdEvidence(shown, report, lang) + also);
     }
     if (polish.length > 30) lines.push('- ... (+' + (polish.length - 30) + ')');
   }

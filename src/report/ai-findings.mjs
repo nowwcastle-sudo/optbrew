@@ -26,14 +26,16 @@ export function aiPolish(report) {
   return (report.semantic_judgments ?? []).filter(row => row.status === 'partial');
 }
 
-// The same sentence judged the same way on several pages (a shared footer line, URL variants of one page) is one place
-// to polish. Groups keep the first row and the pages it was found on.
+// The same sentence on several pages (a shared footer line, URL variants of one page) or under several checks
+// (unsupported and unsourced) is one place to polish. Groups keep the first row, the pages it was found on and
+// each check's reason.
 export function aiPolishGroups(report) {
   const groups = new Map();
   for (const row of aiPolish(report)) {
-    const key = row.unit_id + '\u0000' + String(row.quote ?? row.url).replace(/\s+/gu, ' ').trim();
-    const group = groups.get(key) ?? { row, urls: [] };
+    const key = row.quote ? 'q\u0000' + String(row.quote).replace(/\s+/gu, ' ').trim() : 'u\u0000' + row.unit_id + '\u0000' + row.url;
+    const group = groups.get(key) ?? { row, urls: [], units: [] };
     if (!group.urls.includes(row.url)) group.urls.push(row.url);
+    if (!group.units.some(unit => unit.unit_id === row.unit_id)) group.units.push({ unit_id: row.unit_id, reason: row.reason });
     groups.set(key, group);
   }
   return [...groups.values()];
