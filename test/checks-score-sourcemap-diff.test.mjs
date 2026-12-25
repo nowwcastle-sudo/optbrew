@@ -837,6 +837,11 @@ test('a count-up counter reaches the AI with its final number, and ordinary numb
   assert.equal(settleCounters('<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>'),
     '<div data-value="1973"><span>Founded in </span><strong>1973</strong></div>');
   for (const html of ['<p>2025년 <span>3</span>월 공지</p>', '<li data-target="#tab1">2025 공지</li>']) assert.equal(settleCounters(html), html);
+  // A chat answer pasted into the page keeps its selection offsets; they are not counters (ecowanggok 「퇴실 11:00」).
+  for (const html of ['<p data-start="139" data-end="148">입실 15:00 · 퇴실 11:00</p>',
+    '<div>곳<br data-start="153" data-end="156"><strong data-start="156" data-end="192">예약 문의 061-335-8101</strong></div>']) {
+    assert.equal(settleCounters(html), html);
+  }
 });
 
 test('a Korean report asks the AI for Korean reasons even on a Chinese page; other reports keep the page language', async () => {

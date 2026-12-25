@@ -39,6 +39,8 @@ const rubric = [
   '  anything that depends on it.',
   'Before calling two statements contradictory, read each whole with the sentence after it: advice that names its own',
   '  exception ("book a week ahead; if it is urgent, call us") does not contradict what the exception covers (same-day orders).',
+  'An effect size listed without its confidence interval or p-value (SMD -0.59) does not say the difference was',
+  '  significant: a sentence saying the study found no significant difference does not contradict it.',
   'Tabs or panels shown one at a time (a timetable per route, a menu per day) are separate lists: do not add them up',
   '  or call two of them contradictory.',
   'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
@@ -169,9 +171,12 @@ function siblingDrawing(page, pages, renderedTexts, siteChrome) {
 // A count-up counter ships a placeholder number and its final value in a data attribute
 // (<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>); a script counts up to it.
 // Its first number is replaced by the final value so the AI reads what visitors end up seeing.
+// Text pasted from a chat answer keeps its selection offsets (<p data-start="139" data-end="148">퇴실 11:00</p>):
+// a data-start beside data-end marks a range, not a counter, and a counter shows no other number before its own.
 const COUNTER = /(<[a-z][\w-]*\b[^>]*?\sdata-(?:value|count|count-?to|target|to|number|num|end)\s*=\s*["']?(\d[\d,.]*)["']?[^>]*>)((?:[^<]|<(?![a-z][^>]*\sdata-(?:value|count))[^>]*>){0,300}?>?)(\d[\d,.]*)(?=\s*<)/gi;
 export function settleCounters(html = '') {
-  return html.replace(COUNTER, (match, open, target, before, shown) => open + before + target);
+  return html.replace(COUNTER, (match, open, target, before) =>
+    /\sdata-start\s*=/i.test(open) || /\d/.test(before.replace(/<[^>]*>/g, '')) ? match : open + before + target);
 }
 
 function aiBody(page, drawn, siteChrome) {

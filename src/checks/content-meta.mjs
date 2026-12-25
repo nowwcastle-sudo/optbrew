@@ -68,6 +68,8 @@ export function validLanguage(tag) {
 function repeatedWord(title) {
   const words = new Map();
   for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    // Numbers are figures, not keywords: 「1:1·2:1 수업」 names two class sizes.
+    if (!/\p{L}/u.test(word)) continue;
     const count = (words.get(word) ?? 0) + 1;
     if (count >= 3) return word;
     words.set(word, count);
@@ -168,6 +170,8 @@ function listingKey(value) {
   return normalizeUrl(url);
 }
 
+const spellingKey = key => key.replace(/^(https?:\/\/)www\./i, '$1');
+
 export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
@@ -180,7 +184,8 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
     // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
-    occurrences.get(key).add(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page)));
+    // The www and bare spellings of one page are one page served twice; canonical-consistent reports the twin address.
+    occurrences.get(key).add(spellingKey(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page))));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;

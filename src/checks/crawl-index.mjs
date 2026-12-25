@@ -287,7 +287,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       const isSeed = start && [page.normalized_url, key].includes(normalizeUrl(start));
       // Step 2-1 puts sitemap-discovered pages at depth zero.
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
-      const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
+      // A link to the other spelling of the host (www or bare) reaches the same page; host_duplicate reports the pair.
+      const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) &&
+        !incoming.has(key) && !incoming.has(otherSpelling(key));
       const issues = (pageLinks.get(page) ?? []).filter(issue => issue.reason !== 'javascript_link' ||
         !issue.targets.length || !issue.targets.every(target => incoming.has(target)))
         .map(({ targets, ...issue }) => issue);
@@ -326,4 +328,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })) });
   }
   return checks;
+}
+
+// https://www.shop.com/a ↔ https://shop.com/a
+function otherSpelling(key) {
+  return /^https?:\/\/www\./i.test(key) ? key.replace(/^(https?:\/\/)www\./i, '$1') : key.replace(/^(https?:\/\/)/i, '$1www.');
 }
