@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { jsonLdBlocks, metaTags } from '../src/html.mjs';
-import { renderPages } from '../src/render.mjs';
+import { removeProfile, renderPages } from '../src/render.mjs';
 import { createScope } from '../src/scope.mjs';
 
 const article = { '@context': 'https://schema.org', '@type': 'Article', headline: 'Rendered Title' };
@@ -104,4 +104,9 @@ test('slow subresources are fetched in parallel so a script-heavy page renders b
   } finally {
     server.close();
   }
+});
+
+test('a Chrome profile folder that Windows still locks does not fail the audit', async () => {
+  const busy = Object.assign(new Error('EBUSY: resource busy or locked, unlink lockfile'), { code: 'EBUSY' });
+  assert.equal(await removeProfile('C:\\Temp\\optbrew-chrome-x', async () => { throw busy; }), false);
 });
