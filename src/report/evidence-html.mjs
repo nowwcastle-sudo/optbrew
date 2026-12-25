@@ -95,6 +95,7 @@ const guides = {
   rendered_dom: ['Observed page and rendered content', 'Check the content or action on the actual page before changing it.', '렌더링 화면과 페이지 내용', '수정 전 실제 화면에서 내용과 버튼을 확인하세요.'],
   field_data: ['Field measurements', 'Confirm that real visitor measurements exist for this scope.', '실사용 환경 측정', '이 범위에 실제 방문자 측정값이 있는지 확인하세요.'],
   owner_export: ['Owner report import', 'Verify the property, date range and filters on the official export.', '운영자 보고서', '공식 내보내기에서 속성, 기간, 필터를 대조하세요.'],
+  site_integrity: ['Pages the owner did not write', 'Open the page and confirm whether you made it before removing it.', '주인이 쓰지 않은 페이지', '지우기 전에 직접 만든 페이지인지 열어 확인하세요.'],
   semantic_review: ['Evidence review', 'Compare the claim with verifiable text and its stated date.', '본문 근거 검토', '주장을 근거 문장과 기준일에 대조하세요.'],
   'sitemap-xml': ['Sitemap XML', 'Review sitemap coverage before requesting indexing.', '사이트맵 XML', '색인을 요청하기 전에 사이트맵을 확인하세요.'],
   engine: ['Search engine record', 'Verify this exact URL in the owner portal. Sitemap presence is not indexing.', '검색엔진의 확인 결과', '운영자 도구에서 해당 URL을 확인하세요. 사이트맵 포함은 색인 완료가 아닙니다.'],

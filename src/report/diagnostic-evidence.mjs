@@ -17,6 +17,7 @@ const groups = {
   rendered_dom: ['render-content-loss', 'conversion-routes-present', 'lcp-image-eager', 'images-load'],
   field_data: ['field-cwv-vitals'],
   owner_export: ['owner-export-signal'],
+  site_integrity: ['site-injected-content'],
   semantic_review: EVALUATION_UNITS,
 };
 const registry = new Map(Object.entries(groups).flatMap(([source, ids]) => ids.map(check_id => [check_id, source])));

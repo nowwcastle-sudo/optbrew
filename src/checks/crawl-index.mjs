@@ -92,6 +92,13 @@ export function regionBlocked(page) {
   return text.length < 600 && links < 5 && (REGION_BLOCK.test(title) || REGION_BLOCK.test(text) || /\/block_state\.html(?:$|[?#])/i.test(pageUrl(page) ?? ''));
 }
 
+// HTTP 200 with nothing in the body (1234pension, 17th batch: 0 bytes, again on a second fetch, and the browser drew
+// nothing either). The page was not read, so nothing on it is known: no title, no text. It is reported as unread,
+// never judged as a page that lacks everything.
+export const emptyBody = page => Boolean(page) && !page.fetch_failed && !page.redirect_to &&
+  Number(page.status ?? 200) >= 200 && Number(page.status ?? 200) < 300 && typeof page.html === 'string' &&
+  page.html.replace(/<!--[\s\S]*?-->/g, '').trim() === '' && !(Buffer.isBuffer(page.body) && page.body.length);
+export const unread = page => accessBlocked(page) || emptyBody(page);
 export function accessBlocked(page) {
   if (page && page.status === 200 && typeof page.html === 'string' && challengeBody(page.html)) return true;
   if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
@@ -124,7 +131,7 @@ export function hostDuplicate(hostVariant) {
 export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, hostVariant, engines, startUrl, enabled, crawlComplete = false }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
-  const htmlPages = pages.filter(page => isHtml(page) && !accessBlocked(page));
+  const htmlPages = pages.filter(page => isHtml(page) && !unread(page));
   const index = pageIndex(pages);
   const start = startUrl ?? (pages[0] && pageUrl(pages[0]));
   const robotsOrigin = safeUrl(robots?.url)?.origin;
@@ -201,6 +208,10 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   for (const page of pages) {
     if (accessBlocked(page)) {
       add('http-status-ok', page, 'unknown', 'access_blocked', { status: page.status });
+      continue;
+    }
+    if (emptyBody(page)) {
+      add('http-status-ok', page, 'unknown', 'empty_body', { status: page.status ?? 200 });
       continue;
     }
     // A redirect the audit refused to follow (another site, HTTPS to HTTP, often a login page) was not observed.

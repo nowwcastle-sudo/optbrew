@@ -92,7 +92,7 @@ export function adminLogin(page) {
 // Two addresses of one page in two languages: the same path but for a language segment (/zh-cn/menu, /zh-tw/menu,
 // /en/menu beside /menu). Language versions may share a title (Chinese shop names are written the same in both scripts).
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
-const localeSegment = segment => {
+export const localeSegment = segment => {
   if (!/^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(segment)) return false;
   try { return Boolean(languageNames.of(Intl.getCanonicalLocales(segment.replace('_', '-'))[0])); } catch { return false; }
 };
@@ -119,13 +119,17 @@ export const unreachable = page => Boolean(page) && page.status == null && !page
 // alert("글이 존재하지 않습니다"), then location.replace to the list. Its HTML is an error message, not a page of its own,
 // so page advice (a heading, a title) does not apply to it. Text inside <noscript> is the same message for browsers
 // without scripts.
-const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)])*\)\s*;?\s*(?:(?:window|document|top|self|parent)\.)?(?:location\.(?:replace|assign)\s*\(|location(?:\.href)?\s*=|history\.(?:back|go)\s*\()/;
+// Inside the alert's brackets a quote starts a string and nothing else, so a long script with an unclosed quote
+// cannot make the pattern try every way of splitting it (atelierflower and idadol hung on the old [^)]).
+const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"'])*\)\s*;?\s*(?:(?:window|document|top|self|parent)\.){0,2}(?:location\.(?:replace|assign)\s*\(|location(?:\.href)?\s*=|history\.(?:back|go)\s*\()/;
 const ALERT_TEXT = 40;
 export function alertExitPage(page) {
   const html = page?.html ?? '';
   if (!/<script\b/i.test(html)) return false;
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
-  if (!scripts.some(code => ALERT_EXIT.test(code))) return false;
+  // The alert and the move can sit in two script blocks (kboard: <script>alert("권한이 없습니다.");</script>
+  // <script>top.window.location.href=…</script>, 17th batch), so they are read as one script.
+  if (!ALERT_EXIT.test(scripts.map(code => code.trim()).join('\n'))) return false;
   return visibleText(html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, ' ')).length < ALERT_TEXT;
 }
 // The alert says the post or page is gone (removed or moved), not that a visitor must log in: a link to it leads nowhere.
@@ -133,3 +137,12 @@ const GONE = /존재하지\s*않|삭제(?:되었|된)|없는\s*(?:글|게시물|
 export const removedNotice = page => alertExitPage(page) &&
   [...(page.html ?? '').matchAll(/\balert\s*\(([^\n]*)/gi)].some(match => GONE.test(match[1]));
 
+
+// A list of other posts (WordPress author, category, tag and date archives; 17th batch, 011): each entry is the start of
+// a post that has its own page. A claim in that excerpt is the post's, and the post's page is where it is fixed, so the
+// AI review reads the post, not the list. WordPress marks these lists with the body class "archive".
+export function archiveListing(page) {
+  const body = /<body\b[^>]*\bclass\s*=\s*["']([^"']*)["']/i.exec(page?.html ?? '')?.[1] ?? '';
+  if (/(?:^|\s)archive(?:\s|$)/.test(body)) return true;
+  try { return /\/(?:category|tag|author)\/[^/]+\/?(?:page\/\d+\/?)?$/i.test(new URL(page.url ?? page.final_url).pathname); } catch { return false; }
+}

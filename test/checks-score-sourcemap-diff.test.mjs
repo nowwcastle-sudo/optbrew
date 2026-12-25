@@ -186,7 +186,7 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
       '<p>Address: 100 Main Street</p><p>Price: $35</p><script type=application/ld+json>' +
       '{"@type":"Dentist","name":"Bravo Cafe","telephone":"02-4321-8765","address":{"streetAddress":"33 Side Street"},"price":"70"}</script>'),
   ];
-  assert.equal(Object.keys(CHECK_CATALOG).length, 30);
+  assert.equal(Object.keys(CHECK_CATALOG).length, 31);
   const audit = await runAllChecks({ pages, config: defaults });
   assert.equal(find(audit, 'title-present-unique', '/').reason, 'title_duplicate');
   assert.equal(find(audit, 'title-present-unique', '/repeated').reason, 'title_word_repeated');

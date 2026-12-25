@@ -10,7 +10,8 @@ import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
 import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
-import { applyJudgeFile, buildJudgeQueue, pagesToDraw } from './judge.mjs';
+import { applyJudgeFile, buildJudgeQueue, fullBodies, pagesToDraw } from './judge.mjs';
+import { recheckAbsences } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { runSecondCheck } from './second-check.mjs';
@@ -416,7 +417,7 @@ export async function runAuditPipeline(options = {}) {
       const judgeRendered = rendered?.ai_rendered?.length ? { ...rendered, rendered: [...rendered.rendered, ...rendered.ai_rendered] } : rendered;
       const queue = await buildJudgeQueue({ pages, rendered: judgeRendered, clusters: pageClusters, anomalies: evaluated.anomalies,
         siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, siteFacts: evaluated.inferredFacts,
-        config, judgeMode, cas: auditCas });
+        config, judgeMode, cas: auditCas, aiSkip: evaluated.aiSkip });
       if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
       if (options.emitJudgeQueue) {
         stage('judge_queue');
@@ -436,6 +437,13 @@ export async function runAuditPipeline(options = {}) {
           onBatch: options.onJudgeBatch && ((batch, failed, outcome) => options.onJudgeBatch(batch, { lang, failed, outcome, total: queue.batches.length, runner })) });
         receipt.ai_review = { runner, batches: queue.batches.length, entries: judgeFileData.entries.length,
           failures: judgeFileData.failures, ...(judgeFileData.stopped && { stopped: judgeFileData.stopped }) };
+        // A "missing" finding stands only after the AI has read the page in full (see absence-recheck.mjs).
+        if (!judgeFileData.stopped) {
+          const { log, ...recheck } = await recheckAbsences({ judgeFileData, queue, runner, env: options.env ?? process.env, lang,
+            ask: options.recheckAsk, bodies: fullBodies({ queue, pages, rendered: judgeRendered, siteChrome: evaluated.siteChrome }) });
+          receipt.ai_review.absence_recheck = recheck;
+          if (log?.length) await writeJsonFile(join(outDir, 'absence-recheck.json'), log);
+        }
         await writeJsonFile(join(outDir, 'judgments.json'), judgeFileData);
         stage('ai_review');
       }

@@ -154,6 +154,35 @@ export function reasonSummary(checks = [], check_id, lang) {
         : ' Separately, ' + toHome + ' other pages name the home page as canonical, so search engines fold them into it. Give each page its own address as canonical (not one home-page line in a shared header).')
         : rest.length ? (lang === 'ko' ? ' 다른 페이지의 대표 주소 표시도 아래 목록대로 고치세요.' : ' Fix the other pages\' canonical tags as listed too.') : '');
   }
+  // The same check fails for different reasons: say the one the pages have, not the check's general advice.
+  const fails = checks.filter(item => item.check_id === check_id && item.status === 'fail');
+  const allFor = reason => fails.length > 0 && fails.every(item => item.reason === reason);
+  // Two different titles that each repeat a word are not "the same title".
+  if (check_id === 'title-present-unique' && allFor('title_word_repeated')) {
+    const words = [...new Set(fails.map(item => item.evidence?.word).filter(Boolean))].slice(0, 3);
+    const named = words.length ? (lang === 'ko' ? '(' + words.map(word => '「' + word + '」').join(', ') + ')' : ' (' + words.join(', ') + ')') : '';
+    return lang === 'ko'
+      ? '페이지 제목 안에 같은 낱말이 되풀이됩니다' + named + '. 되풀이를 줄이고, 남은 자리에 이 페이지의 내용을 적으세요.'
+      : 'A page title repeats the same word' + named + '. Cut the repeats and spend the rest of the title on what the page is about.';
+  }
+  if (check_id === 'site-injected-content') {
+    const foreign = fails.filter(item => item.reason === 'foreign_language_pages');
+    const spam = fails.filter(item => item.reason === 'spam_posts');
+    const langs = [...new Set(foreign.map(item => item.evidence?.lang).filter(Boolean))].join(', ');
+    const phones = [...new Set(spam.map(item => item.evidence?.phone).filter(Boolean))].slice(0, 3).join(', ');
+    const parts = [];
+    if (foreign.length) parts.push(lang === 'ko'
+      ? '읽은 페이지 중 ' + foreign.length + '개가 한국어 사이트 주소에서 다른 언어(' + langs + ')로 된 글을 보여 줍니다. 직접 만든 언어판이 아니라면 사이트가 해킹되어 남이 넣은 페이지일 수 있습니다. 호스팅 업체나 제작 업체와 함께 이 페이지들과 robots.txt·사이트맵에 끼워 넣은 줄을 지우고, 관리자 비밀번호와 플러그인을 새로 바꾸세요. 이 페이지들에는 다른 조언을 하지 않았습니다.'
+      : foreign.length + ' pages read show text in another language (' + langs + ') at the Korean site\'s address. Unless you made these language versions, the site may be hacked and the pages someone else\'s. With your host or web agency, remove them and any lines added to robots.txt or the sitemap, and change the admin password and plugins. No other advice is given for these pages.');
+    if (spam.length) parts.push(lang === 'ko'
+      ? '게시판 ' + spam.length + '개 페이지에 사이트의 것이 아닌 전화번호(' + phones + ')를 되풀이해 적은 광고 글이 있습니다. 이 글을 지우고 게시판에 광고 글 막기(가입한 사람만 쓰기, 자동 입력 방지)를 켜세요. 이 글들에는 AI 내용 검토를 하지 않았습니다.'
+      : spam.length + ' board pages carry posts that repeat a phone number that is not the site\'s (' + phones + '). Delete those posts and turn on spam protection for the board (members-only posting, a CAPTCHA). The AI review skipped them.');
+    if (parts.length) return parts.join(' ');
+  }
+  // No canonical line at all: there is nothing to "point" elsewhere, a line has to be added.
+  if (check_id === 'canonical-consistent' && allFor('canonical_missing')) return lang === 'ko'
+    ? '페이지에 「이 페이지의 진짜 주소」 표시(canonical)가 없습니다. 페이지마다 <head> 안에 자기 주소를 적은 canonical 한 줄을 넣으세요.'
+    : 'The pages have no canonical tag. Add one line in each page\'s <head> that names the page\'s own address.';
   if (check_id === 'index-meta-noindex' && row?.reason === 'noindex_in_sitemap' &&
       checks.every(item => item.check_id !== check_id || item.status !== 'fail' || item.reason === 'noindex_in_sitemap')) {
     return lang === 'ko'
