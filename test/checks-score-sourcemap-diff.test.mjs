@@ -817,3 +817,12 @@ test('a quote keeps its verdict when it carries the Markdown marks we added, and
   assert.equal(by('answer_clarity').status, 'fail');
   assert.equal(by('claim_support').reason, 'quote_mismatch');
 });
+
+test('an "event ended" note in an aside inside the article reaches the AI; the site sidebar does not', async () => {
+  const html = '<html><body><aside>사이드 배너</aside><main><article><h1>10월 17일(토) 가든파티에 가족분들을 초대합니다</h1>' +
+    '<aside aria-label="지난 행사 안내">지난 행사 · 2026-10-17 종료</aside><p>' + body + '</p></article></main></body></html>';
+  const queue = await buildJudgeQueue({ pages: [page('/party-ended', html)], judgeMode: 'all' });
+  const sent = queue.batches[0].pages[0].text_utf8;
+  assert.match(sent, /지난 행사 · 2026-10-17 종료/);
+  assert.doesNotMatch(sent, /사이드 배너/);
+});
