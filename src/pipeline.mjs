@@ -427,6 +427,8 @@ export async function runAuditPipeline(options = {}) {
         return receipt;
       }
       let judgeFileData = options.judgeFile ? judgeInput(suppliedJudgments, server?.url) : undefined;
+      // --ai was asked for but no page had text to read: say so instead of the "needs a login" hint.
+      if (options.ai && !queue.batches.length && !queue.cached.length) receipt.ai_skipped = { reason: 'no_readable_pages', pages: pages.length };
       if (options.ai && queue.batches.length) {
         const runner = pickRunner(options.ai, options.env ?? process.env);
         if (!runner) throw new ConfigError(options.ai === 'auto'
@@ -498,6 +500,7 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
+    if (receipt.ai_skipped) report.ai_skipped = receipt.ai_skipped;
     if (receipt.second_check) report.second_check = receipt.second_check;
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,

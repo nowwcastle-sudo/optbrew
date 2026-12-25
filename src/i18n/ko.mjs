@@ -223,7 +223,7 @@ export const messages = {
     'field-cwv-vitals': ['실제 손님 기준 속도', '구글이 모은 실제 방문자 속도 기록이 기준보다 느립니다. 느린 원인을 업체와 확인하세요.'],
     'owner-export-signal': ['내 검색 성과 자료', '서치 콘솔 등에서 받은 기간·수치가 든 검색 성과 파일을 주세요.'],
     'ai-snippet-allowed': ['검색·AI 인용 허용', '본문 인용을 막는 표시(nosnippet, 아주 짧은 max-snippet)를 지워 검색 결과와 AI 답변이 본문을 인용할 수 있게 하세요.'],
-    'content-dates-present': ['글 작성·수정일', '글 정보 코드(Article 구조화 데이터)에 처음 쓴 날(datePublished)과 고친 날(dateModified)을 넣고 내용이 바뀔 때 dateModified를 갱신하세요.'],
+    'content-dates-present': ['글 작성·수정일', '글 정보 코드(Article 구조화 데이터)에 처음 쓴 날(datePublished)과 고친 날(dateModified)을 넣고 내용이 바뀔 때 dateModified를 갱신하세요. 이미 넣었다면 날짜를 2026-10-27T13:39:40+09:00처럼 ISO 8601 형식으로 쓰세요(요일·영문 월 형식은 읽지 못합니다).'],
     'sitemap-lastmod': ['사이트맵 수정일', '사이트맵의 각 주소에 실제 내용이 바뀐 날짜를 수정일 칸(lastmod)에 넣으세요.'],
     'images-alt-present': ['사진 설명 글', '내용을 전하는 사진에 설명 글(alt)을 넣으세요. 꾸밈용 사진은 alt=""로 두세요.'],
     'mobile-viewport': ['휴대폰 화면 맞춤', '휴대폰에서 화면 폭에 맞게 보이도록 각 페이지 <head>에 화면 맞춤 줄(viewport)을 넣으세요. 이미 있으면 확대를 막는 user-scalable=no·maximum-scale만 지우세요. 휴대폰용 m. 사이트를 따로 둔다면 PC 페이지에 <link rel="alternate" media="only screen and (max-width: 640px)">로 그 주소를 알리세요.'],

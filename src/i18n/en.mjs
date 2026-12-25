@@ -223,7 +223,7 @@ export const messages = {
     'field-cwv-vitals': ['Field Core Web Vitals', 'Investigate field metrics above the performance thresholds.'],
     'owner-export-signal': ['Owner search exports', 'Provide a readable owner export with the reporting period and metrics.'],
     'ai-snippet-allowed': ['Search and AI quoting allowed', 'Remove nosnippet or a very short max-snippet so search results and AI answers can quote the page.'],
-    'content-dates-present': ['Article dates', 'Give Article structured data a valid datePublished and dateModified, and update dateModified when the content changes.'],
+    'content-dates-present': ['Article dates', 'Give Article structured data a valid datePublished and dateModified, and update dateModified when the content changes. If they are already there, write them in ISO 8601 form such as 2026-10-27T13:39:40+09:00 (weekday and month-name formats cannot be read).'],
     'sitemap-lastmod': ['Sitemap last-modified dates', 'Give each sitemap URL a lastmod from its real last content change, not one build time for every URL.'],
     'images-alt-present': ['Image alternative text', 'Describe meaningful images with alt text; mark decorative images with alt="".'],
     'mobile-viewport': ['Mobile viewport', 'Add a width=device-width viewport line to each page <head>; if one exists, only remove user-scalable=no or a low maximum-scale. If phones get a separate m. site, name it on the desktop page with <link rel="alternate" media="only screen and (max-width: 640px)">.'],
