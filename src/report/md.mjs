@@ -60,6 +60,17 @@ const ownerBusinessNote = lang => lang === 'ko'
   : 'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.';
 
 
+function citationLines(c, lang) {
+  const ko = lang === 'ko';
+  const lines = ['## ' + (ko ? 'AI 답변 인용 변화' : 'AI answer citations'), '',
+    (ko ? '- 수정 전 · ' : '- Before · ') + c.before.cited + '/' + c.before.asked,
+    (ko ? '- 수정 후 · ' : '- After · ') + c.after.cited + '/' + c.after.asked];
+  for (const row of c.gained) lines.push((ko ? '- 새로 인용됨 · ' : '- Newly cited · ') + literal(row.question));
+  for (const row of c.lost) lines.push((ko ? '- 인용이 빠짐 · ' : '- No longer cited · ') + literal(row.question));
+  lines.push('', ko ? 'AI 답변은 물을 때마다 달라질 수 있습니다. 한 번의 변화보다 여러 번 확인한 흐름으로 판단하세요.' : 'AI answers vary between runs. Judge by the trend over several checks, not one change.');
+  return lines;
+}
+
 export function renderCompareMarkdown(comparison, { lang } = {}) {
   const m = dictionary(lang);
   const lines = ['# ' + m.compare, '',
@@ -77,6 +88,7 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     const rows = comparison[key];
     lines.push('', '## ' + m[key] + ' (' + rows.length + ')', '', ...rows.map(row => '- ' + (key === 'common_urls' ? literal(row) : finding(row))));
   }
+  if (comparison.citations) lines.push('', ...citationLines(comparison.citations, lang));
   return finish(lines);
 }
 

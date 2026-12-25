@@ -85,6 +85,11 @@ export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = 
   const lines = [line(t.fixed, comparison.resolved_clusters), line(t.added, comparison.new_clusters), line(t.left, comparison.persisting_clusters)];
   if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
   if (comparison.regression) lines.push(t.worse);
+  if (comparison.citations) {
+    const c = comparison.citations;
+    lines.push(lang === 'ko' ? `AI 답변 인용: ${c.before.cited}/${c.before.asked} → ${c.after.cited}/${c.after.asked} (새로 인용 ${c.gained.length}, 빠짐 ${c.lost.length})`
+      : `AI answer citations: ${c.before.cited}/${c.before.asked} → ${c.after.cited}/${c.after.asked} (${c.gained.length} gained, ${c.lost.length} lost)`);
+  }
   if (paths.md) lines.push(t.open + ': ' + paths.md);
   return lines.join('\n') + '\n';
 }
