@@ -20,6 +20,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
     thin: 'No links to follow were found on the start page, so only 1 page was checked. It may be a waiting room or a script-only redirect. Check again with a main page address.',
   };
   const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0)];
+  if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
+    : 'Site builder: ' + report.site_platform.name_en + ' (fix locations refer to its admin screen)'));
   // One line per kind of problem: fix records of the same check are summed by distinct page.
   const byCheck = new Map();
   for (const fix of report.clusters ?? []) {
@@ -36,6 +38,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
       lines.push('  ' + (index + 1) + '. [' + fix.severity + '] ' + (m.checks[fix.check_id]?.[0] ?? fix.check_id) + ' — ' +
         (lang === 'ko' ? fix.summary_ko : fix.summary_en) + ' (' + t.pages(fix.affected_urls.length) + ')');
+      const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
+      if (steps) lines.push('     ' + steps);
     }
     if (fixes.length > 3) lines.push('  ... (+' + (fixes.length - 3) + ')');
   }
@@ -53,6 +57,9 @@ export function renderTerminalSummary(report, { lang = 'en', paths = {} } = {}) 
       'optbrew compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
   }
   if (paths.html) lines.push(t.open + ': ' + paths.html);
+  if (paths.pdf) lines.push('PDF: ' + paths.pdf);
+  else if (paths.pdf_reason) lines.push(lang === 'ko' ? 'PDF를 만들지 못했습니다(' + paths.pdf_reason + '). Chrome이나 Edge가 있는지 확인하세요.' :
+    'Could not make the PDF (' + paths.pdf_reason + '). Check that Chrome or Edge is installed.');
   return lines.join('\n') + '\n';
 }
 
