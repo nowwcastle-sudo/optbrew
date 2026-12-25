@@ -8,6 +8,7 @@ import { hostDuplicate } from '../src/checks/crawl-index.mjs';
 import { crawlSite, normalizeUrl } from '../src/crawl.mjs';
 import { extractAiMarkdown } from '../src/html.mjs';
 import { buildJudgeQueue } from '../src/judge.mjs';
+import { fixExample } from '../src/report/fix-examples.mjs';
 import { reasonSummary } from '../src/report/json.mjs';
 import { createScope } from '../src/scope.mjs';
 import { createTransport } from '../src/transport.mjs';
@@ -413,4 +414,46 @@ test('an empty image slot a script fills (src="") needs no alt; a real picture w
     '<img src="/room.jpg"><p>' + text + '</p></body></html>';
   const audit = await runAllChecks({ pages: [page('/', doc, { depth: 0 })], config });
   assert.deepEqual(rows(audit, 'images-alt-present')[0]?.evidence?.images, ['/room.jpg']);
+});
+
+test('the board software\'s administrator login and its manual are not customer pages; a member login still is', async () => {
+  const head = (title, extra = '') => '<html><head><title>' + title + '</title>' + extra + '</head>';
+  const ready = '<meta name="description" content="A shop"><meta name="viewport" content="width=device-width">';
+  const pages = [page('/', head('Shop', ready) + '<body><h1>Shop</h1><a href="/php/admin.php">admin</a>' +
+      '<a href="/member/login">login</a><p>' + text + '</p></body></html>', { depth: 0 }),
+    page('/php/admin.php', head('TECHNOTE GLOBAL ADMINISTRATOR') + '<body><span style="display:none">' +
+      '<a href="manual_html/index.html">manual</a></span><form name="rootloginform"><input type="password"></form></body></html>'),
+    page('/php/manual_html/index.html', head('테크노트 PHP 사용자 매뉴얼') + '<body><p>' + text + '</p></body></html>', { depth: 2 }),
+    page('/member/login', head('로그인 | Shop') + '<body><h1>로그인</h1><form name="loginform"><input type="password"></form>' +
+      '<p>' + text + '</p></body></html>')];
+  const audit = await runAllChecks({ pages, config });
+  for (const id of ['mobile-viewport', 'meta-description-valid']) {
+    assert.deepEqual(rows(audit, id).map(row => row.url), [origin + '/member/login'], id);
+  }
+});
+
+test('the /zh-cn/ and /zh-tw/ versions of one page may share a title; two different pages with one title still clash', async () => {
+  const doc = title => '<html><head><title>' + title + '</title></head><body><h1>Class</h1><p>' + text + '</p></body></html>';
+  const pages = [page('/zh-cn/classes/brownie', doc('布朗尼 · 延南店')), page('/zh-tw/classes/brownie', doc('布朗尼 · 延南店')),
+    page('/board/1', doc('Board | Shop')), page('/board/2', doc('Board | Shop'))];
+  const audit = await runAllChecks({ pages, config });
+  const clashes = rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').map(row => row.url);
+  assert.deepEqual(clashes.sort(), [origin + '/board/1', origin + '/board/2']);
+});
+
+test('the http and https copies of one page share its title; another page with that title still clashes', async () => {
+  const doc = title => '<html><head><title>' + title + '</title></head><body><h1>Plan</h1><p>' + text + '</p></body></html>';
+  const pages = [{ ...page('/plan/', doc('Center » Plan')), url: 'http://shop.example/plan/', normalized_url: 'http://shop.example/plan/' },
+    page('/plan/', doc('Center » Plan')), page('/', doc('Center'), { depth: 0 })];
+  let audit = await runAllChecks({ pages, config });
+  assert.equal(rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 0);
+  audit = await runAllChecks({ pages: [...pages, page('/gym/', doc('Center » Plan'))], config });
+  assert.equal(rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 3);
+});
+
+test('a fix example names the page in the scheme it was read with: an http-only site is not sent to https', () => {
+  assert.equal(fixExample('canonical-consistent', 'ko', { page: 'http://www.soochang.com/' }),
+    '<link rel="canonical" href="http://www.soochang.com/">');
+  assert.equal(fixExample('canonical-consistent', 'ko', { page: 'https://shop.example/stay' }),
+    '<link rel="canonical" href="https://shop.example/stay">');
 });

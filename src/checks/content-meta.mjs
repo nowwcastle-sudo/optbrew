@@ -170,7 +170,7 @@ function listingKey(value) {
   return normalizeUrl(url);
 }
 
-const spellingKey = key => key.replace(/^(https?:\/\/)www\./i, '$1');
+const spellingKey = key => key.replace(/^https?:\/\/(?:www\.)?/i, '//');
 
 export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
   const checks = [];
@@ -184,7 +184,8 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
     // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
-    // The www and bare spellings of one page are one page served twice; canonical-consistent reports the twin address.
+    // The www and bare spellings, and the http and https copies, of one page are one page served twice;
+    // canonical-consistent and https-secure report the twin address.
     occurrences.get(key).add(spellingKey(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page))));
   }
   const index = pageIndex(pages);

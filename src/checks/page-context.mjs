@@ -73,6 +73,37 @@ export const challengeBody = text => {
 export const loginPage = page => htmlElements(page.html ?? '', 'input')
   .some(input => String(input.type ?? '').toLowerCase() === 'password');
 
+// The site's back office: a login page for the people who run the site (a board's or CMS's administrator login,
+// wp-login), not a member login for customers. Its address, title or form names it as the administrator's.
+const ADMIN = /(?:^|[\/_.-])(?:admin|administrator|wp-admin|wp-login|manager|adm)(?:[\/_.-]|$)|관리자|administrator|rootlogin/i;
+export function adminLogin(page) {
+  if (!loginPage(page)) return false;
+  const address = toUrl(page.final_url ?? page.url ?? page.normalized_url);
+  const forms = htmlElements(page.html ?? '', 'form').map(form => [form.action, form.name, form.id].join(' '));
+  return [address?.pathname ?? '', titleText(page.html ?? '') ?? '', ...forms].some(text => ADMIN.test(text));
+}
+
+// Two addresses of one page in two languages: the same path but for a language segment (/zh-cn/menu, /zh-tw/menu,
+// /en/menu beside /menu). Language versions may share a title (Chinese shop names are written the same in both scripts).
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+const localeSegment = segment => {
+  if (!/^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(segment)) return false;
+  try { return Boolean(languageNames.of(Intl.getCanonicalLocales(segment.replace('_', '-'))[0])); } catch { return false; }
+};
+const withoutLocale = url => {
+  const parts = url.pathname.split('/');
+  const at = parts.findIndex(part => localeSegment(part));
+  return { rest: at < 0 ? url.pathname : [...parts.slice(0, at), ...parts.slice(at + 1)].join('/'), locale: at < 0 ? '' : parts[at].toLowerCase() };
+};
+export function languageVersions(a, b) {
+  const one = toUrl(a);
+  const two = toUrl(b);
+  if (!one || !two || !sameSite(one, two) || one.search !== two.search) return false;
+  const x = withoutLocale(one);
+  const y = withoutLocale(two);
+  return x.locale !== y.locale && x.rest.replace(/\/+$/, '') === y.rest.replace(/\/+$/, '');
+}
+
 // No answer at all (timeout, reset, DNS): the page's state is unknown, not broken. A status, even 404, is an answer.
 // A redirect loop is an answer too: the server kept sending the visitor on.
 export const unreachable = page => Boolean(page) && page.status == null && !page.redirect_to &&
