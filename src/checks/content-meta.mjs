@@ -31,7 +31,7 @@ const ogRequired = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type
 const bcp47 = /^(?:(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})(?:-[a-z]{4})?(?:-[a-z]{2}|-\d{3})?(?:-(?:[a-z0-9]{5,8}|\d[a-z0-9]{3}))*(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*(?:-x(?:-[a-z0-9]{1,8})+)?|x(?:-[a-z0-9]{1,8})+)$/i;
 const grandfathered = new Set('art-lojban cel-gaulish en-gb-oed i-ami i-bnn i-default i-enochian i-hak i-klingon i-lux i-mingo i-navajo i-pwn i-tao i-tay i-tsu no-bok no-nyn sgn-be-fr sgn-be-nl sgn-ch-de zh-guoyu zh-hakka zh-min zh-min-nan zh-xiang'.split(' '));
 
-function validLanguage(tag) {
+export function validLanguage(tag) {
   const lower = tag.toLowerCase();
   if (lower === 'x-default' || grandfathered.has(lower)) return true;
   if (!bcp47.test(lower)) return false;
@@ -133,7 +133,8 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     add('meta-description-valid', page, descIssue ? 'fail' : 'pass', descIssue, descIssue && description ? { description } : null);
     if (engines.includes('naver') && enabled('naver-og-complete')) {
       const missing = ogRequired.filter(key => !meta[key]?.some(Boolean));
-      if (!meta.viewport?.some(Boolean)) missing.push('viewport');
+      // mobile-viewport owns the viewport finding (it also knows separate m. sites); report it here only when that check is off.
+      if (!enabled('mobile-viewport') && !meta.viewport?.some(Boolean)) missing.push('viewport');
       add('naver-og-complete', page, missing.length ? 'fail' : 'pass', missing.length ? 'naver_meta_missing' : null,
         missing.length ? { missing } : null);
     }

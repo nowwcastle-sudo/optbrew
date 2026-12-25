@@ -4,6 +4,7 @@ import { contentMetaChecks } from './content-meta.mjs';
 import { accessBlocked, crawlIndexChecks, INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, pageUrl } from './crawl-index.mjs';
 import { runFactsSieve } from './facts-sieve.mjs';
 import { fieldCwvCheck, ownerExportChecks, renderChecks } from './render-perf.mjs';
+import { pageSignalChecks } from './page-signals.mjs';
 
 const definitions = {
   'http-status-ok': ['P0', 'technical'],
@@ -26,6 +27,14 @@ const definitions = {
   'render-content-loss': ['P1', 'technical,ai'],
   'field-cwv-vitals': ['P1', 'cwv'],
   'owner-export-signal': ['P2', 'cwv'],
+  'ai-snippet-allowed': ['P1', 'ai,technical', 'ai'],
+  'content-dates-present': ['P2', 'ai,schema'],
+  'sitemap-lastmod': ['P2', 'technical,naver'],
+  'images-alt-present': ['P2', 'technical,ai'],
+  'mobile-viewport': ['P1', 'technical'],
+  'https-secure': ['P1', 'technical'],
+  'html-lang-declared': ['P2', 'technical,naver'],
+  'lcp-image-eager': ['P2', 'technical'],
 };
 
 export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(definitions)
@@ -68,6 +77,7 @@ export async function runAllChecks({
     ...contentMetaChecks({ pages: allPages.filter(page => !accessBlocked(page)), engines, goals, enabled, only, startUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),
     ...render.checks.filter(row => enabled(row.check_id)),
+    ...pageSignalChecks({ pages: readable.filter(page => !page.fetch_failed && (page.status ?? 200) < 400), sitemaps, enabled }),
     ...[field[0], ...field[1]].filter(Boolean),
   ].map(row => ({ ...CHECK_CATALOG[row.check_id], applicable: true, ...row }));
   const excluded = new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.normalized_url));

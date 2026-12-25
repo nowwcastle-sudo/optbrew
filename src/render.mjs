@@ -106,6 +106,7 @@ function installObservers() {
   }
   let lastMutation = performance.now();
   let lcp = null;
+  let lcpElement = null;
   let cls = null;
   let windowScore = 0;
   let firstShift = -Infinity;
@@ -114,7 +115,7 @@ function installObservers() {
     { subtree: true, childList: true, attributes: true, characterData: true });
   const observers = [];
   for (const [type, update] of [
-    ['largest-contentful-paint', entry => { lcp = entry.startTime; }],
+    ['largest-contentful-paint', entry => { lcp = entry.startTime; lcpElement = entry.element ?? lcpElement; }],
     ['layout-shift', entry => {
       if (entry.hadRecentInput) return;
       if (entry.startTime - previousShift >= 1000 || entry.startTime - firstShift >= 5000) {
@@ -160,6 +161,12 @@ function installObservers() {
         rendered_links: Array.from(document.querySelectorAll('a[href]')).slice(0, 10000).map(element => element.href)
           .filter(href => href.length <= 4096 && /^https?:\/\//i.test(href)),
         lcp_ms: lcp, cls,
+        lcp_element: lcpElement?.isConnected ? {
+          tag: lcpElement.tagName.toLowerCase(),
+          loading: (lcpElement.getAttribute('loading') || '').toLowerCase() || null,
+          fetchpriority: (lcpElement.getAttribute('fetchpriority') || '').toLowerCase() || null,
+          src: String(lcpElement.currentSrc || lcpElement.getAttribute('src') || '').slice(0, 512) || null,
+        } : null,
       };
     },
   });

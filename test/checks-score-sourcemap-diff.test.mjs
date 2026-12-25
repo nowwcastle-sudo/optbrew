@@ -180,7 +180,7 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
       '<p>Address: 100 Main Street</p><p>Price: $35</p><script type=application/ld+json>' +
       '{"@type":"Dentist","name":"Bravo Cafe","telephone":"02-4321-8765","address":{"streetAddress":"33 Side Street"},"price":"70"}</script>'),
   ];
-  assert.equal(Object.keys(CHECK_CATALOG).length, 20);
+  assert.equal(Object.keys(CHECK_CATALOG).length, 28);
   const audit = await runAllChecks({ pages, config: defaults });
   assert.equal(find(audit, 'title-present-unique', '/').reason, 'title_duplicate');
   assert.equal(find(audit, 'title-present-unique', '/repeated').reason, 'title_word_repeated');
@@ -189,7 +189,8 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
   assert.equal(find(audit, 'meta-description-valid', '/good').status, 'pass');
   assert.equal(find(audit, 'naver-og-complete', '/good').status, 'pass');
   assert.deepEqual(find(audit, 'naver-og-complete', '/').evidence.missing,
-    ['og:title', 'og:description', 'og:image', 'og:url', 'og:type', 'viewport']);
+    ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']);
+  assert.equal(find(audit, 'mobile-viewport', '/').reason, 'viewport_missing');
   assert.equal(find(audit, 'heading-h1-structure', '/').reason, 'heading_level_skipped');
   assert.equal(find(audit, 'heading-h1-structure', '/contact').status, 'pass');
   assert.equal(find(audit, 'hreflang-valid', '/good').status, 'pass');

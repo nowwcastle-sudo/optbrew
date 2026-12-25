@@ -23,6 +23,11 @@ Use this when the optbrew command-line tool is not on this computer. Do the chec
    - Title: present, specific to the page, not the same on every page.
    - Meta description: present and specific.
    - At least one main heading (h1). Several h1 are fine.
+   - `nosnippet` or `max-snippet:0` in the robots meta tag or header: search and AI answers then cannot quote the page.
+   - Viewport meta tag with `width=device-width`. `user-scalable=no` or `maximum-scale` below 2 blocks zoom (minor). No viewport is fine when the page names a separate mobile site with `<link rel="alternate" media="...">`.
+   - `<html lang>` matches the page language (`ko` for a Korean page).
+   - On blog posts and notices with Article structured data: `datePublished` and `dateModified` are present and in date form.
+   - Images without any `alt` attribute (minor; `alt=""` on decorative images is correct).
    - On home and contact pages: a visible way to reach the business (phone link, e-mail link, form, booking or map link) and that its link target opens.
    - Up to 5 internal links per page that point to main pages: do they open?
 6. **Content review** for home, the main service or product page and the contact page. For each, judge with an exact quote from the page:

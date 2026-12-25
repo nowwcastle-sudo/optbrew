@@ -64,7 +64,7 @@ export const INTENTIONAL_NOINDEX = 'noindex_not_in_sitemap';
 // Search-presentation checks that do not apply to a page deliberately kept out of search.
 export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-allow-google', 'robots-allow-naver',
   'robots-allow-ai-search', 'title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
-  'hreflang-valid']);
+  'hreflang-valid', 'ai-snippet-allowed', 'content-dates-present', 'images-alt-present', 'html-lang-declared']);
 
 // Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
 const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
