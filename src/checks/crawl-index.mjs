@@ -2,6 +2,7 @@ import { emailProtectionHref, normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
 import { canonicalToHome, challengeBody, removedNotice, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
+import { documentKeys } from './same-document.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -191,6 +192,14 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     }
     pageLinks.set(page, issues);
   }
+  // A link to another address of the same document (/blog/ and /blog/index.html, /jang and /jang.html, 20th batch)
+  // reaches it: same-document.mjs settles which addresses are one document.
+  const documents = needLinks ? documentKeys(pages) : new Map();
+  const linkedDocuments = new Set();
+  for (const [page, document] of documents) {
+    const key = normalizeUrl(pageUrl(page));
+    if (incoming.has(key) || incoming.has(otherSpelling(key)) || (page.normalized_url && incoming.has(page.normalized_url))) linkedDocuments.add(document);
+  }
   const sitemapUrls = new Set();
   for (const sitemap of sitemaps) for (const value of sitemap.urls ?? sitemap.links ?? []) {
     const url = safeUrl(value, sitemap.url);
@@ -321,7 +330,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
       // A link to the other spelling of the host (www or bare) reaches the same page; host_duplicate reports the pair.
       const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) &&
-        !incoming.has(key) && !incoming.has(otherSpelling(key));
+        !incoming.has(key) && !incoming.has(otherSpelling(key)) && !linkedDocuments.has(documents.get(page));
       const issues = (pageLinks.get(page) ?? []).filter(issue => issue.reason !== 'javascript_link' ||
         !issue.targets.length || !issue.targets.every(target => incoming.has(target)))
         .map(({ targets, ...issue }) => issue);

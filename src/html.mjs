@@ -103,9 +103,11 @@ const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || Object.h
   attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
 // Site-wide menus, sidebars and footers are left out of the text the AI reads. An aside or footer inside the main
 // content (main or article) belongs to that content: an "event ended" note, a price box, a byline. Keep those.
+// A list of links inside the main content is that page's content (a column index, a hub page's list of services):
+// keep it. Only site-wide menus outside main and article are left out.
 const boilerplate = (token, stack = []) => hidden(token) ||
-  (['footer', 'aside'].includes(token.tag) && !stack.some(open => open.tag === 'main' || open.tag === 'article')) ||
-  token.tag === 'nav' || token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation');
+  (['footer', 'aside', 'nav'].includes(token.tag) || token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation')) &&
+    !stack.some(open => open.tag === 'main' || open.tag === 'article');
 
 // Text of the site-wide parts the AI text leaves out: header and footer outside the main content. One entry per
 // block of text, for telling the AI who runs the site and how to reach them.

@@ -15,6 +15,7 @@ import { recheckAbsences } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { runSecondCheck } from './second-check.mjs';
+import { demoteWeakRules } from './checks/weak-rules.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
@@ -471,6 +472,14 @@ export async function runAuditPipeline(options = {}) {
         receipt.second_check = second.receipt;
         stage('second_check');
       }
+    }
+    // Without a second check that answered, findings of rules often wrong on unseen sites go to the "check by eye" list.
+    // A local preview reads the owner's own files, where a missing file is certain: it keeps them.
+    if (!staticPreview && config.targetClass === 'production' && (!receipt.second_check || receipt.second_check.failed)) {
+      const weak = demoteWeakRules(evaluated.checks, evaluated.anomalies);
+      evaluated.checks = weak.checks;
+      evaluated.anomalies = weak.anomalies;
+      if (weak.moved) receipt.weak_rules_moved = weak.moved;
     }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';

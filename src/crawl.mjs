@@ -290,10 +290,31 @@ export function parseRobots(text, agent) {
   return { sitemaps: parsed.sitemaps, allows: url => evalRobots(parsed, agent, url.pathname + url.search).allowed };
 }
 
+// Google also takes an RSS 2.0 or Atom 1.0 feed as a sitemap (WordPress SEO plugins publish sitemap.rss). A feed
+// lists recent pages only, so it adds pages without making the sitemap's list of pages complete.
+function feedLinks(document) {
+  const root = /^<(rss|feed)\b[^>]*>[\s\S]*<\/\1\s*>$/i.exec(document)?.[1].toLowerCase();
+  if (!root || (root === 'rss' && !/<channel\b/i.test(document))) return null;
+  const entries = [...document.matchAll(root === 'rss' ? /<item\b[^>]*>([\s\S]*?)<\/item\s*>/gi : /<entry\b[^>]*>([\s\S]*?)<\/entry\s*>/gi)]
+    .map(match => match[1]);
+  const linkOf = entry => {
+    if (root === 'rss') {
+      const match = /<link\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/link\s*>/i.exec(entry);
+      return match && (match[1] ?? decodeEntities(match[2]));
+    }
+    const attrs = [...entry.matchAll(/<link\b([^>]*?)\/?>/gi)].map(match => match[1])
+      .find(value => !/\brel\s*=\s*["']?(?!alternate\b)/i.test(value));
+    const href = attrs && /\bhref\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    return href && decodeEntities(href);
+  };
+  const links = entries.map(linkOf).map(value => value?.trim()).filter(Boolean);
+  return { index: false, feed: true, links, verifiedStructure: links.length === entries.length, verifiedLinks: links, lastmod: null };
+}
+
 function sitemapLinks(xml) {
   const document = xml.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, '').trim();
   const root = /^<(urlset|sitemapindex)\b[^>]*>[\s\S]*<\/\1\s*>$/i.exec(document)?.[1].toLowerCase();
-  if (!root) return null;
+  if (!root) return feedLinks(document);
   const links = [...document.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/loc\s*>/gi)]
     .map(match => match[1] ?? decodeEntities(match[2]));
   // The legacy collector still discovers links using its permissive parser.
@@ -529,6 +550,7 @@ export async function crawlSite({
   }
   const seenSitemaps = new Set();
   const observedSitemaps = new Set();
+  const observedFeeds = new Set();
   const listedUrls = new Set();
   // Every page address a sitemap names, read in full or not: a removed page it still names is a stale sitemap entry.
   const namedUrls = new Set();
@@ -555,13 +577,14 @@ export async function crawlSite({
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
       const challenge = !parsed && record.status === 200 && challengeBody(record.body?.toString('utf8'));
       sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(challenge ? { challenge: true } : {}),
-        ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
+        ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}), ...(parsed?.feed ? { feed: true } : {}),
         ...(record.final_url && record.final_url !== url ? { redirect_to: record.final_url } : {}) });
       if (!parsed) {
         if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');
         return;
       }
       if (!parsed.verifiedStructure) sitemapGaps.add('unverified_xml_structure');
+      else if (parsed.feed) observedFeeds.add(url);
       else observedSitemaps.add(url);
       const verifiedLinks = new Set(parsed.verifiedLinks);
       if (!Number.isFinite(Date.parse(record.fetched_at))) sitemapGaps.add('observation_time_unavailable');
@@ -593,7 +616,7 @@ export async function crawlSite({
   await discoverSitemap('/sitemap.xml', start, 'fallback');
   // Internal evidence only; reports consume allowed verdict fields, not these URL lists.
   const sitemapCoverage = {
-    sources: [...observedSitemaps], urls: [...listedUrls], named: [...namedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
+    sources: [...observedSitemaps, ...observedFeeds], urls: [...listedUrls], named: [...namedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
     gaps: [...sitemapGaps], observed_at: oldestObservation,
   };
   follow(first);

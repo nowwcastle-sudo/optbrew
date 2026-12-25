@@ -7,6 +7,7 @@ import { normalizeUrl } from '../crawl.mjs';
 import { visibleText } from '../html.mjs';
 import { pageUrl, result } from './crawl-index.mjs';
 import { localeSegment } from './page-context.mjs';
+import { seenOf } from '../page-text.mjs';
 
 const HANGUL = /[\uac00-\ud7a3]/gu;
 const LETTER = /\p{L}/gu;
@@ -36,8 +37,8 @@ export function foreignPage(page, lang, ownContacts = new Set()) {
   const declared = htmlLang(page.html);
   // English pages are common on Korean sites (a menu, a brochure) and need no marking to be the owner's.
   if (!declared || declared === 'ko' || declared === 'en' || namesOtherVersion(page.html, declared) || localePath(page)) return false;
-  if ([...contactsOf(page.html)].some(contact => ownContacts.has(contact))) return false;
-  const text = visibleText(page.html);
+  if ([...contactsOf(seenOf(page))].some(contact => ownContacts.has(contact))) return false;
+  const text = visibleText(seenOf(page));
   const letters = text.match(LETTER)?.length ?? 0;
   return letters >= MIN_LETTERS && (text.match(HANGUL)?.length ?? 0) / letters < FOREIGN_SHARE;
 }
@@ -46,7 +47,7 @@ export function foreignPage(page, lang, ownContacts = new Set()) {
 // another business. The site's own numbers are the ones on its home page or on half its pages or more.
 const PHONE = /0\d{1,2}[-. ]\d{3,4}[-. ]\d{4}/g;
 const SPAM_REPEATS = 8;
-const phonesOf = page => (visibleText(page.html ?? '').match(PHONE) ?? []).map(phone => phone.replace(/[. ]/g, '-'));
+const phonesOf = page => (visibleText(seenOf(page)).match(PHONE) ?? []).map(phone => phone.replace(/[. ]/g, '-'));
 
 export function spamPosts(pages, home) {
   const own = new Set(home ? phonesOf(home) : []);
@@ -68,7 +69,7 @@ export function spamPosts(pages, home) {
 export function injectedContent({ pages = [], lang, startUrl, enabled = () => true }) {
   const html = pages.filter(page => typeof page.html === 'string' && page.html);
   const start = html.find(page => pageUrl(page) === startUrl) ?? html[0];
-  const foreign = new Set(html.filter(page => page !== start && foreignPage(page, lang, contactsOf(start?.html))
+  const foreign = new Set(html.filter(page => page !== start && foreignPage(page, lang, contactsOf(start && seenOf(start)))
     || page === start && foreignPage(page, lang)));
   const rest = html.filter(page => !foreign.has(page));
   const home = rest.find(page => pageUrl(page) === startUrl) ?? rest[0];

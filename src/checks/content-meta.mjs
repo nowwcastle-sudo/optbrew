@@ -3,6 +3,7 @@ import { alternateLinks, anchorTexts, headingOutline, htmlForms, jsonLdBlocks, m
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
 import { documentKeys } from './same-document.mjs';
+import { seenOf } from '../page-text.mjs';
 
 const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
@@ -181,13 +182,13 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;
   const sitePhones = new Map();
   if (enabled('jsonld-valid-truth')) for (const page of htmlPages) {
-    for (const phone of new Set(visibleFacts(page.html).phone.map(value => normalizeFact('phone', value)).filter(Boolean))) {
+    for (const phone of new Set(visibleFacts(seenOf(page)).phone.map(value => normalizeFact('phone', value)).filter(Boolean))) {
       sitePhones.set(phone, (sitePhones.get(phone) ?? 0) + 1);
     }
   }
   const sharedPhoneMin = Math.max(2, Math.ceil(htmlPages.length / 2));
   const siteAddresses = enabled('jsonld-valid-truth') ? [...new Set(htmlPages.flatMap(page =>
-    visibleFacts(page.html).address.map(value => normalizeFact('address', value)).filter(Boolean)))] : [];
+    visibleFacts(seenOf(page)).address.map(value => normalizeFact('address', value)).filter(Boolean)))] : [];
   for (const page of htmlPages) {
     const { html } = page;
     const url = pageUrl(page);
@@ -242,14 +243,14 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
         // A phone the page shows that no other page shows belongs to that page (a lawyer's direct line, a branch),
         // not to the business the site-wide JSON-LD describes. Only a number shown site-wide, on the home or
         // contact page, or beside the business's labelled name can contradict the JSON-LD telephone.
-        const issues = schemaIssues(html, blocks, { siteAddresses }).filter(issue => issue.field !== 'telephone' || landingPage(page, seed) ||
-          visibleFacts(html).name.length > 0 ||
+        const issues = schemaIssues(seenOf(page), blocks, { siteAddresses }).filter(issue => issue.field !== 'telephone' || landingPage(page, seed) ||
+          visibleFacts(seenOf(page)).name.length > 0 ||
           issue.observed.some(value => (sitePhones.get(normalizeFact('phone', value)) ?? 0) >= sharedPhoneMin));
         add('jsonld-valid-truth', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);
       }
     }
     if (goals.includes('conversion') && enabled('conversion-routes-present') && landingPage(page, seed)) {
-      const route = hasConversionRoute(html, url);
+      const route = hasConversionRoute(seenOf(page), url);
       add('conversion-routes-present', page, route ? 'pass' : 'fail', route ? null : 'conversion_route_missing');
     }
   }

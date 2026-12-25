@@ -78,17 +78,18 @@ test('the AI review reads posts, not lists of their excerpts', async () => {
 });
 
 test('a "no answer" finding is dropped only when the full page answers it, and kept when it still holds', async () => {
-  // The answer paragraph sits on every product page, so it is taken out as boilerplate before the AI reads the page.
-  // It is too long for the short site summary the AI is given, so the AI never saw it.
+  // The answer paragraph sits on every product page. It is too long for the short site summary the AI is given,
+  // so it stays in each page's text: the AI reads it as a visitor does, and nothing on the page goes unseen.
   const answer = '비용은 간판 규격과 소재, 설치 환경에 따라 달라지며 방문 실측 후 견적을 드립니다. '.repeat(7).trim();
   const product = n => page('/product' + n, '<html><body><main><h1>간판 ' + n + '</h1><p>' + korean.slice(0, 60 + n) +
     '</p><h3>비용은 얼마인가요?</h3><p>' + answer + '</p></main></body></html>');
   const pages = [1, 2, 3, 4].map(product);
   const siteChrome = new Set([answer]);
   const queue = await buildJudgeQueue({ pages, siteChrome, judgeMode: 'all' });
-  assert.ok(!queue.batches[0].pages[0].text_utf8.includes(answer));
+  assert.ok(queue.batches[0].pages[0].text_utf8.includes(answer));
   const bodies = fullBodies({ queue, pages, siteChrome });
-  assert.equal(bodies.get(pages[0].url).unseen, 1);
+  assert.equal(bodies.get(pages[0].url).unseen, 0);
+  assert.ok(bodies.get(pages[0].url).full.includes(answer.slice(0, 40)));
   const entry = (n, unit_id, extra = {}) => ({ url: pages[n].url, unit_id, verdict: 'partial', quote: '비용은 얼마인가요?',
     reason: '질문에 답이 없습니다.', evidence_sha256: pages[n].decoded_sha256, ...extra });
   const judgeFileData = { eval_version: queue.eval_version, entries: [
@@ -99,7 +100,9 @@ test('a "no answer" finding is dropped only when the full page answers it, and k
   const ask = async prompt => JSON.stringify({ entries: [...prompt.matchAll(/^Page (\S+)\nFindings:\n(\{.*\})$/gm)]
     .map(([, url, line]) => ({ id: JSON.parse(line).id, ...replies[url] })) });
   const receipt = await recheckAbsences({ judgeFileData, queue, bodies, runner: 'claude', ask });
-  assert.deepEqual([receipt.answered, receipt.still, receipt.unverified], [1, 1, 2]);
+  // Nothing was hidden from the AI, so only the finding repeated on many pages is looked at again; the single
+  // claim_support finding is left as the AI gave it.
+  assert.deepEqual([receipt.answered, receipt.still, receipt.unverified], [1, 0, 2]);
   const results = await applyJudgeFile({ queue, judgeFileData, pages });
   const status = n => results.find(row => row.url === pages[n].url && row.unit_id === judgeFileData.entries[n].unit_id);
   assert.equal(status(0).status, 'pass');

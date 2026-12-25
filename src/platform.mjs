@@ -171,7 +171,8 @@ const CATEGORY = {
   'sitemap-lastmod': 'crawl',
   'jsonld-valid-truth': 'head', 'naver-channels-marked': 'head', 'content-dates-present': 'head', 'html-lang-declared': 'head', 'mobile-viewport': 'head',
   'hreflang-valid': 'head', 'lcp-image-eager': 'head',
-  'images-alt-present': 'images', 'images-load': 'images', 'https-secure': 'https',
+  // A picture that does not load is fixed in the file or its address, not in the alt text these steps cover: no step.
+  'images-alt-present': 'images', 'https-secure': 'https',
 };
 
 export function detectPlatform(pages = []) {
