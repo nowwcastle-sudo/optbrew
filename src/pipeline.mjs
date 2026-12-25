@@ -15,6 +15,7 @@ import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
+import { aiReviewFailureNote } from './report/terminal.mjs';
 import { writeEvidenceHtml } from './report/evidence-html.mjs';
 import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
@@ -401,6 +402,7 @@ export async function runAuditPipeline(options = {}) {
       sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
+    if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
       timeoutMs: config.timeoutMs, maxRenderPages: options.noRender || options.render === false ? 0 : 3 });

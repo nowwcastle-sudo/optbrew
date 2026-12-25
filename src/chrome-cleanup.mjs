@@ -130,3 +130,27 @@ export async function sweepLeftoverProfiles({ dir = tmpdir(), now = Date.now(), 
   }
   return swept;
 }
+
+// Ends, on Windows, every process whose command line holds this exact argument (for example a temp folder only one
+// run uses). The AI tools are started through cmd.exe shims, and ending the shim's tree can miss the tool's own
+// process. Elsewhere the caller ends the child itself.
+const ARGUMENT_SCRIPT = "$p = [regex]::Escape($env:OPTBREW_MATCH_ARGUMENT) + '(?=[\\s\"]|$)'; " +
+  'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $p } | ' +
+  'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }';
+const ARGUMENT_POWERSHELL = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ARGUMENT_SCRIPT, 'utf16le').toString('base64')];
+
+export function endProcessesWithArgument(argument, { platform = process.platform, spawnImpl = spawn, timeoutMs = 15_000 } = {}) {
+  if (platform !== 'win32' || !argument) return Promise.resolve([]);
+  return new Promise(resolve => {
+    let out = '';
+    let child;
+    try {
+      child = spawnImpl('powershell.exe', ARGUMENT_POWERSHELL, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+        env: { ...process.env, OPTBREW_MATCH_ARGUMENT: argument } });
+    } catch { resolve([]); return; }
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.once('error', () => { clearTimeout(timer); resolve([]); });
+    child.once('close', () => { clearTimeout(timer); resolve(out.split(/\s+/).filter(Boolean).map(Number)); });
+  });
+}

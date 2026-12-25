@@ -21,6 +21,7 @@ import { readReportInput, runAuditPipeline } from '../src/pipeline.mjs';
 import { VIEWER_SCRIPT, cspHeaderForScript, renderReportHtml } from '../src/report/html.mjs';
 import { buildReportJson } from '../src/report/json.mjs';
 import { renderFixesMarkdown, renderReportMarkdown } from '../src/report/md.mjs';
+import { renderTerminalSummary } from '../src/report/terminal.mjs';
 import { scoreAudit } from '../src/score.mjs';
 
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -747,7 +748,7 @@ test('a live audit fetches Google field data beside the crawl and records how lo
   } };
   const receipt = await runAuditPipeline({ cwd, mode: 'audit', target: 'https://shop.example/', transport,
     resolve: resolvePublic, noRender: true, timeoutMs: 2000, out: 'out', ai: 'claude',
-    env: { PATH: '' }, judgeAsk: async () => { events.push('ai'); return '{"entries":[]}'; },
+    env: { PATH: '' }, judgeAsk: async () => { events.push('ai'); throw new Error('codex timed out after 300 s'); },
     fieldDataFetcher: async origin => { events.push('field ' + origin); return { lcp_ms: 1800, inp_ms: 150, cls: 0.05 }; } });
   assert.equal(receipt.exit_code, 0);
   assert.deepEqual(events.filter(event => event.startsWith('field')), ['field https://shop.example']);
@@ -760,4 +761,11 @@ test('a live audit fetches Google field data beside the crawl and records how lo
   assert.equal(receipt.ai_review?.batches, 1);
   for (const stage of ['crawl', 'checks', 'ai_review', 'reports', 'total']) assert.ok(Number.isInteger(timings[stage]), stage);
   assert.ok(events.includes('ai'));
+  // A review that failed for every batch is said plainly, though the exit code stays 0.
+  assert.match(report.ai_review.note, /failed for every batch.*timed out after 300 s/);
+  assert.match(await readFile(receipt.reports.md, 'utf8'), /failed for every batch/);
+  assert.match(await readFile(receipt.reports.html, 'utf8'), /failed for every batch/);
+  const ko = renderTerminalSummary({ ...report, ai_review: { ...report.ai_review } }, { lang: 'ko' });
+  assert.match(ko.split('\n')[1], /^!! AI 내용 검토가 모두 실패해 내용 점수가 없습니다/);
+  assert.doesNotMatch(ko, /--ai auto를 붙이세요/);
 });

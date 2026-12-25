@@ -4,6 +4,7 @@ import { problemChanges, problemsOf } from './problems.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
+import { aiReviewFailureNote } from './terminal.mjs';
 
 const dictionary = lang => lang === 'ko' ? ko : en;
 // Backslash escapes keep Markdown syntax and raw HTML inert while the text stays readable in a plain
@@ -149,6 +150,8 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       (lang==='ko' ? '개 검사)' : ' checks assessed)'));
     if (key === 'plane1_technical' && plane.failed > 0) {
       lines.push('  - ' + (lang === 'ko' ? '문제 ' + problems.length + '가지 · 페이지마다 세면 ' + plane.failed + '건' : problems.length + ' problems · ' + plane.failed + ' when counted per page'));
+    } else if (key === 'plane2_semantic' && aiReviewFailureNote(report.ai_review, lang)) {
+      lines.push('  - **' + literal(aiReviewFailureNote(report.ai_review, lang)) + '**');
     } else if (key === 'plane2_semantic' && report.semantic_summary?.skipped_cluster_units) {
       const s = report.semantic_summary;
       lines.push('  - ' + m.reasons.skipped_by_cluster + ' (' + s.judged_pages + 'p / ' + s.skipped_cluster_pages + 'p, ' + s.skipped_cluster_units + ')');

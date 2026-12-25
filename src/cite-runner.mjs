@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { onPath, run } from './judge-runner.mjs';
+import { codexArgs, onPath, run } from './judge-runner.mjs';
 import { CITE_VERSION, compareCitations, extractUrls, judgeAnswer, parseNaverBriefing, siteHost, summarize, brandTerms } from './cite.mjs';
 
 export const CITE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'agy', 'anthropic']);
@@ -70,11 +70,8 @@ async function askClaude(prompt, { env, system }) {
 async function askCodex(prompt, { env, system }) {
   return inTemp(async cwd => {
     const last = join(cwd, 'answer.txt');
-    const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '-c', 'web_search=live',
-      '--output-last-message', last];
-    if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
-    args.push('-');
-    await run('codex', args, system + '\n\n' + prompt, { env, cwd, timeoutMs: TIMEOUT_MS });
+    // Same light call as the content review (no config.toml, skills or standing instructions), with live web search.
+    await run('codex', codexArgs(last, env, { webSearch: 'live' }), system + '\n\n' + prompt, { env, cwd, timeoutMs: TIMEOUT_MS, match: last });
     return { text: await readFile(last, 'utf8'), sources: [] };
   });
 }
