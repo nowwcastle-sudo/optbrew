@@ -78,6 +78,19 @@ function customerPage(url, html) {
 
 // Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
 const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
+// A shop host that refuses visitors from other countries answers 200 with a short notice page (cafe24: block_state.html).
+// Auditing that notice measures the notice, so the run stops; a long page that only mentions countries is not this.
+const REGION_BLOCK = /access block(?:ing|ed) country|not (?:possible|able|allowed) to access[\s\S]{0,120}from your (?:country|region)|(?:unavailable|not available|blocked) (?:in|from) your (?:country|region)|해외(?:에서)?\s*(?:의\s*)?접속[^.。]{0,12}(?:차단|제한|불가)|(?:국가|지역)[^.。]{0,10}접속[^.。]{0,10}(?:차단|제한|불가)/i;
+export function regionBlocked(page) {
+  if (!page || typeof page.html !== 'string' || page.status >= 400) return false;
+  const html = page.html.slice(0, 20000);
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
+  const text = html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+  const links = (html.match(/<a\b[^>]*\bhref=/gi) ?? []).length;
+  return text.length < 600 && links < 5 && (REGION_BLOCK.test(title) || REGION_BLOCK.test(text) || /\/block_state\.html(?:$|[?#])/i.test(pageUrl(page) ?? ''));
+}
+
 export function accessBlocked(page) {
   if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
   if (page.status === 429) return true;
@@ -107,7 +120,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     if (!url) continue;
     const issues = [];
     for (const link of anchorTexts(page.html, url)) {
-      if (/^javascript:/i.test((link.url ?? link.href).replace(/[\t\r\n]/g, ''))) {
+      const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
+      if (/^javascript:/i.test(raw)) {
+        // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
+        // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
+        // A file argument (doImgPop('/upload/a.jpg'), a PDF or vCard download) is a popup or download, not a page.
+        const pageArg = [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
+          .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
+          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg));
+        if (!pageArg) continue;
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
       }
@@ -133,6 +154,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   // Only a fully observed sitemap can show that a page was left out on purpose.
   const listedUrls = sitemapCoverage?.complete === true && sitemapCoverage.urls?.length ?
     new Set(sitemapCoverage.urls.map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url))) : null;
+  // A page seen in any observed sitemap is listed, even when the sitemap could not be read in full.
+  const seenInSitemap = new Set((sitemapCoverage?.urls ?? []).map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url)));
   for (const page of pages) {
     if (accessBlocked(page)) {
       add('http-status-ok', page, 'unknown', 'access_blocked', { status: page.status });
@@ -167,9 +190,16 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const minor = listed ? undefined : { severity: 'P2' };
     if (excluded) add('index-meta-noindex', page, 'pass', INTENTIONAL_NOINDEX,
       { directive: 'noindex', source: directives.header ? 'header' : 'meta' }, { severity: 'info', applicable: false });
-    else add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
-      directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
-      directives.noindex ? minor : undefined);
+    else {
+      // Listed in the sitemap yet marked noindex: the two signals disagree, and only the owner knows which one is right
+      // (a style guide left in the sitemap is as likely as a page wrongly hidden), so the advice names both fixes.
+      const sitemapConflict = directives.noindex && (sitemapUrls.has(key) || seenInSitemap.has(key)) &&
+        !(start && normalizeUrl(start) === key);
+      add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass',
+        directives.noindex ? sitemapConflict ? 'noindex_in_sitemap' : 'noindex' : null,
+        directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
+        directives.noindex ? minor : undefined);
+    }
     if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,
       { severity: 'info', applicable: false });
 
@@ -227,10 +257,11 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   if (robots?.status === 200) {
     const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
     const observed = sitemaps.filter(sitemap => directives.includes(safeUrl(sitemap.url)?.href));
-    const failed = !directives.length || observed.some(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    const broken = observed.filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    const failed = !directives.length || broken.length > 0;
     add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
-      { directives });
+      { directives, broken: broken.slice(0, 5).map(({ url, status, error }) => ({ url, status, ...(error && { error }) })) });
   }
   return checks;
 }

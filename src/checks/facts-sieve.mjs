@@ -41,7 +41,11 @@ export function normalizeFact(key, value) {
   const text = String(value ?? '').normalize('NFKC').trim().toLowerCase();
   if (key === 'phone') {
     const digits = text.replace(/\D/g, '');
-    if (text.startsWith('+82')) return '0' + digits.slice(2).replace(/^0/, '');
+    if (text.startsWith('+82')) {
+      const rest = digits.slice(2).replace(/^0/, '');
+      // Nationwide numbers (1588-xxxx, 1670-xxxx) have no leading 0 at home; others (02, 031, 010) do.
+      return /^1[5-9]\d{6}$/.test(rest) ? rest : '0' + rest;
+    }
     return text.startsWith('+1') && digits.length === 11 ? digits.slice(1) : digits;
   }
   if (key === 'founded') return text.match(/\b(?:19|20)\d{2}\b/)?.[0] ?? text;

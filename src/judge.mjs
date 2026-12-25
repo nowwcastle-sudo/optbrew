@@ -21,6 +21,9 @@ const rubric = [
   '  (contradicts_site) it contradicts another statement on these pages, or',
   '  (contradicts_owner_fact) it contradicts a confirmed fact from the owner.',
   '  A date that is today or later passes. Having no source to check a statement against is not a problem: pass.',
+  '  A news, blog or notice post that shows its own publish date more than a year before today is an archive record:',
+  '  an event, deadline or plan it describes as upcoming relative to that publish date is history, not presented as',
+  '  current, so it passes unless the page or the site presents it as still open today.',
   '  For fail or partial set "basis" to date_passed, contradicts_site or contradicts_owner_fact and name in the',
   '  reason the date or the statement it conflicts with.',
   'source_transparency: Publication, authorship, and evidence sources are identifiable.',
@@ -145,8 +148,16 @@ function siblingDrawing(page, pages, renderedTexts, siteChrome) {
 // The drawn HTML goes through the same main-content reading as fetched HTML (menus, footer and shared lines stay out),
 // so text a script adds (an inquiry form, a dated note) reaches the AI whenever the browser drew more.
 // Older cached renders carry only the whole-page text, used as before when it is clearly fuller.
+// A count-up counter ships a placeholder number and its final value in a data attribute
+// (<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>); a script counts up to it.
+// Its first number is replaced by the final value so the AI reads what visitors end up seeing.
+const COUNTER = /(<[a-z][\w-]*\b[^>]*?\sdata-(?:value|count|count-?to|target|to|number|num|end)\s*=\s*["']?(\d[\d,.]*)["']?[^>]*>)((?:[^<]|<(?![a-z][^>]*\sdata-(?:value|count))[^>]*>){0,300}?>?)(\d[\d,.]*)(?=\s*<)/gi;
+export function settleCounters(html = '') {
+  return html.replace(COUNTER, (match, open, target, before, shown) => open + before + target);
+}
+
 function aiBody(page, drawn, siteChrome) {
-  const read = html => fetchedAiText(html, siteChrome);
+  const read = html => fetchedAiText(settleCounters(html), siteChrome);
   const fetched = read(page.html);
   if (drawn?.rendered_html) {
     const body = read(drawn.rendered_html);
@@ -193,7 +204,8 @@ export async function buildJudgeQueue({
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
     prompt_hash: sha256(rubric), site_chrome_hash: site_chrome_hash ?? sha256([...siteChrome].sort().join('\n')),
-    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
+    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(),
+    ...(config.lang === 'ko' ? { reason_language: 'Korean' } : {}), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
   };
   const skipCache = config.disableJudgeCache || config.fresh || config.preset === 'ci' || config.trustSharedJudgments === false;
   let batch;

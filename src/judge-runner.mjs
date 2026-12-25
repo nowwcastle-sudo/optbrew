@@ -21,7 +21,7 @@ const SYSTEM = [
   'Every verdict except unknown must carry a quote copied exactly, character for character, from that page\'s text,',
   'that proves the verdict. Never invent or paraphrase a quote. Use unknown when the page gives no evidence.',
   'A fail or partial needs a concrete problem the page shows, as the rubric defines it for that unit; otherwise pass.',
-  'Reason: one short sentence in the language of the page that agrees with the verdict. For freshness_truth fail or',
+  'Reason: one short sentence that agrees with the verdict, in the language the prompt names (else the page\'s language). For freshness_truth fail or',
   'partial also give "basis" as the rubric says. Answer with JSON only, no prose and no code fence:',
   '{"entries":[{"url":"...","unit_id":"...","verdict":"...","quote":"...","reason":"...","basis":"..."}]}',
 ].join(' ');
@@ -34,6 +34,8 @@ export function batchPrompt(queue, batch) {
     'Rubric:\n' + queue.rubric,
     'Confirmed facts from the owner (use them to judge freshness_truth): ' + JSON.stringify(queue.confirmed_facts ?? {}),
     'Questions visitors ask: ' + JSON.stringify(queue.questions ?? []),
+    // The owner reads the report in its language; a reason in the page's language (Chinese, English) is unreadable there.
+    ...(queue.reason_language ? ['Write every reason in ' + queue.reason_language + ', whatever the page\'s language. Quotes stay exactly as the page has them.'] : []),
     ...(queue.site_context ? ['Site-wide information shown on every page (reference only, not page text): ' + JSON.stringify(queue.site_context)] : []),
     'Pages:\n' + pages.join('\n\n'),
   ].join('\n\n');

@@ -1,3 +1,4 @@
+import { reasonSummary } from '../src/report/json.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,8 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { createCas, sha256 } from '../src/cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from '../src/checks/index.mjs';
 import { computeSiteChrome } from '../src/checks/facts-sieve.mjs';
+import { regionBlocked } from '../src/checks/crawl-index.mjs';
+import { batchPrompt } from '../src/judge-runner.mjs';
 import { evalRobots, evaluateRobotsMatrix, parseRobotsDoc } from '../src/checks/robots.mjs';
 import { clusterPages } from '../src/cluster.mjs';
 import { runCompetitorBenchmark } from '../src/competitor.mjs';
@@ -16,7 +19,7 @@ import {
   alternateLinks, anchorTexts, buildPagePreviews, canonicalLink, decodeEntities, extractAiMarkdown,
   headingOutline, jsonLdBlocks, metaTags, stripInert, visibleText, visitAnchorLinks,
 } from '../src/html.mjs';
-import { applyJudgeFile, buildJudgeQueue, EVALUATION_UNITS } from '../src/judge.mjs';
+import { applyJudgeFile, buildJudgeQueue, EVALUATION_UNITS, settleCounters } from '../src/judge.mjs';
 import { scoreAudit, SEVERITY_WEIGHTS } from '../src/score.mjs';
 import { enrichSourceMap } from '../src/source-map.mjs';
 
@@ -123,7 +126,7 @@ test('crawl checks use collection records, both indexing channels, resource robo
   const text = 'User-agent: Googlebot\nDisallow: /indexed\nUser-agent: Yeti\nDisallow: /assets\n' +
     'User-agent: Claude-SearchBot\nDisallow: /indexed\nUser-agent: GPTBot\nDisallow: /\nSitemap: ' + absolute('/sitemap.xml');
   const pages = [
-    page('/', '<a href="/gone">broken</a><a href="javascript:void(0)">bad</a><a href="/unknown">not collected</a>'),
+    page('/', '<a href="/gone">broken</a><a href="javascript:goPage(\'/news\')">script</a><a href="javascript:void(0)" onclick="openMenu()">menu</a><a href="javascript:;">tab</a><a href="javascript:view.fnVcardDown(\'kim\',\'kim.vcf\')">vcard</a><a href="javascript:doImgPop(\'/upload/song.jpg\')">photo</a><a href="/unknown">not collected</a>'),
     page('/indexed', '<link rel=canonical href="' + absolute('/noindex') + '"><script src="/assets/site.js"></script>' +
       '<meta name=oai-searchbot content=nosourceinfo>', { redirect_chain: [{ from_url: absolute('/a'), to_url: absolute('/b') },
         { from_url: absolute('/b'), to_url: absolute('/indexed') }] }),
@@ -147,6 +150,8 @@ test('crawl checks use collection records, both indexing channels, resource robo
   assert.equal(find(audit, 'robots-allow-naver', '/indexed').severity, 'P2');
   assert.deepEqual(find(audit, 'robots-allow-ai-search', '/indexed').evidence.blocked_agents, ['claude-searchbot']);
   assert.equal(find(audit, 'robots-has-sitemap').reason, 'sitemap_invalid');
+  // The advice names the listed sitemap that does not open instead of asking for a new one.
+  assert.match(reasonSummary(audit.checks, 'robots-has-sitemap', 'ko'), /robots\.txt에 적힌 사이트맵 중 열리지 않는 주소.*sitemap/);
   assert.equal(find(audit, 'index-meta-noindex', '/noindex').evidence.source, 'header');
   assert.equal(find(audit, 'index-meta-noindex', '/offsite').status, 'fail');
   assert.equal(find(audit, 'index-meta-noindex', '/indexed').status, 'pass');
@@ -293,6 +298,27 @@ test('fax lines, year runs and helplines beside the usual number are not phone c
   assert.deepEqual(conflicts.map(row => [row.url, row.evidence.observed]), [[absolute('/moved'), '031-000-0000']]);
 });
 
+test('JSON-LD telephone: +82 nationwide numbers match, and a page-local direct line is not the business phone', async () => {
+  const org = '<script type="application/ld+json">{"@type":"Organization","name":"Law Group","telephone":"+82-2-3404-0000"}</script>';
+  const pages = [
+    page('/', org + '<p>대표전화 02-3404-0000</p>'),
+    page('/stay', '<script type="application/ld+json">{"@type":"Organization","telephone":"+82-1670-4123"}</script><p>고객센터 1670-4123</p>'),
+    page('/lawyer', org + '<p>02-3404-6522</p>'),
+    page('/moved', org + '<p>Company name: Law Group</p><p>Phone: 02-9999-0000</p>'),
+  ];
+  const audit = await runAllChecks({ pages, config: { ...defaults, only: ['schema'] } });
+  for (const path of ['/', '/stay', '/lawyer']) assert.equal(find(audit, 'jsonld-valid-truth', path).status, 'pass', path);
+  assert.deepEqual(find(audit, 'jsonld-valid-truth', '/moved').evidence.issues.map(row => row.field), ['telephone']);
+});
+
+test('a country-block notice is not the site, but a short real page is', () => {
+  const blocked = { status: 200, url: 'https://shop.example/front/html/block_state.html',
+    html: '<title>Access blocking country info</title><p>It is not possible to access this site from your country.</p>' };
+  const home = { status: 200, url: 'https://shop.example/', html: '<title>가게</title><p>영업시간 안내</p><a href="/a">a</a>' };
+  assert.equal(regionBlocked(blocked), true);
+  assert.equal(regionBlocked(home), false);
+});
+
 test('a noindex page left out of a complete sitemap is a deliberate exclusion, not a blocker', async () => {
   const listed = ['/', '/listed-noindex', '/services'].map(absolute);
   const pages = [
@@ -316,12 +342,16 @@ test('a noindex page left out of a complete sitemap is a deliberate exclusion, n
   // Link health still applies to an excluded page; a listed noindex page still blocks.
   assert.equal(find(audit, 'internal-links-healthy', '/inquiry').status, 'fail');
   assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').status, 'fail');
+  // Listed and noindex at once: a real conflict, but either signal may be the wrong one, so the advice names both fixes.
+  assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').reason, 'noindex_in_sitemap');
+  assert.match(reasonSummary(audit.checks, 'index-meta-noindex', 'ko'), /사이트맵에서 빼세요/);
   // Without a complete sitemap the intent cannot be shown.
   const partial = await run({ complete: false, urls: listed });
   assert.equal(find(partial, 'index-meta-noindex', '/inquiry').status, 'fail');
   const home = await runAllChecks({ pages: [page('/', '<meta name=robots content=noindex>')],
     sitemapCoverage: { complete: true, urls: [absolute('/other')] }, config: { ...defaults, goals: [] } });
   assert.equal(find(home, 'index-meta-noindex', '/').status, 'fail');
+  assert.equal(find(home, 'index-meta-noindex', '/').reason, 'noindex');
 });
 
 function zipFile(name, content) {
@@ -797,6 +827,20 @@ test('a freshness problem counts only with a stated basis; a real outdated notic
   const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
   assert.equal(passed.status, 'partial');
   assert.equal(passed.basis, 'date_passed');
+});
+
+test('a count-up counter reaches the AI with its final number, and ordinary numbers stay as written', () => {
+  assert.equal(settleCounters('<div data-value="1973"><span>Founded in </span><strong>2025</strong></div>'),
+    '<div data-value="1973"><span>Founded in </span><strong>1973</strong></div>');
+  for (const html of ['<p>2025년 <span>3</span>월 공지</p>', '<li data-target="#tab1">2025 공지</li>']) assert.equal(settleCounters(html), html);
+});
+
+test('a Korean report asks the AI for Korean reasons even on a Chinese page; other reports keep the page language', async () => {
+  const pages = [page('/zh', '<html lang="zh"><body><main><h1>合伙人</h1><p>' + body + '</p></main></body></html>')];
+  const ko = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25', lang: 'ko' } });
+  const plain = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  assert.match(batchPrompt(ko, ko.batches[0]), /Write every reason in Korean/);
+  assert.doesNotMatch(batchPrompt(plain, plain.batches[0]), /Write every reason in/);
 });
 
 test('a quote keeps its verdict when it carries the Markdown marks we added, and a made-up quote is still dropped', async () => {

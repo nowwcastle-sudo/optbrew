@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, parse, resolve as absolute } from 'node:path';
 import { createCas } from './cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
-import { accessBlocked, isHtml } from './checks/crawl-index.mjs';
+import { accessBlocked, isHtml, regionBlocked } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
 import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
@@ -39,6 +39,11 @@ function redactStaticOrigin(report, origin) {
     Array.isArray(value) ? value.map(walk) :
     value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)])) : value;
   return walk(report);
+}
+
+function sameAddress(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); }
+  catch { return false; }
 }
 
 export async function readReportInput(path) {
@@ -287,7 +292,11 @@ export async function runAuditPipeline(options = {}) {
     }
     const { pages } = crawled;
     stage('crawl');
-    if (!pages.length || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
+    // The start address itself leaving the site (us.amorepacific.com for a visitor abroad) means the pages found
+    // through the sitemap are not what a visitor gets; auditing them alone misleads, so stop with the move message.
+    const startMoved = !staticPreview && config.targetClass !== 'preview' &&
+      crawled.skipped?.find(row => row.redirect_to && sameAddress(row.url, url))?.redirect_to;
+    if (!pages.length || startMoved || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
       const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
@@ -303,7 +312,7 @@ export async function runAuditPipeline(options = {}) {
           'Check the preview folder has an entry document and that this host permits local loopback. Do not disable security controls; retry in an authorized local environment.')
         : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
           'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
-      const moved = !staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to;
+      const moved = startMoved || (!staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to);
       // A bot check (cafe24 challenge, captcha) is not another address to audit: say so instead of offering its one-time URL.
       const challenge = moved && (() => {
         try { const url = new URL(moved); return /challenge|captcha|cf_chl|bot-?check|verify-human/i.test(url.pathname + url.search) ? url.host : null; }
@@ -317,9 +326,9 @@ export async function runAuditPipeline(options = {}) {
       }
       if (moved) {
         throw new Error(ko ? '시작 주소가 ' + moved + ' (으)로 이동합니다. 다른 사이트로 가거나 https 보안 연결이 풀리는 이동이라 따라가지 않았습니다. ' +
-          '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
+          '이 주소를 검사하려면 시작 주소를 ' + moved + ' 로 바꿔 다시 실행하세요. 해외에서 실행하면 나라별 사이트로 보내는 사이트도 있으니, 그때는 한국 컴퓨터에서 다시 실행하세요. 보고서를 생성하지 않았습니다.' :
           'The start address redirects to ' + moved + '. It leaves the site or drops the HTTPS connection, so it was not followed. ' +
-          'To audit that address, run again with ' + moved + ' as the start address. No report was generated.');
+          'To audit that address, run again with ' + moved + ' as the start address. Some sites send visitors from abroad to a country site; then run from a computer in the site\'s country. No report was generated.');
       }
       const network = !staticPreview && !preview && await networkFailureText(reason, url, ko);
       if (network) throw new Error(network);
@@ -333,6 +342,14 @@ export async function runAuditPipeline(options = {}) {
         '사이트 관리자라면 방화벽·봇 차단 설정에서 이 검사를 허용하거나, 로컬 빌드를 preview로 검사하세요. 차단을 우회하지 않습니다.' :
         'The site blocked the automated check (status ' + pages[0].status + ', access-denied page). Visitors may still see the site, so no report was generated. ' +
         'If you run the site, allow this check in its firewall or bot protection, or audit a local build with preview. The block is not bypassed.');
+    }
+    if (!staticPreview && regionBlocked(pages[0])) {
+      const ko = detectLocale({ url, html: pages[0].html, flagLang: config.lang }) === 'ko' || config.lang === 'ko' || /\.kr(?:[:/]|$)/i.test(url);
+      const shown = pages[0].url && pages[0].url !== url ? ' (' + pages[0].url + ')' : '';
+      throw new Error(ko ? '사이트가 이 검사를 실행한 나라에서 오는 접속을 막아, 손님 화면 대신 「접속 차단 안내」 화면' + shown + '만 보입니다. ' +
+        '그 화면을 검사하면 사이트와 상관없는 결과가 나오므로 보고서를 만들지 않았습니다. 사이트가 열리는 나라(예: 한국)의 컴퓨터에서 다시 실행하세요. 차단을 우회하지 않습니다.' :
+        'The site refuses visitors from the country this check runs in and shows only a country-block notice' + shown + ' instead of the site. ' +
+        'Auditing that notice would report on the notice, so no report was generated. Run again from a computer in a country the site serves. The block is not bypassed.');
     }
     const lang = detectLocale({ url, html: pages[0].html, flagLang: config.lang });
     if (!config.lang && lang === 'ko' && !config.engines.includes('naver')) {
@@ -362,7 +379,7 @@ export async function runAuditPipeline(options = {}) {
         if (row.check_id === 'index-meta-noindex') {
           // The source markup is observable, but intentional staging exclusion
           // cannot establish a search indexing problem in the deployed site.
-          return {...row, status:'unknown', reason: row.reason === 'noindex' ?
+          return {...row, status:'unknown', reason: ['noindex', 'noindex_in_sitemap'].includes(row.reason) ?
             'static_noindex_intent_unverified' : 'static_preview_no_live_evidence'};
         }
         if (row.check_id === 'internal-links-healthy') {
