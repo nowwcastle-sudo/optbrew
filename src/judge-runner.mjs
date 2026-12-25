@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { endProcessesWithArgument } from './chrome-cleanup.mjs';
 import { EVALUATION_UNITS } from './judge.mjs';
 
@@ -123,7 +123,7 @@ export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(en
     // The prompt and any page text go through stdin. Arguments are fixed strings, the model name and temp paths.
     let launch = { file: command, args, options: {} };
     if (win) {
-      const file = findOnPath(command, env);
+      const file = isAbsolute(command) && existsSync(command) ? command : findOnPath(command, env);
       if (!file) { reject(new Error(command + ' was not found on PATH')); return; }
       launch = windowsLaunch(file, args);
     }
