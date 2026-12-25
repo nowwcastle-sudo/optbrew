@@ -20,6 +20,7 @@ export function problemsOf(report) {
     const entry = byCheck.get(fix.check_id) ?? { ...fix, affected_urls: [], fixes: [], candidate_files: [] };
     if (String(fix.severity) < String(entry.severity)) entry.severity = fix.severity;
     entry.affected_urls = [...new Set([...entry.affected_urls, ...(fix.affected_urls ?? [])])];
+    if (fix.missing_by_url) entry.missing_by_url = { ...entry.missing_by_url, ...fix.missing_by_url };
     entry.fixes.push(fix);
     for (const file of fix.fix_spec?.candidate_files ?? []) {
       if (!entry.candidate_files.some(known => known.path === file.path)) entry.candidate_files.push(file);
@@ -29,7 +30,7 @@ export function problemsOf(report) {
   }
   // Within a severity, what the owner can fix in the pages comes before hosting settings.
   return [...byCheck.values()].sort((a, b) =>
-    String(a.severity).localeCompare(String(b.severity)) || Number(isHostSetting(a.check_id)) - Number(isHostSetting(b.check_id)) ||
+    String(a.severity).localeCompare(String(b.severity)) || Number(isHostSetting(a.check_id, a)) - Number(isHostSetting(b.check_id, b)) ||
     b.affected_urls.length - a.affected_urls.length || (b.roi_score ?? 0) - (a.roi_score ?? 0));
 }
 

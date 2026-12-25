@@ -38,7 +38,10 @@ const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|static-preview\.invalid)$/
 
 // {origin} and {page} become the checked site's own public address, in the scheme the page was read with: a canonical
 // that names https on a site whose https does not answer would send search engines to a dead address. A local preview
-// has no public address yet, so the owner fills in the placeholder.
+// has no public address yet, so the owner fills in the placeholder. The query stays: on a board (board.php?bo_table=gallery)
+// it names the page, and an example without it would point every board page at one address.
+// Ad tracking, sort order and search words change how a page is reached or listed, not which page it is.
+const VIEW_PARAMS = /^(?:utm_\w+|fbclid|gclid|msclkid|sst|sod|sop|sfl|stx|sca|spt|sort\w*|\w*_sort|order_?by)$/i;
 // One tag per Open Graph key, so a page missing only og:type is not told to add the four it already has.
 const OG_TAGS = {
   ko: { 'og:title': '<meta property="og:title" content="페이지 제목">', 'og:description': '<meta property="og:description" content="한두 문장 설명">',
@@ -58,7 +61,8 @@ export function fixExample(checkId, lang = 'en', { page, missing } = {}) {
   try { url = page ? new URL(page) : null; } catch {}
   const local = !url || !/^https?:$/.test(url.protocol) || LOCAL.test(url.hostname);
   const origin = local ? (lang === 'ko' ? 'https://내사이트주소' : 'https://your-site') : url.protocol + '//' + url.host;
-  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : origin + url.pathname;
+  if (url) for (const key of [...url.searchParams.keys()]) if (VIEW_PARAMS.test(key)) url.searchParams.delete(key);
+  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : origin + url.pathname + url.search;
   return text.replaceAll('{origin}', origin).replaceAll('{page}', pageUrl).replaceAll('{path}', url?.pathname ?? '/');
 }
 
@@ -68,7 +72,8 @@ export function fixFile(checkId) {
 }
 
 // Fixed in the hosting or server settings, not by editing a page.
-export const isHostSetting = checkId => HOST.has(checkId);
+// A fix record can name another place (fix_place 'sitemap': removed pages only the sitemap still lists).
+export const isHostSetting = (checkId, fix) => HOST.has(checkId) && !fix?.fix_place;
 
 export function hostNote(lang) {
   return lang === 'ko' ? '페이지 파일이 아니라 호스팅·서버 설정에서 고칩니다. 호스팅 업체나 제작자에게 이 항목을 그대로 전하세요.'

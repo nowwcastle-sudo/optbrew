@@ -268,6 +268,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   return finish(lines);
 }
 
+// Beside each page, the Open Graph tags that page lacks when pages lack different ones.
+const ogNote = (problem, url, ko) => problem.missing_by_url?.[url] ? (ko ? ' · 빠진 태그: ' : ' · missing: ') + problem.missing_by_url[url].join(', ') : '';
+
 export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const ko = lang === 'ko';
@@ -291,9 +294,9 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     if (found.length) lines.push('- ' + (ko ? 'AI가 찾은 문장과 이유' : 'What the AI found and why'), ...found.slice(0, 10).map(row => '  - ' + mdEvidence(row, report, lang)));
     const steps = ko ? problem.platform_steps_ko : problem.platform_steps_en;
     if (steps) lines.push('- ' + (ko ? report.site_platform.name_ko + '에서 고치는 곳' : 'Where to fix in ' + report.site_platform.name_en) + ' · ' + steps);
-    else if (isHostSetting(problem.check_id)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
+    else if (isHostSetting(problem.check_id, problem)) lines.push('- ' + (ko ? '고치는 곳' : 'Where to fix') + ' · ' + hostNote(lang));
     else if (fixExample(problem.check_id, lang)) lines.push('- ' + (ko ? '고치는 법 (예시)' : 'How to fix (example)') + ' · ' + code(fixExample(problem.check_id, lang, { page: problem.example_url ?? urls[0], missing: problem.missing_tags })));
-    lines.push('- ' + (ko ? '이 문제가 있는 페이지' : 'Pages with this problem') + ' (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report)));
+    lines.push('- ' + (ko ? '이 문제가 있는 페이지' : 'Pages with this problem') + ' (' + urls.length + ')', ...urls.slice(0, 5).map(url => '  - ' + route(url,report) + ogNote(problem, url, ko)));
     if (urls.length > 5) lines.push('  - ... (+' + (urls.length - 5) + ')');
     if (problem.check_id === 'images-load') {
       const images = (report.private_broken_images ?? []).flatMap(row => row.images ?? []);

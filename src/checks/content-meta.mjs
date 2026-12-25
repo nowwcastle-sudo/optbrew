@@ -181,13 +181,18 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
   const htmlPages = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
   const titles = new Map(htmlPages.map(page => [page, titleText(page.html)]));
   const occurrences = new Map();
+  // One document served at two addresses (/ and /index.html, a page and its ?category= link that the server ignores)
+  // is one page with a missing canonical, which canonical-consistent reports, not two pages sharing a title.
+  const sameDocument = new Map();
   for (const [page, title] of titles) {
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
     // Copies of one page (its canonical names another address on the site) count as that address, not as more pages.
     // The www and bare spellings, and the http and https copies, of one page are one page served twice;
     // canonical-consistent and https-secure report the twin address.
-    occurrences.get(key).add(spellingKey(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page))));
+    const address = spellingKey(listingKey(canonicalElsewhere(page, pageUrl(page), htmlPages) ?? pageUrl(page)));
+    if (!sameDocument.has(page.html)) sameDocument.set(page.html, address);
+    occurrences.get(key).add(sameDocument.get(page.html));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;

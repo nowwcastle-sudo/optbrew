@@ -322,7 +322,7 @@ test('every page sending its canonical to the home is reported, and its duplicat
   const canon = '<link rel="canonical" href="https://shop.example">';
   const html = (title, extra = '') => '<html><head><title>' + title + '</title>' + extra + '</head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
   const pages = [page('/', html('Center', canon), { depth: 0 }),
-    page('/day/guide/', html('Center » Guide', canon)), page('/gym/guide/', html('Center » Guide', canon)),
+    page('/day/guide/', html('Center » Guide', canon)), page('/gym/guide/', html('Center » Guide', canon).replace('<p>', '<p>Gym. ')),
     page('/index.html', html('Center', canon))];
   const audit = await runAllChecks({ pages, config });
   const failed = id => audit.checks.filter(row => row.check_id === id && row.status === 'fail');
@@ -435,7 +435,7 @@ test('the board software\'s administrator login and its manual are not customer 
 test('the /zh-cn/ and /zh-tw/ versions of one page may share a title; two different pages with one title still clash', async () => {
   const doc = title => '<html><head><title>' + title + '</title></head><body><h1>Class</h1><p>' + text + '</p></body></html>';
   const pages = [page('/zh-cn/classes/brownie', doc('布朗尼 · 延南店')), page('/zh-tw/classes/brownie', doc('布朗尼 · 延南店')),
-    page('/board/1', doc('Board | Shop')), page('/board/2', doc('Board | Shop'))];
+    page('/board/1', doc('Board | Shop').replace('Class', 'Post 1')), page('/board/2', doc('Board | Shop').replace('Class', 'Post 2'))];
   const audit = await runAllChecks({ pages, config });
   const clashes = rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').map(row => row.url);
   assert.deepEqual(clashes.sort(), [origin + '/board/1', origin + '/board/2']);
@@ -447,7 +447,7 @@ test('the http and https copies of one page share its title; another page with t
     page('/plan/', doc('Center » Plan')), page('/', doc('Center'), { depth: 0 })];
   let audit = await runAllChecks({ pages, config });
   assert.equal(rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 0);
-  audit = await runAllChecks({ pages: [...pages, page('/gym/', doc('Center » Plan'))], config });
+  audit = await runAllChecks({ pages: [...pages, page('/gym/', doc('Center » Plan').replace('<h1>Plan', '<h1>Gym'))], config });
   assert.equal(rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').length, 3);
 });
 
@@ -485,9 +485,70 @@ test('gnuboard sort and search links to one board page share its title; two diff
   const notice = '/bbs/board.php?bo_table=notice';
   const pages = [page('/', head('Clinic'), { depth: 0 }), page(notice, head('Notices')),
     page(notice + '&page=1&sca=&sfl=&sod=asc&sop=and&sst=wr_hit&stx=', head('Notices')),
-    page('/bbs/board.php?bo_table=gallery&wr_id=1', head('Gallery')), page('/bbs/board.php?bo_table=gallery&wr_id=2', head('Gallery'))];
+    page('/bbs/board.php?bo_table=gallery&wr_id=1', head('Gallery').replace('<p>', '<p>Post 1. ')),
+    page('/bbs/board.php?bo_table=gallery&wr_id=2', head('Gallery').replace('<p>', '<p>Post 2. '))];
   const audit = await runAllChecks({ pages, config });
   const flagged = rows(audit, 'title-present-unique').map(row => row.url);
   assert.ok(!flagged.some(url => url.includes('notice')), flagged.join());
   assert.ok(flagged.some(url => url.includes('gallery')), flagged.join());
+});
+
+// 14th unseen batch: the causes of its three wrong findings and three findings that would have led the owner astray.
+test('one document at / and /index.html, or at a ?category= link the server ignores, is one page; two pages with one title still clash', async () => {
+  const doc = (title, body) => '<html><head><title>' + title + '</title></head><body><h1>' + body + '</h1><p>' + text + '</p></body></html>';
+  const home = doc('Labor Office', 'Home');
+  const consult = doc('Labor Office', 'Consult');
+  const pages = [page('/', home, { depth: 0 }), page('/index.html', home), page('/consult.html', consult),
+    page('/consult.html?category=harassment', consult)];
+  const audit = await runAllChecks({ pages, config });
+  // Home and consult share a title and are different pages: each is still reported, the copies count once.
+  assert.deepEqual(rows(audit, 'title-present-unique').map(row => row.url).sort(),
+    [origin + '/', origin + '/consult.html', origin + '/consult.html?category=harassment', origin + '/index.html']);
+  const alone = await runAllChecks({ pages: [page('/', home, { depth: 0 }), page('/index.html', home)], config });
+  assert.equal(rows(alone, 'title-present-unique').length, 0);
+});
+
+test('an /admin page whose script draws the login is the back office; a script page at another address keeps its findings', async () => {
+  const shell = '<html><head><title>Yoga | Classes</title><script src="/app.js"></script></head><body><main><p>Loading the admin screen…</p></main></body></html>';
+  const home = page('/', '<html><head><title>Yoga | Classes</title><meta name="description" content="Yoga">' +
+    '<meta name="viewport" content="width=device-width"></head><body><h1>Yoga</h1><p>' + text + '</p></body></html>', { depth: 0 });
+  const audit = await runAllChecks({ pages: [home, page('/admin', shell), page('/app', shell)], config });
+  const flagged = rows(audit, 'heading-h1-structure').map(row => row.url);
+  assert.ok(!flagged.includes(origin + '/admin'), flagged.join());
+  assert.ok(flagged.includes(origin + '/app'), flagged.join());
+});
+
+test('a canonical example keeps the query that names a board page and drops sort words; a plain page is unchanged', () => {
+  assert.equal(fixExample('canonical-consistent', 'ko', { page: 'http://shop.example/bbs/board.php?bo_table=gallery&sst=wr_hit&sod=desc' }),
+    '<link rel="canonical" href="http://shop.example/bbs/board.php?bo_table=gallery">');
+  assert.equal(fixExample('naver-og-complete', 'ko', { page: 'http://shop.example/bbs/board.php?bo_table=qna', missing: ['og:url'] }),
+    '<meta property="og:url" content="http://shop.example/bbs/board.php?bo_table=qna">');
+  assert.equal(fixExample('canonical-consistent', 'ko', { page: 'https://shop.example/stay' }), '<link rel="canonical" href="https://shop.example/stay">');
+});
+
+test('removed posts only the sitemap lists are a sitemap fix, not a hosting one; a linked dead page is still urgent', async () => {
+  const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><a href="/gone">gone</a><p>' + text + '</p></body></html>', { depth: 0 });
+  const removed = page('/?kboard_content_redirect=195', '<html><body>Gone</body></html>', { status: 410, from_sitemap: true });
+  const gone = page('/gone', '<html><body>No page</body></html>', { status: 404 });
+  const sitemaps = [{ url: origin + '/sitemap.xml', urls: [removed.url] }];
+  const audit = await runAllChecks({ pages: [home, removed, gone], sitemaps, config });
+  const failed = rows(audit, 'http-status-ok');
+  assert.deepEqual(failed.map(row => [row.url, row.reason, row.severity]).sort(),
+    [[origin + '/?kboard_content_redirect=195', 'removed_page_in_sitemap', 'P2'], [origin + '/gone', 'http_error', 'P0']]);
+  const only = failed.filter(row => row.url === removed.url);
+  assert.match(reasonSummary(only, 'http-status-ok', 'ko'), /사이트맵/);
+  assert.equal(reasonSummary(failed, 'http-status-ok', 'ko'), null);
+});
+
+test('pages that lack different Open Graph tags are each told their own; pages lacking the same tags keep one list', () => {
+  const og = (url, missing) => ({ check_id: 'naver-og-complete', status: 'fail', url, evidence: { missing } });
+  const mixed = [og(origin + '/', ['og:url']), og(origin + '/post', ['og:url', 'og:image'])];
+  assert.match(reasonSummary(mixed, 'naver-og-complete', 'ko'), /페이지마다/);
+  const report = buildReportJson({ target: { url: origin + '/', class: 'production', engines: ['naver'] }, pages: [], checks: mixed,
+    scores: { planes: {}, clusters: [] },
+    clusters: [{ id: 'a', check_id: 'naver-og-complete', severity: 'P2', roi_score: 1, affected_urls: [origin + '/', origin + '/post'] }] });
+  assert.deepEqual(report.clusters[0].missing_tags, ['og:url']);
+  assert.deepEqual(report.clusters[0].missing_by_url, { [origin + '/']: ['og:url'], [origin + '/post']: ['og:url', 'og:image'] });
+  const same = [og(origin + '/', ['og:url']), og(origin + '/post', ['og:url'])];
+  assert.match(reasonSummary(same, 'naver-og-complete', 'ko'), /og:url이\(가\) 빠졌습니다/);
 });
