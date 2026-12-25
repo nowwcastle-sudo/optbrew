@@ -5,7 +5,7 @@
 // 6 of 8 wrong findings and 1 of 52 right ones. Its view on whether the fix is safe doubted 31% of right findings, so
 // only "does the finding fit this page" moves anything.
 import { normalizeUrl } from './crawl.mjs';
-import { headingOutline, jsonLdBlocks, metaTags, titleText, visibleText } from './html.mjs';
+import { canonicalLink, headingOutline, htmlLang, jsonLdBlocks, linkHrefs, metaTags, titleText, visibleText } from './html.mjs';
 import { askRunner } from './judge-runner.mjs';
 import { redact } from './ai-failure.mjs';
 import { fixExample, noindexTagOf as noindexTag } from './report/fix-examples.mjs';
@@ -28,12 +28,12 @@ function pageEvidence(page, drawn, pages) {
   const meta = metaTags(html);
   const head = Object.fromEntries(Object.entries(meta).filter(([name]) => /^(description|robots|googlebot|yeti|oai-searchbot|perplexitybot|claude-searchbot|og:|twitter:|viewport)$|^(og:|twitter:)/.test(name))
     .map(([name, values]) => [name, values.slice(0, 2)]));
-  const canonical = /<link\b[^>]*rel=["']?canonical["']?[^>]*>/i.exec(html)?.[0] ?? null;
-  const links = [...html.matchAll(/<a\b[^>]*?\bhref=["']?([^"' >]+)/gi)].map(match => match[1]);
+  const canonical = canonicalLink(html);
+  const links = linkHrefs(html);
   const view = {
     url: address(page), status: page.status, final_url: page.final_url, html_bytes: html.length,
     same_html_at_addresses: pages.filter(other => other.html && other.html === html).length,
-    html_lang: /<html\b[^>]*\blang=["']?([\w-]+)/i.exec(html)?.[1] ?? null, title: titleText(html), head, canonical,
+    html_lang: htmlLang(html), title: titleText(html), head, canonical,
     headings: headingOutline(html).slice(0, 15).map(({ level, text }) => 'h' + level + ': ' + text.slice(0, 80)),
     jsonld: jsonLdBlocks(html).join(' ').slice(0, 1500), link_count: links.length, links: links.slice(0, 40),
     visible_text: visibleText(html).replace(/\s+/g, ' ').slice(0, 1200),

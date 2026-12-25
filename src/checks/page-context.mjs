@@ -2,7 +2,7 @@
 // whether search engines are asked to skip it, whether a visitor must log in, and whether it was reached at all.
 // Pure helpers: no check logic, so every check reads the same answer.
 import { normalizeUrl } from '../crawl.mjs';
-import { canonicalLink, htmlElements, titleText, visibleText } from '../html.mjs';
+import { canonicalLink, htmlElements, linkHrefs, scriptElements, titleText, visibleText } from '../html.mjs';
 
 const toUrl = (value, base) => {
   if (!value) return null;
@@ -33,7 +33,7 @@ function homeCanonical(page, address, pages) {
 // whatever the title says. An empty script shell is not a body, so it proves nothing.
 const SAME_BODY_CHARS = 200;
 function sameBody(a, b) {
-  const words = html => String(visibleText(html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/giu, '')) ?? '').split(/\s+/u).filter(Boolean);
+  const words = html => visibleText(html).split(/\s+/u).filter(Boolean);
   const left = words(a);
   const right = words(b);
   if (left.join(' ').length < SAME_BODY_CHARS || right.join(' ').length < SAME_BODY_CHARS) return false;
@@ -79,11 +79,11 @@ export function selfOrHome(arg, base) {
 // A "wait while we check your browser" screen served with 200 (SiteGround, Cloudflare): it stands in for the page,
 // so nothing on it is the owner's page. The title names the wait and the body runs a bot check or reloads itself.
 // Cloudflare also adds its check script to ordinary pages, so the script alone is not enough.
-const WAIT_TITLE = /<title[^>]*>\s*(?:just a moment|one moment,? please|checking your browser|please wait|잠시만 기다려)[^<]*<\/title>/i;
+const WAIT_TITLE = /^(?:just a moment|one moment,? please|checking your browser|please wait|잠시만 기다려)/i;
 const BOT_CHECK = /challenge-platform|cf[-_]chl|sgcaptcha|captcha|location\.reload\(/i;
 export const challengeBody = text => {
   const head = String(text ?? '').slice(0, 65536);
-  return WAIT_TITLE.test(head) && BOT_CHECK.test(head);
+  return WAIT_TITLE.test(titleText(head)) && BOT_CHECK.test(head);
 };
 
 // A login or admin page: a password field. Keeping it out of search is right, not a lost page.
@@ -95,7 +95,7 @@ export const loginPage = page => htmlElements(page.html ?? '', 'input')
 const ADMIN = /(?:^|[\/_.-])(?:admin|administrator|wp-admin|wp-login|manager|adm)(?:[\/_.-]|$)|관리자|administrator|rootlogin/i;
 // A page whose script draws it: the HTML the server sends holds only a loading line or template slots ({{boardName}}).
 const SHELL_TEXT = 200;
-export const scriptShell = page => /<script\b/i.test(page.html ?? '') &&
+export const scriptShell = page => scriptElements(page.html).length > 0 &&
   visibleText(page.html ?? '').replace(/\{\{[^}]*\}\}/g, ' ').replace(/\s+/g, ' ').trim().length < SHELL_TEXT;
 // A back office whose login screen its script draws (a single-page app's /admin) has no password field to read.
 // Its address names it, and it has no page of its own to judge.
@@ -142,24 +142,24 @@ const ALERT_EXIT = /\balert\s*\((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"'])*\
 const ALERT_TEXT = 40;
 export function alertExitPage(page) {
   const html = page?.html ?? '';
-  if (!/<script\b/i.test(html)) return false;
-  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]);
+  const scripts = scriptElements(html).map(script => script.body);
+  if (!scripts.length) return false;
   // The alert and the move can sit in two script blocks (kboard: <script>alert("권한이 없습니다.");</script>
   // <script>top.window.location.href=…</script>, 17th batch), so they are read as one script.
   if (!ALERT_EXIT.test(scripts.map(code => code.trim()).join('\n'))) return false;
-  return visibleText(html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, ' ')).length < ALERT_TEXT;
+  return visibleText(html).length < ALERT_TEXT;
 }
 // The alert says the post or page is gone (removed or moved), not that a visitor must log in: a link to it leads nowhere.
 const GONE = /존재하지\s*않|삭제(?:되었|된)|없는\s*(?:글|게시물|게시글|페이지)|not\s+exist|been\s+(?:deleted|removed)|no\s+longer\s+(?:exists|available)/i;
 export const removedNotice = page => alertExitPage(page) &&
-  [...(page.html ?? '').matchAll(/\balert\s*\(([^\n]*)/gi)].some(match => GONE.test(match[1]));
+  scriptElements(page.html).some(({ body }) => [...body.matchAll(/\balert\s*\(([^\n]*)/gi)].some(match => GONE.test(match[1])));
 
 
 // A list of other posts (WordPress author, category, tag and date archives; 17th batch, 011): each entry is the start of
 // a post that has its own page. A claim in that excerpt is the post's, and the post's page is where it is fixed, so the
 // AI review reads the post, not the list. WordPress marks these lists with the body class "archive".
 export function archiveListing(page) {
-  const body = /<body\b[^>]*\bclass\s*=\s*["']([^"']*)["']/i.exec(page?.html ?? '')?.[1] ?? '';
+  const body = htmlElements(page?.html, 'body')[0]?.class ?? '';
   if (/(?:^|\s)archive(?:\s|$)/.test(body)) return true;
   if (boardListing(page)) return true;
   try { return /\/(?:category|tag|author)\/[^/]+\/?(?:page\/\d+\/?)?$/i.test(new URL(page.url ?? page.final_url).pathname); } catch { return false; }
@@ -175,9 +175,10 @@ export function boardListing(page) {
   try { here = new URL(page.url ?? page.final_url); } catch { return false; }
   if (POST_PARAM_IN(here)) return false;
   const posts = new Set();
-  for (const match of String(page?.html ?? '').matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"'#]+)["']/giu)) {
+  for (const href of linkHrefs(page?.html)) {
+    if (href.startsWith('#')) continue;
     let link;
-    try { link = new URL(match[1].replaceAll('&amp;', '&'), here); } catch { continue; }
+    try { link = new URL(href, here); } catch { continue; }
     if (link.origin !== here.origin) continue;
     const samePath = link.pathname === here.pathname && POST_PARAM_IN(link) &&
       [...here.searchParams].every(([key, value]) => !/^b_?id|^bo_table$|^board$|^code$|^bbs$/i.test(key) || link.searchParams.get(key) === value);

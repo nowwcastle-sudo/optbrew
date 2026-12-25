@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
 import { challengeBody } from './checks/page-context.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
-import { canonicalLink, metaTags, titleText, visibleText } from './html.mjs';
+import { canonicalLink, htmlElements, metaTags, titleText, visibleText } from './html.mjs';
 import { assertAllowedUrl, assertRedirect } from './scope.mjs';
 import { createAimdController, createTransport, fetchScoped } from './transport.mjs';
 
@@ -273,19 +273,12 @@ export function instantRefresh(html) {
   return null;
 }
 
+// Links and the base address through the shared reader: a tag written inside an attribute value (an English
+// version of the page kept in data-en, bgbrew 23rd batch) is that value's text, not a link.
 function htmlLinks(html) {
-  const live = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
-  const hrefs = [];
-  let base;
-  for (const tag of live.matchAll(/<(a|base)\b(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
-    for (const attr of tag[2].matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-      if (attr[1].toLowerCase() !== 'href') continue;
-      const href = decodeEntities(attr[2] ?? attr[3] ?? attr[4] ?? '');
-      if (tag[1].toLowerCase() === 'base') base ??= href;
-      else if (!templateHref(href) && !emailProtectionHref(href)) hrefs.push(href);
-      break;
-    }
-  }
+  const base = htmlElements(html, 'base').map(attrs => attrs.href).find(href => href !== undefined);
+  const hrefs = htmlElements(html, 'a').filter(attrs => attrs.href !== undefined).map(attrs => attrs.href)
+    .filter(href => !templateHref(href) && !emailProtectionHref(href));
   return { base, hrefs };
 }
 

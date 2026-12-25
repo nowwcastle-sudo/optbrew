@@ -1,5 +1,5 @@
 import { emailProtectionHref, normalizeUrl, templateHref } from '../crawl.mjs';
-import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
+import { anchorTexts, canonicalLink, htmlElements, metaTags, titleText, visibleText } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
 import { canonicalToHome, challengeBody, removedNotice, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
 import { documentKeys } from './same-document.mjs';
@@ -76,24 +76,25 @@ export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-
 // it is a missed customer, so a robots block on it is more than a deliberate trim of a deep page.
 const CUSTOMER_PAGE = /contact|location|direction|map|booking|reserv|inquir|문의|오시는|찾아오|위치|약도|예약|연락|상담/i;
 function customerPage(url, html) {
-  const title = /<title[^>]*>([^<]{0,200})<\/title>/i.exec(String(html ?? ''))?.[1] ?? '';
+  const title = titleText(html).slice(0, 200);
   let path = url.pathname;
   try { path = decodeURIComponent(path); } catch {}
   return CUSTOMER_PAGE.test(path) || CUSTOMER_PAGE.test(title);
 }
 
 // Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
-const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
+const CHALLENGE_TITLE = /access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection)/i;
+const CHALLENGE_MARKS = /px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
+const challenged = html => CHALLENGE_TITLE.test(titleText(html)) || CHALLENGE_MARKS.test(html);
 // A shop host that refuses visitors from other countries answers 200 with a short notice page (cafe24: block_state.html).
 // Auditing that notice measures the notice, so the run stops; a long page that only mentions countries is not this.
 const REGION_BLOCK = /access block(?:ing|ed) country|not (?:possible|able|allowed) to access[\s\S]{0,120}from your (?:country|region)|(?:unavailable|not available|blocked) (?:in|from) your (?:country|region)|해외(?:에서)?\s*(?:의\s*)?접속[^.。]{0,12}(?:차단|제한|불가)|(?:국가|지역)[^.。]{0,10}접속[^.。]{0,10}(?:차단|제한|불가)/i;
 export function regionBlocked(page) {
   if (!page || typeof page.html !== 'string' || page.status >= 400) return false;
   const html = page.html.slice(0, 20000);
-  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '';
-  const text = html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
-    .replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
-  const links = (html.match(/<a\b[^>]*\bhref=/gi) ?? []).length;
+  const title = titleText(html);
+  const text = visibleText(html);
+  const links = htmlElements(html, 'a').filter(anchor => anchor.href !== undefined).length;
   return text.length < 600 && links < 5 && (REGION_BLOCK.test(title) || REGION_BLOCK.test(text) || /\/block_state\.html(?:$|[?#])/i.test(pageUrl(page) ?? ''));
 }
 
@@ -112,7 +113,7 @@ export function accessBlocked(page) {
   if (/challenge/i.test(header('cf-mitigated'))) return true;
   const body = typeof page.html === 'string' && page.html ? page.html :
     Buffer.isBuffer(page.body) ? page.body.subarray(0, 8192).toString('utf8') : String(page.body ?? '');
-  return CHALLENGE.test(body.slice(0, 8192));
+  return challenged(body.slice(0, 8192));
 }
 // A page that gave no answer (timeout, reset) is unknown, not broken: one dropped connection is no broken link.
 const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) && !unreachable(page) &&

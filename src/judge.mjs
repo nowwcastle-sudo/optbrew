@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { sha256 } from './cas.mjs';
 import { clusterPages } from './cluster.mjs';
 import { VERSION } from './config.mjs';
-import { extractAiMarkdown, sharedPartsText, titleText, visibleText } from './html.mjs';
+import { extractAiMarkdown, noscriptBodies, sharedPartsText, titleText, visibleText } from './html.mjs';
 import { emptyBody, isHtml, pageUrl } from './checks/crawl-index.mjs';
 import { archiveListing } from './checks/page-context.mjs';
 import { passThrough } from './checks/same-document.mjs';
@@ -212,10 +212,7 @@ export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limi
 export function clientDrawn(html = '') {
   const text = String(html);
   if (/<!--\$!-->/u.test(text) || /BAILOUT_TO_CLIENT_SIDE_RENDERING/u.test(text)) return true;
-  for (const match of text.matchAll(/<noscript\b[^>]*>([\s\S]*?)<\/noscript>/giu)) {
-    if (normalize(match[1].replace(/<[^>]+>/gu, ' ')).length >= NOSCRIPT_BODY) return true;
-  }
-  return false;
+  return noscriptBodies(text).some(body => visibleText(body).length >= NOSCRIPT_BODY);
 }
 const NOSCRIPT_BODY = 400;
 

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { htmlLang, visibleText } from './html.mjs';
 import { createScope } from './scope.mjs';
 
 export const VERSION = '1.3.0';
@@ -143,9 +144,8 @@ function summarizeHandoff(handoff) {
 export function detectLocale({ url, html = '', flagLang } = {}) {
   if (flagLang === 'en' || flagLang === 'ko') return flagLang;
   try { if (new URL(url).hostname.replace(/\.$/, '').endsWith('.kr')) return 'ko'; } catch {}
-  const visible = String(html).replace(/<!--[\s\S]*?-->|<(script|style|template|textarea|noscript|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  if (/<html\b[^>]*\s+lang\s*=\s*(?:"ko(?:-[\w-]+)?"|'ko(?:-[\w-]+)?'|ko(?:-[\w-]+)?(?=[\s>]))/i.test(visible)) return 'ko';
-  const text = visible.replace(/<[^>]*>|&[a-z\d#]+;/gi, ' ');
+  if (/^ko(?:-|$)/i.test(htmlLang(html) ?? '')) return 'ko';
+  const text = visibleText(html);
   const letters = text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
   const hangul = text.match(/\p{Script=Hangul}/gu)?.length ?? 0;
   return letters && hangul / letters >= 0.2 ? 'ko' : 'en';
