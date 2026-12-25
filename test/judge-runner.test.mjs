@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { codexArgs, pickRunner, run, runJudge } from '../src/judge-runner.mjs';
 
 test('AI review keeps only answers for queued pages and units, records failed batches, and needs a tool or key', async () => {
@@ -81,18 +81,21 @@ test('the deadline holds when a process the tool started keeps the output open',
 });
 
 test('codex review runs light (no config.toml, skills, web search or standing instructions) and keeps a late answer',
-  { skip: process.platform === 'win32' && 'POSIX fake codex', timeout: 30_000 }, async t => {
+  { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'optbrew-codex-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // A stand-in codex that writes its answer, then keeps running past the deadline.
-  await writeFile(join(dir, 'codex'), '#!' + process.execPath + '\n' +
-    'const fs = require("node:fs"); const a = process.argv.slice(2);' +
+  const body = 'const fs = require("node:fs"); const a = process.argv.slice(2);' +
     'fs.writeFileSync(a[a.indexOf("--output-last-message") + 1], JSON.stringify({ args: a, entries: [' +
     '{ url: "https://a.test/", unit_id: "answer_clarity", verdict: "pass", quote: "Q" }] }));' +
-    'setTimeout(() => {}, 60000);', { mode: 0o755 });
+    'setTimeout(() => {}, 60000);';
+  if (process.platform === 'win32') {
+    await writeFile(join(dir, 'fake-codex.cjs'), body);
+    await writeFile(join(dir, 'codex.cmd'), '@"' + process.execPath + '" "' + join(dir, 'fake-codex.cjs') + '" %*\r\n');
+  } else await writeFile(join(dir, 'codex'), '#!' + process.execPath + '\n' + body, { mode: 0o755 });
   const queue = { eval_version: 'v', rubric: 'r', batches: [
     { batch_id: 'b01', pages: [{ url: 'https://a.test/', units: ['answer_clarity'], evidence_sha256: 'h1', text_utf8: 'x' }] }] };
-  const result = await runJudge({ queue, runner: 'codex', env: { ...process.env, PATH: dir + ':' + process.env.PATH, OPTBREW_AI_TIMEOUT_S: '1' } });
+  const result = await runJudge({ queue, runner: 'codex', env: { ...process.env, PATH: dir + delimiter + process.env.PATH, OPTBREW_AI_TIMEOUT_S: '1' } });
   assert.deepEqual(result.failures, []);
   assert.equal(result.entries.length, 1);
   const args = codexArgs('/tmp/answer.txt');
