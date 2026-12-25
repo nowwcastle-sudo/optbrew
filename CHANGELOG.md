@@ -73,6 +73,7 @@ Performance data (#61, #65, #68, #69, #71)
 - `optbrew performance --google` reads one approved property and period with your own Desktop OAuth client, a loopback PKCE consent, one read-only scope and no stored token. The simpler `--site` connection stays disabled until Google verifies the public app.
 - Until then, `--site` without `--oauth-client` stops before any prompt, file or network call and says in the chosen language to use `--import` instead.
 - Every plugin manifest, the npm package and the directory README now point to the product site (`nowwcastle-sudo.github.io/optbrew/`) and its privacy and terms pages.
+- The GA4 report also shows page views for the 20 most viewed page paths of the selected web stream and host, under the same approval. Paths exclude query strings; an unverifiable answer is shown as unknown, not zero.
 
 Monitoring (#62, #66, #67)
 - `optbrew monitor init|tick|observe|run|status|pause|resume|stop --dir <dir>`: an opt-in local watch that needs the same issue twice on the same scope before one alert, shows a verified recovery once, and keeps open incidents across pause and resume. It provisions no runner and sends no message.

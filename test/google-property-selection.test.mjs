@@ -110,6 +110,8 @@ test('GA4 requires operator-selected stream and exact filtered reporting; no man
   const u=new URL(url);calls.push([u.pathname,opts.method]);
   const data=u.pathname.endsWith('/accountSummaries')?{accountSummaries:[{propertySummaries:[{property:'properties/123'}]}]}:u.pathname.endsWith('/dataStreams')?{dataStreams:[{name:'properties/123/dataStreams/321',type:'WEB_DATA_STREAM',webStreamData:{defaultUri:'https://www.example.com'}}]}:u.pathname.endsWith('/123')?{name:'properties/123',timeZone:'Asia/Seoul'}:{rows:[{metricValues:[{value:'12'},{value:'2'}]}],metricHeaders:[{name:'sessions'},{name:'keyEvents'}],rowCount:1,metadata:{timeZone:'Asia/Seoul'}};
   if(opts.method==='POST')assert.equal(JSON.parse(opts.body).dimensionFilter.andGroup.expressions[1].filter.stringFilter.value,'321');
+  if(opts.method==='POST'&&JSON.parse(opts.body).dimensions)return new Response(JSON.stringify({dimensionHeaders:[{name:'pagePath'}],metricHeaders:[{name:'screenPageViews'}],
+   rows:[{dimensionValues:[{value:'/pricing'}],metricValues:[{value:'40'}]},{dimensionValues:[{value:'/<b>x'}],metricValues:[{value:'3'}]}],rowCount:2,metadata:{timeZone:'Asia/Seoul'}}),{status:200,headers:{'content-type':'application/json'}});
   return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
  };
  const opts={target:'https://www.example.com/',client,start:'2026-12-01',end:'2026-12-07',outDir:join(root,'report'),lang:'en',
@@ -118,7 +120,10 @@ test('GA4 requires operator-selected stream and exact filtered reporting; no man
  await assert.rejects(runAnalyticsSelection({...opts,choose:async()=>({property:'properties/123',streamId:'999',host:'www.example.com',timezone:'Asia/Seoul'})}),/selected/);
  assert.equal(calls.filter(x=>x[1]==='POST').length,0);
  const receipt=await runAnalyticsSelection(opts);assert.equal(receipt.count,2);
- assert.equal(calls.filter(x=>x[1]==='POST').length,1);
+ // One confirmed report: totals, then the top pages of the same stream and host; no other request shape.
+ assert.equal(calls.filter(x=>x[1]==='POST').length,2);
+ const {readFile}=await import('node:fs/promises');const html=await readFile(receipt.html,'utf8');
+ assert.match(html,/Page views by page \(top 20\)/);assert.match(html,/\/pricing<\/td><td>40</);assert.match(html,/\/&lt;b&gt;x/);
  await assert.rejects(runGooglePerformanceReport({...opts,binding:{provider:'google-analytics',property:'properties/123',account:'fixture',asset:'fixture',host:'www.example.com',streamId:'321',timezone:'Asia/Seoul'},outDir:join(root,'unverified')}),/binding/i);
 });
 test('site matching refuses ambiguous prefix path and Analytics cannot label a subpath as whole-host measurement',async()=>{
