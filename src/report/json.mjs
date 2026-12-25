@@ -92,10 +92,29 @@ export function reasonSummary(checks = [], check_id, lang) {
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
   // robots.txt already lists sitemaps: name the one that does not open instead of asking to publish one.
   if (check_id === 'robots-has-sitemap' && row?.reason === 'sitemap_invalid' && row.evidence?.broken?.length) {
-    const list = row.evidence.broken.map(item => item.url + ' (' + (item.status ?? (lang === 'ko' ? '다른 사이트로 이동하거나 열리지 않음' : 'moved off-site or did not open')) + ')').join(', ');
-    return lang === 'ko'
-      ? 'robots.txt에 적힌 사이트맵 중 열리지 않는 주소가 있습니다: ' + list + '. 그 줄을 실제 사이트맵 주소로 고치거나 지우세요.'
-      : 'A sitemap listed in robots.txt does not open: ' + list + '. Point that line at the real sitemap or remove it.';
+    const declared = new Set(row.evidence.directives ?? []);
+    const describe = item => item.url + ' (' + (item.redirect_to ? (lang === 'ko' ? '다른 페이지로 이동: ' : 'moves to ') + item.redirect_to :
+      item.status ?? (lang === 'ko' ? '다른 사이트로 이동하거나 열리지 않음' : 'moved off-site or did not open')) + ')';
+    const own = row.evidence.broken.filter(item => declared.has(item.url));
+    const children = row.evidence.broken.filter(item => !declared.has(item.url));
+    const parts = [];
+    if (own.length) parts.push(lang === 'ko'
+      ? 'robots.txt에 적힌 사이트맵 중 열리지 않는 주소가 있습니다: ' + own.map(describe).join(', ') + '. 그 줄을 실제 사이트맵 주소로 고치거나 지우세요.'
+      : 'A sitemap listed in robots.txt does not open: ' + own.map(describe).join(', ') + '. Point that line at the real sitemap or remove it.');
+    if (children.length) parts.push(lang === 'ko'
+      ? '사이트맵 목록 안에 적힌 하위 사이트맵이 사이트맵을 주지 않습니다: ' + children.map(describe).join(', ') + '. 그 하위 사이트맵을 고치거나 목록에서 빼세요. 그 안의 페이지는 검색엔진이 사이트맵으로 찾지 못합니다.'
+      : 'A child sitemap in the sitemap index does not return a sitemap: ' + children.map(describe).join(', ') + '. Fix it or remove it from the index; search engines cannot find its pages through the sitemap.');
+    return parts.join(' ');
+  }
+  // The www and non-www spellings both serve the home page: say which two addresses and how to join them.
+  const host = checks.find(item => item.check_id === check_id && item.status === 'fail' && item.reason === 'host_duplicate');
+  if (check_id === 'canonical-consistent' && host) {
+    const pair = (host.url ?? host.normalized_url) + ', ' + host.evidence?.duplicate_url;
+    const others = checks.some(item => item.check_id === check_id && item.status === 'fail' && item.reason !== 'host_duplicate');
+    return (lang === 'ko'
+      ? '같은 홈페이지가 두 주소로 열립니다: ' + pair + '. 한쪽 주소를 다른 쪽으로 301 이동시키세요(호스팅·도메인 관리 화면의 「www 연결」·「리다이렉트」 설정). 그게 어려우면 두 주소의 canonical이 같은 한 주소를 가리키게 하세요.'
+      : 'The same home page opens at two addresses: ' + pair + '. Redirect one to the other with a 301 (the hosting or domain settings, "www" or "redirect"), or make both canonicals point to one address.') +
+      (others ? (lang === 'ko' ? ' 다른 페이지의 대표 주소 표시도 아래 목록대로 고치세요.' : ' Fix the other pages\' canonical tags as listed too.') : '');
   }
   if (check_id === 'index-meta-noindex' && row?.reason === 'noindex_in_sitemap' &&
       checks.every(item => item.check_id !== check_id || item.status !== 'fail' || item.reason === 'noindex_in_sitemap')) {

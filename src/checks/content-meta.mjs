@@ -74,7 +74,18 @@ function repeatedWord(title) {
   return null;
 }
 
-function schemaIssues(html, blocks) {
+// "블루타이어" and "(주)블루타이어 본사" name one business: a name matches when one contains the other without spaces,
+// or most words of the shorter name appear in the longer.
+function sameName(a, b) {
+  const x = a.replaceAll(' ', ''), y = b.replaceAll(' ', '');
+  if (!x || !y) return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  const [short, long] = [a.split(' ').filter(Boolean), b.split(' ').filter(Boolean)].sort((p, q) => p.length - q.length);
+  const words = new Set(long);
+  return short.length > 0 && short.filter(word => words.has(word)).length / short.length >= 0.75;
+}
+
+function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
   const seen = visibleFacts(html);
   const text = visibleText(html);
   const visiblePrices = text.match(/(?:[$₩€£]\s*\d[\d,.]*|\d[\d,.]*\s*원)/g) ?? [];
@@ -104,11 +115,18 @@ function schemaIssues(html, blocks) {
         const values = claims.filter(value => typeof value === 'string' || typeof value === 'number');
         if (!actual.length) continue;
         if (key === 'price' && !seen.price.length && new Set(actual).size > 1) continue;
+        // A page that shows several addresses lists other places (partner lodgings, branches, venues): none of them is
+        // the business's own, so a claim that matches none is unconfirmed, not contradicted.
+        if (key === 'address' && new Set(actual).size > 1) continue;
         const contradicts = values.length && values.every(value => {
           const claim = normalize(value);
           if (key === 'price' && !Number.isFinite(claim) || !claim && key !== 'price') return false;
+          // The business address shown on another page of the site (its footer, contact page) confirms the claim even
+          // where this page lists other addresses (branches, partners, venues).
+          if (key === 'address' && siteAddresses.some(visible => visible.includes(claim) || claim.includes(visible))) return false;
           return !actual.some(visible => visible === claim ||
             (key === 'address' && (visible.includes(claim) || claim.includes(visible))) ||
+            (key === 'name' && sameName(visible, claim)) ||
             (field === '@type' && (visible.replaceAll(' ', '') === claim.replaceAll(' ', '') ||
               ['organization', 'localbusiness'].includes(claim.replaceAll(' ', '')) && entityType.test(visible.replaceAll(' ', '')))));
         });
@@ -128,16 +146,28 @@ function landingPage(page, startUrl) {
     /(?:^|\/)(?:index|home|contact(?:-us)?|landing|pricing|book|booking|inquiry|문의|상담|예약)(?:\/|\.html?$|$)/i.test(path);
 }
 
+// Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design; count them as one
+// page when looking for duplicate titles.
+const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|sort|order|orderby|sort_method)$/i;
+function listingKey(value) {
+  const url = safeUrl(value);
+  if (!url) return normalizeUrl(value);
+  for (const name of [...url.searchParams.keys()]) if (LISTING_PARAMS.test(name)) url.searchParams.delete(name);
+  return normalizeUrl(url);
+}
+
 export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
-  const htmlPages = pages.filter(isHtml);
+  // An error page (404, 500) or a page that could not be read is reported once by http-status-ok; its title, meta and
+  // headings are the server's error template, not the owner's page.
+  const htmlPages = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
   const titles = new Map(htmlPages.map(page => [page, titleText(page.html)]));
   const occurrences = new Map();
   for (const [page, title] of titles) {
     const key = title.toLowerCase();
     if (!occurrences.has(key)) occurrences.set(key, new Set());
-    occurrences.get(key).add(normalizeUrl(pageUrl(page)));
+    occurrences.get(key).add(listingKey(pageUrl(page)));
   }
   const index = pageIndex(pages);
   const seed = startUrl && safeUrl(startUrl) ? normalizeUrl(startUrl) : null;
@@ -148,6 +178,8 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     }
   }
   const sharedPhoneMin = Math.max(2, Math.ceil(htmlPages.length / 2));
+  const siteAddresses = enabled('jsonld-valid-truth') ? [...new Set(htmlPages.flatMap(page =>
+    visibleFacts(page.html).address.map(value => normalizeFact('address', value)).filter(Boolean)))] : [];
   for (const page of htmlPages) {
     const { html } = page;
     const url = pageUrl(page);
@@ -202,7 +234,7 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
         // A phone the page shows that no other page shows belongs to that page (a lawyer's direct line, a branch),
         // not to the business the site-wide JSON-LD describes. Only a number shown site-wide, on the home or
         // contact page, or beside the business's labelled name can contradict the JSON-LD telephone.
-        const issues = schemaIssues(html, blocks).filter(issue => issue.field !== 'telephone' || landingPage(page, seed) ||
+        const issues = schemaIssues(html, blocks, { siteAddresses }).filter(issue => issue.field !== 'telephone' || landingPage(page, seed) ||
           visibleFacts(html).name.length > 0 ||
           issue.observed.some(value => (sitePhones.get(normalizeFact('phone', value)) ?? 0) >= sharedPhoneMin));
         add('jsonld-valid-truth', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);

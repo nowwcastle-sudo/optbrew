@@ -8,7 +8,7 @@ import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } f
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
-import { metaTags } from './html.mjs';
+import { canonicalLink, metaTags, titleText, visibleText } from './html.mjs';
 import { assertAllowedUrl, assertRedirect } from './scope.mjs';
 import { createAimdController, createTransport, fetchScoped } from './transport.mjs';
 
@@ -19,7 +19,14 @@ export function normalizeUrl(raw, base) {
     if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
   }
   if (url.search) url.searchParams.sort();
+  else url.search = ''; // "/page?" and "/page" are one address.
   return url.href;
+}
+
+// An href still holding a template placeholder ({{id}}, ${id}, <%= id %>) is markup the site's script fills in before
+// a visitor can click it. As written it is no address, so it is neither followed nor reported as broken.
+export function templateHref(href) {
+  return /\{\{|\}\}|%7B%7B|%7D%7D|\$\{|\$%7B|<%|%3C%/i.test(String(href ?? ''));
 }
 
 const mime = {
@@ -260,7 +267,7 @@ function htmlLinks(html) {
       if (attr[1].toLowerCase() !== 'href') continue;
       const href = decodeEntities(attr[2] ?? attr[3] ?? attr[4] ?? '');
       if (tag[1].toLowerCase() === 'base') base ??= href;
-      else hrefs.push(href);
+      else if (!templateHref(href)) hrefs.push(href);
       break;
     }
   }
@@ -431,6 +438,31 @@ export async function crawlSite({
     }
   }
 
+  // The same home page answering on both www.example.com and example.com splits search results between two
+  // addresses. One request to the other spelling shows whether it moves visitors over (or points its canonical) or
+  // serves a second copy. The answer is kept apart from the crawled pages.
+  async function probeHostVariant(page) {
+    if (!page?.html || page.status < 200 || page.status >= 300) return null;
+    let alt;
+    try {
+      alt = new URL(page.url);
+      if (/^[\d.]+$|^\[|^localhost$/i.test(alt.hostname) || !alt.hostname.includes('.')) return null;
+      alt.hostname = alt.hostname.startsWith('www.') ? alt.hostname.slice(4) : 'www.' + alt.hostname;
+      alt = normalizeUrl(alt);
+    } catch { return null; }
+    const summary = (url, html) => ({ title: titleText(html).trim(), text_length: visibleText(html).length,
+      canonical: (() => { try { return new URL(canonicalLink(html), url).href; } catch { return null; } })() });
+    try {
+      const record = await fetchRecord(alt, checkPath);
+      const html = record.decoded_encoding !== false &&
+        /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? decodeHtml(record.body, record.headers['content-type']) : '';
+      return { url: alt, status: record.status, final_url: record.final_url, start: summary(page.url, page.html),
+        ...(html ? { variant: summary(record.final_url, html) } : {}) };
+    } catch (error) {
+      return { url: alt, status: null, error: error.code ?? error.message };
+    }
+  }
+
   function accept(page) {
     if (!page || finals.has(page.url)) return;
     finals.add(page.url);
@@ -453,6 +485,7 @@ export async function crawlSite({
   discovered.add(start);
   const first = await visit({ url: start, depth: 0 });
   accept(first);
+  const hostVariant = mode === 'competitor' || mode === 'preview' ? null : await probeHostVariant(first);
   const seedUrls = new Set();
   const startOrigin = new URL(start).origin;
   for (const path of seedPaths) {
@@ -491,7 +524,8 @@ export async function crawlSite({
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
-      sitemaps.push({ url, status: record.status, valid: Boolean(parsed), ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}) });
+      sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
+        ...(record.final_url && record.final_url !== url ? { redirect_to: record.final_url } : {}) });
       if (!parsed) {
         if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');
         return;
@@ -519,7 +553,7 @@ export async function crawlSite({
       }
     } catch (error) {
       sitemapGaps.add('invalid_or_unavailable');
-      sitemaps.push({ url, status: null, valid: false, error: error.code ?? error.message });
+      sitemaps.push({ url, kind, status: null, valid: false, error: error.code ?? error.message });
     }
   }
 
@@ -544,5 +578,5 @@ export async function crawlSite({
       }
     }
   }
-  return { pages, robots, sitemaps, sitemapCoverage, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size };
+  return { pages, robots, sitemaps, sitemapCoverage, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size, hostVariant };
 }

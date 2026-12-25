@@ -401,9 +401,11 @@ test('render loss boundaries, field tiers and both telemetry export formats', as
   assert.equal(find(audit, 'render-content-loss', '/collapse').reason, 'rendered_content_collapsed');
   assert.equal(find(audit, 'render-content-loss', '/missing').status, 'unknown');
   for (const [path, renderedChars, renderedDomChars, reason] of domCases) {
+    // Text the HTML has and the drawn page hides is a place to look, not a problem: search engines read the HTML.
     const row = find(audit, 'render-content-loss', path);
-    assert.equal(row.status, reason ? 'fail' : 'pass');
+    assert.equal(row.status, 'pass');
     assert.equal(row.reason, reason ?? undefined);
+    assert.equal(audit.anomalies.some(item => item.check_id === 'render-content-loss' && item.url === absolute(path)), Boolean(reason));
     assert.deepEqual(row.evidence, { rawChars: 16000, renderedChars, renderedDomChars });
     const previews = buildPagePreviews(page(path, '<p>' + body + '</p>', {
       rawChars: 16000, render: { rendered_text: 'x'.repeat(renderedChars), rendered_dom_chars: renderedDomChars },
@@ -858,7 +860,8 @@ test('a quote keeps its verdict when it carries the Markdown marks we added, and
   const by = unit => results.find(item => item.unit_id === unit);
   assert.equal(by('freshness_truth').status, 'fail');
   assert.equal(by('freshness_truth').quote, '10월 17일(토) 가든파티에 가족분들을 초대합니다');
-  assert.equal(by('answer_clarity').status, 'fail');
+  assert.equal(by('answer_clarity').status, 'partial');
+  assert.equal(by('answer_clarity').demoted_from, 'fail');
   assert.equal(by('claim_support').reason, 'quote_mismatch');
 });
 
@@ -883,7 +886,7 @@ test('the AI gets each page title and the shared header and footer once; a missi
   const [row] = await applyJudgeFile({ queue, pages: [pages[0]], judgeFileData: { entries: [{ url: pages[0].url,
     unit_id: 'source_transparency', verdict: 'fail', quote: '식단 /a', reason: 'r', evidence_sha256: pages[0].decoded_sha256 }] } })
     .then(rows => rows.filter(item => item.unit_id === 'source_transparency'));
-  assert.equal(row.status, 'fail');
+  assert.equal(row.status, 'partial');
   assert.equal(row.severity, 'P2');
 });
 

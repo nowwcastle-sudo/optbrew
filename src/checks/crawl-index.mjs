@@ -1,4 +1,4 @@
-import { normalizeUrl } from '../crawl.mjs';
+import { normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
 
@@ -103,8 +103,22 @@ export function accessBlocked(page) {
 const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) &&
   (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
+const SHARED_SUBPATH_HOSTS = /(?:^|\.)(?:wixsite\.com|github\.io|weebly\.com|webflow\.io|godaddysites\.com)$/i;
 
-export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, engines, startUrl, enabled, crawlComplete = false }) {
+// Both spellings of the host (www and bare) serve the same home page, and neither moves visitors to the other nor names
+// the other as canonical: search engines see two copies of the site.
+export function hostDuplicate(hostVariant) {
+  const { start, variant, status, final_url: finalUrl, url } = hostVariant ?? {};
+  if (status !== 200 || !start || !variant || !start.title) return false;
+  const host = value => safeUrl(value)?.hostname;
+  if (host(finalUrl) !== host(url)) return false;
+  const startHost = url && host(url).startsWith('www.') ? host(url).slice(4) : 'www.' + host(url);
+  if (host(variant.canonical) === startHost || host(start.canonical) === host(url)) return false;
+  const longer = Math.max(start.text_length, variant.text_length, 1);
+  return variant.title === start.title && Math.abs(start.text_length - variant.text_length) / longer <= 0.05;
+}
+
+export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, hostVariant, engines, startUrl, enabled, crawlComplete = false }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
   const htmlPages = pages.filter(page => isHtml(page) && !accessBlocked(page));
@@ -115,19 +129,26 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   const incoming = new Set();
   const pageLinks = new Map();
   const needLinks = enabled('internal-links-healthy');
+  // A page whose links are client-side templates ({{landingUrl}}) builds its menus in the browser: the raw HTML shows
+  // only part of the link graph, so a sitemap page no raw link reaches is not known to be an orphan.
+  let scriptBuiltLinks = false;
   if (needLinks) for (const page of htmlPages) {
     const url = safeUrl(pageUrl(page));
     if (!url) continue;
     const issues = [];
     for (const link of anchorTexts(page.html, url)) {
       const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
+      if (templateHref(link.href) || templateHref(raw)) { scriptBuiltLinks = true; continue; }
       if (/^javascript:/i.test(raw)) {
         // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
         // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
         // A file argument (doImgPop('/upload/a.jpg'), a PDF or vCard download) is a popup or download, not a page.
-        const pageArg = [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
+        // A download call (file_download('/board/download/21'), fileDown(...)) hands over a file, whatever the address looks like.
+        const call = /^javascript:\s*([\w$.]+)\s*\(/i.exec(raw)?.[1] ?? '';
+        const pageArg = !/down|file|attach|print/i.test(call) && [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
           .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
-          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg));
+          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
+            !/\/(?:download|downloads|filedown|file_down|attach(?:ment)?s?)(?:[/?#]|$)/i.test(arg));
         if (!pageArg) continue;
         issues.push({ reason: 'javascript_link', href: link.href });
         continue;
@@ -175,7 +196,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       new Set(hops.map(hop => hop.from_url).concat(hops.at(-1)?.to_url)).size < hops.length + 1;
     if (hops.length || loop) add('redirect-chain-clean', page, loop || hops.length > 1 ? 'fail' : 'pass',
       loop ? 'redirect_loop' : hops.length > 1 ? 'multiple_redirects' : null, { hop_count: hops.length });
-    if (!isHtml(page)) continue;
+    // An error page gets one finding (http-status-ok above); its noindex, canonical and links are the error template's.
+    if (!isHtml(page) || failed) continue;
     const url = safeUrl(pageUrl(page));
     if (!url) continue;
     const directives = indexingDirectives(page);
@@ -237,15 +259,19 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
         canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
     // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
-    add('canonical-consistent', page, canonicalIssue ? 'fail' : 'pass', canonicalIssue, canonical ? { canonical } : null,
-      canonicalIssue === 'canonical_missing' ? { severity: 'P2' } : undefined);
+    const isStart = page === pages[0];
+    const hostIssue = isStart && (!canonicalIssue || canonicalIssue === 'canonical_missing') && hostDuplicate(hostVariant);
+    const issue = hostIssue ? 'host_duplicate' : canonicalIssue;
+    add('canonical-consistent', page, issue ? 'fail' : 'pass', issue,
+      hostIssue ? { ...(canonical && { canonical }), duplicate_url: hostVariant.url } : canonical ? { canonical } : null,
+      issue === 'canonical_missing' || issue === 'host_duplicate' ? { severity: 'P2' } : undefined);
 
     if (needLinks) {
       const key = normalizeUrl(url);
       const isSeed = start && [page.normalized_url, key].includes(normalizeUrl(start));
       // Step 2-1 puts sitemap-discovered pages at depth zero.
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
-      const orphan = crawlComplete && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
+      const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
       const issues = pageLinks.get(page) ?? [];
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       // javascript: links still work for visitors; only links that lead nowhere are broken.
@@ -254,14 +280,25 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         issues.length ? { issues } : null, scriptOnly ? { severity: 'P2' } : undefined);
     }
   }
-  if (robots?.status === 200) {
+  // A site on a subpath of a shared address (example.wixsite.com/shop, user.github.io/project) cannot edit the
+  // robots.txt at that address's root: telling the owner to add a Sitemap line there gives them work they cannot do.
+  const startUrlParsed = safeUrl(start);
+  const sharedRobots = startUrlParsed && startUrlParsed.pathname.replace(/\/+$/, '') !== '' &&
+    SHARED_SUBPATH_HOSTS.test(startUrlParsed.hostname);
+  if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
+    add('robots-has-sitemap', pages[0], 'pass', 'robots_shared_host', null, { severity: 'info', applicable: false });
+  } else if (robots?.status === 200) {
     const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
     const observed = sitemaps.filter(sitemap => directives.includes(safeUrl(sitemap.url)?.href));
-    const broken = observed.filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    // A sitemap index is only as good as the sitemaps it lists: a child that moved to a login page or vanished hides
+    // every page it listed. A child robots.txt keeps optbrew out of was not observed, so it is not counted.
+    const children = directives.length ? sitemaps.filter(sitemap => sitemap.kind === 'child' && sitemap.error !== 'robots_disallowed') : [];
+    const broken = [...observed, ...children].filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
     const failed = !directives.length || broken.length > 0;
     add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
-      { directives, broken: broken.slice(0, 5).map(({ url, status, error }) => ({ url, status, ...(error && { error }) })) });
+      { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
+        ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })) });
   }
   return checks;
 }

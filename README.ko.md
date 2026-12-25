@@ -41,6 +41,8 @@ Claude Code에서는 이 저장소를 플러그인으로 추가해도 됩니다:
 
 `pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 
+`audit`와 `pulse`는 **내 사이트 점검용**입니다. 실수로 사이트를 막아 둔 것도 찾아야 하므로 robots.txt가 막은 페이지도 읽습니다. 남의 사이트를 볼 때는 `--obey-robots`를 붙이세요. 그러면 그 사이트의 robots.txt가 막은 페이지는 읽지 않습니다.
+
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,
 자동 처리에는 `report.json`을 사용합니다. `report.html` 하나에서 **한국어·영어를 전환**하고
 Google 검색 결과, 네이버 검색 결과, Open Graph 카드, AI Markdown을 미리 볼 수 있습니다.

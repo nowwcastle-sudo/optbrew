@@ -44,6 +44,8 @@ export const messages = {
     inferred_conflict: 'Fact differs from other pages',
     confirmed_conflict: 'Differs from a confirmed fact',
     stale_date_candidate: 'Possibly outdated date',
+    host_duplicate: 'The www and non-www addresses serve the same home page separately',
+    robots_shared_host: 'A shared address whose robots.txt the owner cannot edit; submit the sitemap in Google Search Console instead',
     rendered_content_collapsed: 'Body text shrinks after rendering',
     redirect_not_followed: 'Redirects to another site or to HTTP; not followed', access_blocked: 'The site blocked the automated check (visitors may still see the page)', naver_channels_unmarked: 'Channel links present but not marked as related channels', robots_resources_blocked: 'Page allowed; some scripts or stylesheets blocked', orphan_sitemap_page: 'Listed in the sitemap but not linked from the site', robots_disallowed: 'Blocked by robots.txt', scope_rejected: 'Outside the public audit scope',
     static_noindex_intent_unverified: 'Noindex is present in the static markup. Intended exclusion and live indexing are unverified.',

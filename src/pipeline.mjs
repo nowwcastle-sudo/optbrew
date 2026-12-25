@@ -214,6 +214,7 @@ export async function runAuditPipeline(options = {}) {
   // A local preview is checked right after edits, so a cached copy would hide the change being verified.
   // An --only run is the "check this one problem again after fixing" command that fixes.md prints, so it reads the site anew too.
   const fresh = Boolean(options.fresh || staticPreview || mode === 'preview' || options.only);
+  const obeyRobots = Boolean(options.obeyRobots);
   const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();
@@ -268,7 +269,7 @@ export async function runAuditPipeline(options = {}) {
       prefetched.set(origin, early);
     }
     let crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
-      cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
+      cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh, obeyRobots });
     // A site whose menu is drawn by script shows no links in its HTML, so the crawl stops at the start page.
     // Read the links the rendered start page already shows (no clicks, no form posts) and crawl them as seeds:
     // the same site, robots.txt and page limit apply as for any other link.
@@ -276,7 +277,7 @@ export async function runAuditPipeline(options = {}) {
     if (renderAllowed && crawled.pages.length === 1 && config.maxPages > 1 && isHtml(crawled.pages[0]) && crawled.pages[0].status < 400) {
       const startPage = crawled.pages[0];
       const probe = await renderPages({ pages: [startPage], maxRenderPages: 1, tabConcurrency: 1, scope, env,
-        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh }).catch(() => null);
+        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots }).catch(() => null);
       const origin = new URL(startPage.url).origin;
       const paths = [...new Set((probe?.rendered?.[0]?.rendered_links ?? []).flatMap(href => {
         try {
@@ -286,7 +287,7 @@ export async function runAuditPipeline(options = {}) {
       }))].filter(path => path !== new URL(startPage.url).pathname).slice(0, 100);
       if (paths.length) {
         const again = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve, cas: auditCas,
-          maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: [...(config.seedPaths ?? []), ...paths], fresh });
+          maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: [...(config.seedPaths ?? []), ...paths], fresh, obeyRobots });
         if (again.pages.length > 1) crawled = { ...again, renderedLinkSeeds: again.pages.length - 1 };
       }
     }
@@ -365,7 +366,7 @@ export async function runAuditPipeline(options = {}) {
       const aiReview = options.judge ? options.judge !== 'none' : Boolean(options.ai || options.emitJudgeQueue || options.judgeFile) || config.judge !== 'none';
       rendered = await renderPages({ pages: drawable, alsoDraw: aiReview ? pagesToDraw({ pages: drawable }) : [],
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
-        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh });
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
     }
     stage('render');
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');

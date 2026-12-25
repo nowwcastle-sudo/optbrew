@@ -23,8 +23,8 @@ Lead with one sentence: what most needs fixing, or that nothing in the checked s
 
 | Mode | Purpose | Key options |
 | --- | --- | --- |
-| `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out` |
-| `audit` | Whole-site diagnosis within measured scope | `--pages`, `--lang ko\|en`, `--out`, `--config` |
+| `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out`, `--obey-robots` |
+| `audit` | Whole-site diagnosis within measured scope | `--pages`, `--lang ko\|en`, `--out`, `--config`, `--obey-robots` |
 | `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
 | `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
 | `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
@@ -32,6 +32,8 @@ Lead with one sentence: what most needs fixing, or that nothing in the checked s
 | `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
 | `draft` | Inspect one prepared change | `--plan` |
 | `monitor` | Inspect user-approved local watch | `status`, `--dir` |
+
+`audit` and `pulse` are for the operator's own site and also read pages its robots.txt disallows (a site that blocked itself by mistake is a finding). When the site is not the operator's own, or ownership is unclear, add `--obey-robots` so disallowed pages are not read, and say so in the answer.
 
 If a sandbox does not permit loopback, do not disable sandbox/security controls. Use `optbrew preview --dir <approved-static-build> --static-preview --out <report-folder>` explicitly. This reads bounded HTML/text/XML files through an isolated resolver, never starts a server or browser, and makes no network calls. It does not execute scripts, prove HTTP behavior, rendered journeys, CWV, indexing or conversions; route/status values are synthetic and release readiness is blocked. It ignores project config, rejects live/proxy/owner-data/judge/CI options, supports `--only`, and is comparable only with equivalent static-file reports. Use an authorized live preview separately for remaining evidence.
 

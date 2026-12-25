@@ -49,6 +49,22 @@ const PLATFORMS = {
       },
     },
   },
+  shopby: {
+    name: { ko: '샵바이', en: 'shopby' },
+    doc: 'https://nhn-commerce.gitbook.io/shopby_enterprise_manual/user-guide',
+    signs: [/\/shopby(?:-shop-sdk)?(?:\.min)?\.js/i, /\/\/[a-z0-9.-]*shopby\.co\.kr\//i],
+    host: /\.shopby\.co\.kr$/i,
+    steps: {
+      meta: {
+        ko: '샵바이 쇼핑몰 관리자 > 서비스관리 > 외부 서비스 설정 > 검색엔진 최적화(SEO) 설정에서 제목·설명·공유 이미지를 고칩니다. 화면 틀(스킨)에 직접 넣은 값은 스킨 편집이나 제작사에 요청해 고칩니다.',
+        en: 'shopby admin > Service management > External service settings > Search engine optimization (SEO) holds titles, descriptions and the share image. Values written into the skin are changed in the skin or by its developer.',
+      },
+      crawl: {
+        ko: '샵바이 쇼핑몰 관리자 > 서비스관리 > 외부 서비스 설정 > 검색엔진 최적화(SEO) 설정에서 robots.txt와 사이트맵을 확인합니다. 바꿀 수 없는 항목은 NHN커머스 고객센터에 요청하세요.',
+        en: 'Check robots.txt and the sitemap in shopby admin > Service management > External service settings > SEO. Ask NHN Commerce support for what you cannot change.',
+      },
+    },
+  },
   makeshop: {
     name: { ko: '메이크샵', en: 'MakeShop' },
     doc: 'https://help.makeshop.co.kr/guide/undefined-1/undefined-13',
