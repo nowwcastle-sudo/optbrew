@@ -37,7 +37,7 @@ Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 화�
 
    다른 에이전트, `doctor` 확인, 제거 방법은 [에이전트 설치 안내](AGENT_INSTALL.md)에 있습니다.
 
-Claude 플러그인(`/plugin marketplace add nowwcastle-sudo/optbrew` 뒤 `/plugin install optbrew@optbrew`)은 스킬만 담고 CLI는 담지 않습니다. 플러그인을 쓰면 2단계도 실행하거나 CLI를 `PATH`에 두세요. 그렇지 않으면 스킬이 CLI를 요청하며 멈춥니다.
+Claude Code에서는 이 저장소를 플러그인으로 추가해도 됩니다: `/plugin marketplace add nowwcastle-sudo/optbrew` 뒤 `/plugin install optbrew@optbrew`. 스킬과 CLI가 함께 설치되고 에이전트가 `optbrew` 명령을 바로 씁니다. Claude 플러그인 디렉토리에서 받은 사본은 그 디렉토리 규칙 때문에 스킬만 담습니다. 그 경우에는 2단계도 실행하세요.
 
 `pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 

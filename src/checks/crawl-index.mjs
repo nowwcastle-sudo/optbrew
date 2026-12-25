@@ -66,13 +66,25 @@ export const INDEX_ONLY_CHECKS = Object.freeze(['canonical-consistent', 'robots-
   'robots-allow-ai-search', 'title-present-unique', 'meta-description-valid', 'naver-og-complete', 'heading-h1-structure',
   'hreflang-valid']);
 
-const broken = page => page && (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
+// Bot walls and rate limits answer the checker, not visitors: what they show is not the site's page.
+const CHALLENGE = /<title[^>]*>[^<]*(?:access denied|access to this page has been denied|접근 제한|접근이 (?:차단|거부)|just a moment|attention required|request (?:blocked|rejected)|are you a (?:robot|human)|captcha|bot (?:detection|protection))[^<]*<\/title>|px-captcha|_pxVid|cf[-_]chl|challenge-platform|datadome|incapsula|perimeterx/i;
+export function accessBlocked(page) {
+  if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
+  if (page.status === 429) return true;
+  const header = name => String(page.headers?.[name] ?? '');
+  if (/challenge/i.test(header('cf-mitigated'))) return true;
+  const body = typeof page.html === 'string' && page.html ? page.html :
+    Buffer.isBuffer(page.body) ? page.body.subarray(0, 8192).toString('utf8') : String(page.body ?? '');
+  return CHALLENGE.test(body.slice(0, 8192));
+}
+const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) &&
+  (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
 
 export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, engines, startUrl, enabled, crawlComplete = false }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
-  const htmlPages = pages.filter(isHtml);
+  const htmlPages = pages.filter(page => isHtml(page) && !accessBlocked(page));
   const index = pageIndex(pages);
   const start = startUrl ?? (pages[0] && pageUrl(pages[0]));
   const robotsOrigin = safeUrl(robots?.url)?.origin;
@@ -112,6 +124,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   const listedUrls = sitemapCoverage?.complete === true && sitemapCoverage.urls?.length ?
     new Set(sitemapCoverage.urls.map(value => safeUrl(value)).filter(Boolean).map(url => normalizeUrl(url))) : null;
   for (const page of pages) {
+    if (accessBlocked(page)) {
+      add('http-status-ok', page, 'unknown', 'access_blocked', { status: page.status });
+      continue;
+    }
+    // A redirect the audit refused to follow (another site, HTTPS to HTTP, often a login page) was not observed.
+    if (page.fetch_failed && page.redirect_to) {
+      add('http-status-ok', page, 'unknown', 'redirect_not_followed', { redirect_to: page.redirect_to });
+      continue;
+    }
     const error = String(page.error ?? page.reason ?? '');
     const failed = broken(page);
     add('http-status-ok', page, failed ? 'fail' : 'pass',
@@ -130,10 +151,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // (inquiry forms, print flyers), not a release blocker. The start page is never exempt.
     const excluded = directives.noindex && listedUrls && !listedUrls.has(key) &&
       !(start && normalizeUrl(start) === key);
+    // Only the start page and pages the owner lists in a sitemap are known to matter for search.
+    // A deeper page kept out (old docs versions, terms pages) is usually deliberate: worth confirming, not a blocker.
+    const listed = (start && normalizeUrl(start) === key) || sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap;
+    const minor = listed ? undefined : { severity: 'P2' };
     if (excluded) add('index-meta-noindex', page, 'pass', INTENTIONAL_NOINDEX,
       { directive: 'noindex', source: directives.header ? 'header' : 'meta' }, { severity: 'info', applicable: false });
     else add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
-      directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null);
+      directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
+      directives.noindex ? minor : undefined);
     if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,
       { severity: 'info', applicable: false });
 
@@ -154,7 +180,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
           serverError ? 'robots_unreachable' : pageDenied ? 'robots_disallowed' : denied.length ? 'robots_resources_blocked' :
             unknown ? 'robots_unavailable' : null,
           denied.length ? { blocked_agents: denied, blocked_resources: denied.flatMap(bot => matrix[bot].blocked_resources) } : null,
-          !serverError && denied.length && !pageDenied ? { severity: 'P2' } : undefined);
+          !serverError && denied.length && (!pageDenied || minor) ? { severity: 'P2' } : undefined);
       }
       for (const [bot, verdict] of Object.entries(matrix)) {
         if (bot !== '*' && engines.includes('ai') && verdict.severity === 'info' && observed && !verdict.allowed) {
@@ -169,7 +195,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
       target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
         canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
-    add('canonical-consistent', page, canonicalIssue ? 'fail' : 'pass', canonicalIssue, canonical ? { canonical } : null);
+    // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
+    add('canonical-consistent', page, canonicalIssue ? 'fail' : 'pass', canonicalIssue, canonical ? { canonical } : null,
+      canonicalIssue === 'canonical_missing' ? { severity: 'P2' } : undefined);
 
     if (needLinks) {
       const key = normalizeUrl(url);
@@ -179,8 +207,10 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       const orphan = crawlComplete && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
       const issues = pageLinks.get(page) ?? [];
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
+      // javascript: links still work for visitors; only links that lead nowhere are broken.
+      const scriptOnly = issues.length && issues.every(issue => ['javascript_link', 'malformed_link'].includes(issue.reason));
       add('internal-links-healthy', page, issues.length ? 'fail' : 'pass', issues[0]?.reason,
-        issues.length ? { issues } : null);
+        issues.length ? { issues } : null, scriptOnly ? { severity: 'P2' } : undefined);
     }
   }
   if (robots?.status === 200) {

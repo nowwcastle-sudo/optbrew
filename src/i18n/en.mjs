@@ -45,7 +45,7 @@ export const messages = {
     confirmed_conflict: 'Differs from a confirmed fact',
     stale_date_candidate: 'Possibly outdated date',
     rendered_content_collapsed: 'Body text shrinks after rendering',
-    robots_resources_blocked: 'Page allowed; some scripts or stylesheets blocked', orphan_sitemap_page: 'Listed in the sitemap but not linked from the site', robots_disallowed: 'Blocked by robots.txt', scope_rejected: 'Outside the public audit scope',
+    redirect_not_followed: 'Redirects to another site or to HTTP; not followed', access_blocked: 'The site blocked the automated check (visitors may still see the page)', robots_resources_blocked: 'Page allowed; some scripts or stylesheets blocked', orphan_sitemap_page: 'Listed in the sitemap but not linked from the site', robots_disallowed: 'Blocked by robots.txt', scope_rejected: 'Outside the public audit scope',
     static_noindex_intent_unverified: 'Noindex is present in the static markup. Intended exclusion and live indexing are unverified.',
     static_preview_no_live_evidence: 'Static files cannot verify this live behavior.',
     broken_link: 'Linked route is missing in the selected scope',

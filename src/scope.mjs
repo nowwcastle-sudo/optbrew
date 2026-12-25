@@ -126,6 +126,16 @@ export function assertResolvedAddresses(input, addresses, scope, { transportKind
 
 export function assertRedirect(fromUrl, toUrl, scope, addresses, options) {
   const from = assertAllowedUrl(fromUrl, scope);
+  let target = null;
+  try { target = new URL(String(toUrl).trim(), from).href; } catch {}
+  try { return checkRedirect(from, toUrl, scope, addresses, options); } catch (error) {
+    // Name the refused destination so an operator can choose to audit it as its own target.
+    if (target && error.code) error.redirect_to = target;
+    throw error;
+  }
+}
+
+function checkRedirect(from, toUrl, scope, addresses, options) {
   const location = String(toUrl).trim();
   let destination;
   try { destination = new URL(location, from); } catch { throw reject('invalid redirect URL'); }

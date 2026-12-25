@@ -14,6 +14,13 @@ First run
 - Terminal summary: say which content and AI-answer checks a CLI run skipped, and print the exact recheck and `compare` commands (same mode, page count, language, `--fresh`) to see whether fixes worked.
 - `preview` always fetches fresh pages, so a recheck right after an edit is not served from cache.
 - `compare`: print fixed / new / still open in plain words. A problem whose cluster key changed only because the page template changed after an edit is counted as still open, not as one fixed and one new.
+- Report a bot wall or rate limit that answers the checker (access-denied, captcha or challenge pages; 429) as "the site blocked the automated check", not as the site's own P0 error, and leave its content out of page checks. When the start page itself is blocked, stop with that explanation instead of writing a misleading report. Nothing is bypassed.
+- Accept response headers up to 64 KiB. Sites with long security headers, which browsers load normally, were reported as failing on every page.
+- When the start address redirects to another site or from HTTPS to HTTP, say where it goes and how to audit that address, instead of a generic failure.
+- Severity follows the reason: a missing canonical, `javascript:` links and exclusions (noindex or robots.txt) on deeper pages that the owner does not list in a sitemap are P2 to confirm, not release blockers. Several `h1` elements on a page are no longer a failure; a page without one still is.
+- Terminal summary notes when only the start page could be checked.
+- A link the audit refused to follow (redirect to another site or from HTTPS to HTTP, often a login page) is "not followed", not a broken page. robots.txt is read from the origin the start page ends up on, so a site that moves between http and https gets its robots checks. When nothing urgent was found but too little could be checked, the terminal says so instead of a bare "blocked".
+- Claude Code: adding this repository as a plugin marketplace now installs the full plugin, so the CLI comes with the skill and `optbrew` is on the agent's command path (`bin/optbrew`, `bin/optbrew.cmd`). The directory bundle in `skills/` stays docs-only.
 - README: lead with what Optbrew is for and a sample result, then a one-line first audit and a one-line agent setup that bundles the CLI with the skill; the Claude plugin is listed after it because the plugin carries no CLI.
 
 Audit and comparison (#58, #59)

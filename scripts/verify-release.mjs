@@ -49,7 +49,7 @@ export async function releaseMetadataErrors(root, version) {
   const claudeMarket = await json('.claude-plugin/marketplace.json');
   const claude = claudeMarket.plugins?.[0];
   expect(claudeMarket.name === 'optbrew' && claudeMarket.description?.includes(version) &&
-    claudeMarket.plugins?.length === 1 && claude?.name === 'optbrew' && claude.source === './skills' &&
+    claudeMarket.plugins?.length === 1 && claude?.name === 'optbrew' && claude.source === './' &&
     claude.description === description, '.claude-plugin/marketplace.json');
 
   const codexMarket = await json('.agents/plugins/marketplace.json');

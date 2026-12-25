@@ -12,6 +12,9 @@ import { DEFAULT_LIMITS, VERSION } from './config.mjs';
 import { sha256 } from './cas.mjs';
 import { assertAllowedUrl, assertRedirect, assertResolvedAddresses, unbracket } from './scope.mjs';
 
+// Node's 16 KiB default refuses sites with large security headers (long CSP) that browsers load fine.
+const MAX_HEADER_BYTES = 64 * 1024;
+
 export const USER_AGENT = 'optbrew/' + VERSION + ' (bounded public audit)';
 const redirects = new Set([301, 302, 303, 307, 308]);
 const decoders = new Map([['gzip', createGunzip], ['deflate', createInflate], ['br', createBrotliDecompress]]);
@@ -133,9 +136,9 @@ export function createTransport({
         const onResponse = response => readResponse(response, req, maxBytes, signal).then(resolve, reject);
         const req = stream ? http.request({
           hostname: host, port: targetPort(url), path: url.pathname + url.search, signal,
-          headers: { ...headers, Host: url.host }, createConnection: () => stream,
+          headers: { ...headers, Host: url.host }, createConnection: () => stream, maxHeaderSize: MAX_HEADER_BYTES,
         }, onResponse) : clientFor(url).request(url, {
-          agent: false, headers, signal, autoSelectFamily: false, ...tlsOptions,
+          agent: false, headers, signal, autoSelectFamily: false, maxHeaderSize: MAX_HEADER_BYTES, ...tlsOptions,
           lookup: (_, options, callback) => options.all ?
             callback(null, [pinned]) : callback(null, pinned.address, pinned.family),
         }, onResponse);
