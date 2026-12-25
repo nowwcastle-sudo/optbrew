@@ -95,6 +95,16 @@ test('sitemap lastmod: mostly undated or all one build time fails; small sitemap
   assert.equal(sitemapLastmodIssue(map({ urls: 10, dated: 9, distinct: 4 })).status, 'pass');
 });
 
+test('sitemap lastmod advice matches why it failed: mostly empty is not told about one build time', async () => {
+  const { reasonSummary } = await import('../src/report/json.mjs');
+  const row = issue => [{ check_id: 'sitemap-lastmod', status: 'fail', reason: issue.reason, evidence: { urls: issue.urls, dated: issue.dated } }];
+  const missing = reasonSummary(row(sitemapLastmodIssue(map35())), 'sitemap-lastmod', 'ko');
+  assert.match(missing, /35개 중 4개에만/);
+  assert.doesNotMatch(missing, /같은 수정일|배포 시각/);
+  assert.match(reasonSummary(row(sitemapLastmodIssue([{ valid: true, lastmod: { urls: 10, dated: 10, distinct: 1 } }])), 'sitemap-lastmod', 'ko'), /같은 수정일/);
+});
+const map35 = () => [{ valid: true, lastmod: { urls: 35, dated: 4, distinct: 4 } }];
+
 test('LCP image: lazy loading the largest painted image fails, an eager one passes, a text LCP is not judged', () => {
   const pages = [page('/a', '<p>a</p>'), page('/b', '<p>b</p>'), page('/c', '<p>c</p>')];
   const record = (path, lcp_element) => ({ url: origin + path, renderedChars: 10, rawChars: 10, lcp_element });

@@ -29,7 +29,7 @@ function viewer() {
     },
     ko: {
       eyebrow: '사이트 정밀 진단', light: '라이트', dark: '다크', theme: '화면 테마',
-      crawled: '수집 페이지', templates: '템플릿 그룹', rendered: 'Chrome 렌더링',
+      crawled: '수집 페이지', templates: '같은 틀의 페이지 묶음', rendered: 'Chrome 렌더링',
       p0: 'P0 실패', p1: 'P1 실패', showing: '표시', more: '개 더 있음',
       sourceMap: '소스 맵 · 후보 파일',
       url: 'URL', evidence: '근거', title: '제목', description: '설명',
@@ -561,7 +561,7 @@ function viewer() {
         action.className = 'action-brief-link';
         section.append(action);
       }
-      section.append(el('p', ko ? '판정 보류 유형 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
+      section.append(el('p', ko ? '아직 판단하지 못한 항목 종류 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
       const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
       evidence.href = './evidence.html';

@@ -10,6 +10,10 @@ Usability (virtual-user round 3)
 - The login/bot-check note also opens fixes.md, evidence.html and compare output (a compare of two gated runs says it does not tell whether the site improved), and the bot-check note gives the sentence to send the host. A script-drawn screen that is still blank after 500 ms of quiet gets up to 3 more seconds before the snapshot, so a late login form is not missed.
 - A gated run suggests auditing again after access is allowed (or with the customer address) instead of recheck, compare and cite; an ungated run says fixes.md can be sent as is to whoever built or manages the site.
 - Commands printed for the person to paste start with `npx optbrew` when optbrew was started with npx (a bare `optbrew` was "command not found").
+- `optbrew --help` says which command is for what and that most people need only the first lines; `audit`/`pulse`/`preview`/`ci`/`compare` and the other subcommands' help starts with a Korean line on what it does and the common options in Korean.
+- The terminal explains the technical score in one line (share of passed technical checks, not visitors or sales), shows a 1-page-only run right under the score, says which file to open first and which to send to whoever fixes the site, and says `--ai` and `cite` need a signed-in AI command or an API key.
+- Korean levels are one set of words everywhere: 매우 급함 / 급함 / 보통 (terminal, fixes.md, report.md); the result line reads 급한 문제 없음 / 급한 문제 있음. Problem names and advice use plain words with the code name in parentheses (대표 주소 표시(canonical), 휴대폰 화면 맞춤(viewport), 본문 큰 제목(H1), 링크 공유 미리보기(오픈 그래프) and others), and 템플릿 그룹·판정 보류·Lab CWV read as 같은 틀의 페이지 묶음·아직 판단하지 못한 항목·이 검사의 화면 속도.
+- A sitemap where most addresses have no lastmod is told how many have one (for example 35 of which 4) and to add the rest, instead of the advice for one build time on every address.
 - Plainer Korean: the report title is 「Optbrew 홈페이지 점검 보고서」 (and 감사 → 점검 in the briefing), terminal problems show [급함]/[보통] instead of [P1]/[P2], and datePublished, lastmod and fetchpriority are explained in words.
 
 First run

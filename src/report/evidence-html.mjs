@@ -58,7 +58,7 @@ const brief = {
     title:'홈페이지 점검 결과', sub:'확인된 문제와 아직 판단할 수 없는 항목을 분리했습니다. 먼저 고칠 문제부터 보세요.',
     sample:'합성 자료 · 디자인 검토용', actual:'공유용 보고서', date:'점검 시각 (한국 시간)', pages:'검사한 페이지',
     scope:'검사 환경', production:'운영 사이트', preview:'미리보기', unknown:'미확인',
-    fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'판정 보류 유형',
+    fixes:'먼저 고칠 문제', verify:'먼저 확인할 것', scopeTitle:'검사하지 않은 항목', type:'문제 유형', typeCheck:'아직 판단하지 못한 항목 종류',
     catalog:'검사 항목', action:'01 / 조치 순서', check:'02 / 확인 과제', evidence:'03 / 검사 근거',
     actionHint:'지금 수정 근거가 있는 항목입니다. 우선순위가 높은 순서로 정리했습니다.',
     verificationHint:'자료나 수집 범위가 부족합니다. 바로 수정하거나 통과로 처리하지 마세요.',
