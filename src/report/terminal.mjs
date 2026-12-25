@@ -143,6 +143,12 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       else if (isHostSetting(fix.check_id)) lines.push('     ' + hostNote(lang));
       else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.affected_urls[0] }));
     }
+    const fixed = report.if_fixed;
+    if (fixed?.technical_score != null && technicalPlane?.score != null) {
+      const count = fixed.problems.length;
+      lines.push(lang === 'ko' ? '  위 ' + count + '개를 고치면 이 검사의 기술 점수가 ' + technicalPlane.score + '점에서 ' + fixed.technical_score + '점이 됩니다(같은 계산식으로 다시 매긴 값). 검색 순위나 AI 인용이 그만큼 오른다는 뜻은 아닙니다.'
+        : '  Fixing these ' + count + ' takes this audit\'s technical score from ' + technicalPlane.score + ' to ' + fixed.technical_score + ' (same formula, recomputed). It does not promise higher rankings or AI citations.');
+    }
     if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
     lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
       : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');

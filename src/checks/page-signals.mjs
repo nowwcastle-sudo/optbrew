@@ -1,4 +1,4 @@
-import { htmlElements, jsonLdBlocks, metaTags, visibleText } from '../html.mjs';
+import { anchorTexts, htmlElements, jsonLdBlocks, metaTags, visibleText } from '../html.mjs';
 import { schemaNodes } from './facts-sieve.mjs';
 import { isHtml, pageUrl, result, safeUrl } from './crawl-index.mjs';
 import { validLanguage } from './content-meta.mjs';
@@ -146,6 +146,44 @@ export function sitemapLastmodIssue(sitemaps = []) {
   return { status: 'pass', urls, dated };
 }
 
+// Channels Naver reads as a site's own (searchadvisor.naver.com/guide/structured-data-channel, Dec 2026):
+// it shows them beside the site in search when the home page lists them in Organization or Person sameAs.
+const NAVER_CHANNELS = /^(?:(?:m\.)?blog\.naver\.com|(?:m\.)?smartstore\.naver\.com|kin\.naver\.com|chzzk\.naver\.com|clip\.naver\.com|(?:www\.)?daangn\.com|(?:www\.)?threads\.(?:net|com)|(?:www\.)?instagram\.com|(?:www\.|m\.)?youtube\.com|story\.kakao\.com|pf\.kakao\.com|[a-z0-9-]+\.tistory\.com|(?:www\.)?tiktok\.com|(?:www\.|m\.)?facebook\.com|(?:www\.)?(?:x|twitter)\.com)$/i;
+// Share buttons, single posts and videos point at a channel's content, not at the channel itself.
+const NOT_A_PROFILE = /share|sharer|intent|\/p\/|\/reels?\/|\/status\/|\/watch|\/shorts\/|\/video\/|\/posts?\/|\/hashtag\/|\/explore\/|\/\d{6,}/i;
+
+function channelUrl(raw) {
+  const url = safeUrl(raw);
+  if (!url || !NAVER_CHANNELS.test(url.hostname) || NOT_A_PROFILE.test(url.pathname + url.search)) return null;
+  if (url.pathname.replace(/\/+$/, '') === '' && !/\.tistory\.com$/i.test(url.hostname)) return null;
+  return url.hostname.replace(/^(?:www|m)\./i, '') + url.pathname.replace(/\/+$/, '');
+}
+
+// The home page links to the owner's channels but does not list them where Naver looks for them.
+export function naverChannelIssue(html, base) {
+  const linked = new Map();
+  for (const anchor of anchorTexts(html, base)) {
+    const key = anchor.url && channelUrl(anchor.url);
+    if (key && !linked.has(key)) linked.set(key, anchor.url);
+  }
+  const marked = new Set();
+  for (const block of jsonLdBlocks(html)) {
+    let data;
+    try { data = JSON.parse(block); } catch { continue; }
+    for (const node of schemaNodes(data)) {
+      const types = [node['@type']].flat().filter(value => typeof value === 'string').map(value => value.split(/[/#]/).at(-1));
+      if (!types.some(type => type === 'Person' || type === 'Organization' || /Business|Store|Organization$/.test(type))) continue;
+      for (const value of [node.sameAs].flat()) if (typeof value === 'string' && channelUrl(value)) marked.add(channelUrl(value));
+    }
+  }
+  for (const attrs of htmlElements(html, 'a').concat(htmlElements(html, 'link'))) {
+    if (/\bsameAs\b/.test(attrs.itemprop ?? '') && channelUrl(safeUrl(attrs.href, base)?.href)) marked.add(channelUrl(safeUrl(attrs.href, base).href));
+  }
+  if (marked.size) return { status: 'pass', marked: marked.size };
+  if (!linked.size) return null;
+  return { status: 'fail', reason: 'naver_channels_unmarked', channels: [...linked.values()].slice(0, 10) };
+}
+
 export function pageSignalChecks({ pages, sitemaps, enabled, now }) {
   const checks = [];
   const first = pages.find(isHtml);
@@ -154,6 +192,17 @@ export function pageSignalChecks({ pages, sitemaps, enabled, now }) {
     if (issue) {
       const { status, reason, ...evidence } = issue;
       checks.push(result('sitemap-lastmod', first, status, reason, status === 'fail' ? evidence : null));
+    }
+  }
+  // Naver reads the channel list from the site's root page only: the start page, when it is the home page
+  // or where the home page sends visitors (/kr/, /ko).
+  const root = first && (first.depth ?? 0) === 0 &&
+    (safeUrl(pageUrl(first))?.pathname ?? '/x/y').split('/').filter(Boolean).length <= 1 ? first : null;
+  if (root && enabled('naver-channels-marked')) {
+    const issue = naverChannelIssue(root.html, pageUrl(root));
+    if (issue) {
+      const { status, reason, ...evidence } = issue;
+      checks.push(result('naver-channels-marked', root, status, reason, status === 'fail' ? evidence : null));
     }
   }
   const add = (id, page, issue, extra) => {

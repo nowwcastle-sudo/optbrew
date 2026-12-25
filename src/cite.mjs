@@ -87,6 +87,7 @@ export function judgeAnswer({ text = '', sources = [], host, brand, unresolved =
     address_written: !own.length && written.some(url => belongsTo(url, host)),
     cited_urls: own,
     other_sites: [...others.keys()].slice(0, 10),
+    other_urls: linked.filter(url => !belongsTo(url, host) && siteHost(url)).slice(0, 5),
     source_count: linked.length + unresolved,
     ...(unresolved ? { unresolved_sources: unresolved } : {}),
   };
@@ -180,6 +181,20 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       '- Run `optbrew <site> --ai auto` for the content checks; they point out what an AI finds hard to read.',
       '- A few weeks after a fix, ask the same questions with `--baseline`. AI engines take time to read new content.',
     ]), '');
+  }
+  if (result.gaps?.length) {
+    lines.push(ko ? '## 대신 인용된 페이지에는 있고, 확인한 우리 페이지에는 없는 내용' : '## On the page cited instead, missing from the pages of yours that were checked', '');
+    lines.push(ko
+      ? '질문마다 AI가 대신 인용한 페이지 하나와 우리 페이지를 optbrew가 직접 열어 비교했습니다. 아래 인용문은 그 페이지에 실제로 있는 문장이고, 우리 사이트에서 확인한 쪽(질문마다 적은 쪽수)에는 없는 문장입니다. 확인하지 않은 다른 쪽에 있을 수 있습니다. 베끼지 말고, 우리 가게에 해당하는 사실만 우리 말로 넣으세요.'
+      : 'For each question, optbrew opened one page the AI cited instead and your page, and compared them. Each quote below is really on that page and not on the pages of your site that were checked (counted per question); a page that was not checked may have it. Do not copy it; add only the facts that are true for your business, in your own words.', '');
+    for (const gap of result.gaps) {
+      lines.push('### ' + gap.question, '');
+      lines.push((ko ? '- 대신 인용된 페이지 · ' : '- Cited instead · ') + gap.cited_url);
+      lines.push((ko ? '- 확인한 우리 페이지 · ' : '- Your pages checked · ') + gap.our_url + (ko ? ` 등 ${gap.our_pages ?? 1}쪽` : ` (${gap.our_pages ?? 1} pages)`));
+      const safe = text => String(text).replace(/[<>`|]/g, ' ');
+      for (const item of gap.items) lines.push('- ' + safe(item.point) + (ko ? ' — 근거: 「' : ' — evidence: "') + safe(item.quote) + (ko ? '」' : '"'));
+      lines.push('');
+    }
   }
   if (result.change) {
     const c = result.change;

@@ -19,6 +19,7 @@ const definitions = {
   'title-present-unique': ['P1', 'technical,naver'],
   'meta-description-valid': ['P1', 'technical,naver'],
   'naver-og-complete': ['P2', 'naver', 'naver'],
+  'naver-channels-marked': ['P2', 'naver,schema', 'naver'],
   'heading-h1-structure': ['P2', 'technical'],
   'hreflang-valid': ['P2', 'technical'],
   'jsonld-valid-truth': ['P1', 'schema,ai'],
