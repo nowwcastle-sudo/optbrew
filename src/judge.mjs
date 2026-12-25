@@ -196,7 +196,8 @@ export async function buildJudgeQueue({
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
     prompt_hash: sha256(rubric), site_chrome_hash: site_chrome_hash ?? sha256([...siteChrome].sort().join('\n')),
-    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
+    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(),
+    ...(config.lang === 'ko' ? { reason_language: 'Korean' } : {}), site_context: siteContext(html, siteFacts, siteChrome), ...context, batches: [], skipped: [], cached: [],
   };
   const skipCache = config.disableJudgeCache || config.fresh || config.preset === 'ci' || config.trustSharedJudgments === false;
   let batch;

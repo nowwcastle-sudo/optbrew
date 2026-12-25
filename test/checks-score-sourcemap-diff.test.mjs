@@ -8,6 +8,7 @@ import { createCas, sha256 } from '../src/cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from '../src/checks/index.mjs';
 import { computeSiteChrome } from '../src/checks/facts-sieve.mjs';
 import { regionBlocked } from '../src/checks/crawl-index.mjs';
+import { batchPrompt } from '../src/judge-runner.mjs';
 import { evalRobots, evaluateRobotsMatrix, parseRobotsDoc } from '../src/checks/robots.mjs';
 import { clusterPages } from '../src/cluster.mjs';
 import { runCompetitorBenchmark } from '../src/competitor.mjs';
@@ -819,6 +820,14 @@ test('a freshness problem counts only with a stated basis; a real outdated notic
   const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
   assert.equal(passed.status, 'partial');
   assert.equal(passed.basis, 'date_passed');
+});
+
+test('a Korean report asks the AI for Korean reasons even on a Chinese page; other reports keep the page language', async () => {
+  const pages = [page('/zh', '<html lang="zh"><body><main><h1>合伙人</h1><p>' + body + '</p></main></body></html>')];
+  const ko = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25', lang: 'ko' } });
+  const plain = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  assert.match(batchPrompt(ko, ko.batches[0]), /Write every reason in Korean/);
+  assert.doesNotMatch(batchPrompt(plain, plain.batches[0]), /Write every reason in/);
 });
 
 test('a quote keeps its verdict when it carries the Markdown marks we added, and a made-up quote is still dropped', async () => {
