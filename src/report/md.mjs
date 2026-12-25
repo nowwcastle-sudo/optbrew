@@ -242,7 +242,9 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const problems = problemsOf(report);
   const lines = ['# ' + m.fixes, '', ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []), ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
     ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 중요(P1)가 개선(P2)보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
-      'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', ''];
+      'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', '',
+    ...(report.entry_gate ? [] : [ko ? '이 파일은 홈페이지를 만든 업체나 관리 업체에 그대로 보내도 됩니다. 문제마다 고칠 곳과 고친 뒤 확인하는 명령이 있습니다.' :
+      'You can send this file as is to whoever built or manages the site. Each problem says what to change and how to check it.', ''])];
   for (const [index, problem] of problems.entries()) {
     const urls = problem.affected_urls;
     lines.push('### ' + (index + 1) + '. ' + checkTitle(problem,m) + ' — ' + m.severities[problem.severity], '', checkSummary(problem,m,lang), '');

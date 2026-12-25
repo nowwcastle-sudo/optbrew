@@ -87,13 +87,19 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.affected_urls[0] }));
     }
     if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
+    if (!gateNote) lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
+      : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
   }
   const technical = report.planes?.plane1_technical;
   if (report.ship_readiness === 'blocked' && !report.p0_fail_count && technical?.coverage < 80) lines.push(t.coverage(technical.coverage));
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
   if (!gateNote && (report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push(t.thin);
 
-  if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
+  // A gated run checked only the login or bot-check screen: fixing and comparing it means nothing yet.
+  if (gateNote && report.target?.url) lines.push(lang === 'ko'
+    ? (report.entry_gate.kind === 'login' ? '손님이 보는 주소를 찾은 뒤' : '접속 허용을 받은 뒤') + ' 다시 검사: ' + cliCommand() + ' ' + (report.entry_gate.kind === 'login' ? '<손님이 보는 주소>' : report.target.url)
+    : 'Audit again ' + (report.entry_gate.kind === 'login' ? 'with the address customers use' : 'once access is allowed') + ': ' + cliCommand() + ' ' + (report.entry_gate.kind === 'login' ? '<customer address>' : report.target.url));
+  else if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
     const quote = value => /^[\w./:@%+=,-]+$/.test(value) ? value : "'" + String(value).replaceAll("'", "'\\''") + "'";
     // before → before-after → before-after-2: a recheck of a recheck does not grow the name.
     const runDir = paths.json.replace(/[\\/]report\.json$/, '');
@@ -103,7 +109,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       (report.target.lang ? ' --lang ' + report.target.lang : '') + ' --fresh --out ' + quote(afterDir),
       cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
   }
-  if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
+  if (!gateNote && report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
   if (paths.html) lines.push(t.open + ': ' + paths.html);
   if (paths.pdf) lines.push('PDF: ' + paths.pdf);
   else if (paths.pdf_reason) lines.push(lang === 'ko' ? 'PDF를 만들지 못했습니다(' + paths.pdf_reason + '). Chrome이나 Edge가 있는지 확인하세요.' :

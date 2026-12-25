@@ -8,6 +8,7 @@ Usability (virtual-user round 3)
 - A run with `--only` checks part of the list, so its score is not shown (it could not be compared with a full run's 99.3 → 97.6 and looked like a drop). `optbrew compare` does not count Google field data (which Google may or may not return on a given day) as fixed, new or worse, and says so.
 - Without `--ai`, the terminal says next to the score that 0 content checks ran.
 - The login/bot-check note also opens fixes.md, evidence.html and compare output (a compare of two gated runs says it does not tell whether the site improved), and the bot-check note gives the sentence to send the host. A script-drawn screen that is still blank after 500 ms of quiet gets up to 3 more seconds before the snapshot, so a late login form is not missed.
+- A gated run suggests auditing again after access is allowed (or with the customer address) instead of recheck, compare and cite; an ungated run says fixes.md can be sent as is to whoever built or manages the site.
 - Commands printed for the person to paste start with `npx optbrew` when optbrew was started with npx (a bare `optbrew` was "command not found").
 - Plainer Korean: the report title is 「Optbrew 홈페이지 점검 보고서」 (and 감사 → 점검 in the briefing), terminal problems show [급함]/[보통] instead of [P1]/[P2], and datePublished, lastmod and fetchpriority are explained in words.
 
