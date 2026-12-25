@@ -79,6 +79,13 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
 - Sites built with imweb, Cafe24, Godomall, Wix, WordPress or Shopify are recognised, and fixes
   name the admin-screen menu of that builder.
 - `--pdf` also prints `report.pdf` with the installed Chrome or Edge.
+- `optbrew cite <url>` asks a web-searching AI the questions a customer would ask and checks
+  whether the answers cite this site. It uses the `claude` or `codex` command you are signed in
+  to, or `ANTHROPIC_API_KEY`. Give questions with `--question`, or leave them out and the AI writes
+  three from the site. Naver forbids automated searches: save the Naver result page in your browser
+  (Ctrl+S) and pass it with `--naver-html` to read the AI Briefing's sources. After a fix, rerun with
+  `--baseline before/cite.json` for the same questions; when both report folders hold a cite.json,
+  `optbrew compare` adds the citation change.
 - To check on every deploy in GitHub, add this step to a workflow. The job fails on blockers (P0)
   and the report is uploaded as an artifact.
 

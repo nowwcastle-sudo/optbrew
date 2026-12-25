@@ -28,6 +28,7 @@ Lead with one sentence: what most needs fixing, or that nothing in the checked s
 | `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
 | `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
 | `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
+| `cite` | Ask web-searching AI answers (signed-in `claude`/`codex` or `ANTHROPIC_API_KEY`) and saved Naver AI Briefing pages whether they cite the site | `--question`, `--naver-html`, `--baseline`, `--out` |
 | `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
 | `draft` | Inspect one prepared change | `--plan` |
 | `monitor` | Inspect user-approved local watch | `status`, `--dir` |
@@ -48,6 +49,7 @@ Open report.html and the offline evidence report; check verified findings, actua
 
 - Ask which change the operator approves. If a repository is available, confirm its ownership, actual source and permitted review scope; isolate the change, verify and compare equivalent conditions. Present exact files and findings before opening the draft review. A draft review is not a deployment.
 - If the repository cannot be verified or connected, finish with diagnosis and visual evidence. Do not make a substitute copy or write unapproved changes.
+- To show the operator whether a fix changed AI answers, run `optbrew cite` into the before and after report folders (the recheck with `--baseline before/cite.json` asks the same questions); `compare` then adds the citation change. Naver forbids automated search requests, so ask the operator to save the Naver result page and pass it with `--naver-html`; never fetch Naver search yourself. Without the CLI, ask the same questions with your own web search tool and report the cited URLs.
 - After an approved deployment, recheck the same conditions independently. Periodic monitoring is separate, off by default and runs only when the operator chooses the target, checks, cadence and local destination. Report inability to observe, never assume the target is healthy.
 
 ## Optional performance evidence
