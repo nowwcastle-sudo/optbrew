@@ -3,7 +3,8 @@ import { sha256 } from './cas.mjs';
 import { clusterPages } from './cluster.mjs';
 import { VERSION } from './config.mjs';
 import { extractAiMarkdown, sharedPartsText, titleText, visibleText } from './html.mjs';
-import { isHtml, pageUrl } from './checks/crawl-index.mjs';
+import { emptyBody, isHtml, pageUrl } from './checks/crawl-index.mjs';
+import { archiveListing } from './checks/page-context.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
 // Each unit says what counts as a problem. A fail or partial must name a concrete problem the page itself shows;
@@ -54,7 +55,7 @@ export const UNIT_SEVERITY = Object.freeze({ answer_clarity: 'P2', claim_support
 export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
 // An error page (404, 500) shows the server's error template, not the owner's content: nothing there to review.
-const judgeable = page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400;
+const judgeable = page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400 && !emptyBody(page);
 // Only an outdated statement misleads a customer the way a wrong fact does. The other units weigh how well a page
 // argues or explains, where a reader can fairly disagree: their worst verdict is advice to polish, not a problem.
 const ADVISORY_UNITS = new Set(['answer_clarity', 'claim_support', 'source_transparency']);
@@ -217,7 +218,7 @@ function addressOf(page) {
 
 export async function buildJudgeQueue({
   pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash, rendered, siteFacts,
-  config = {}, judgeMode = config.judge ?? 'none', cas,
+  config = {}, judgeMode = config.judge ?? 'none', cas, aiSkip = new Set(),
 } = {}) {
   const html = pages.filter(judgeable);
   const renderedTexts = renderedTextFor(rendered);
@@ -247,6 +248,7 @@ export async function buildJudgeQueue({
   }
   const skipReason = (page, url = pageUrl(page)) => {
     return judgeMode === 'none' ? 'judge_disabled' : thin.has(url) ? 'thin_page' :
+      aiSkip.has(url) ? 'injected_content' : archiveListing(page) ? 'archive_listing' :
       judgeMode === 'cluster' && !exemplars.has(url) && !flagged.has(url) ? 'skipped_by_cluster' :
         !digest.test(page.decoded_sha256 ?? '') ? 'evidence_unavailable' : null;
   };
@@ -290,8 +292,33 @@ export async function buildJudgeQueue({
   return queue;
 }
 
+// The page as it was before shared lines were taken out (see fetchedAiText), for the second look at a "missing"
+// finding. unseen counts the lines the AI did not get in any form: taken out of this page and not in the site summary
+// it was given (site_context.common_lines). Short lines are menu items.
+const UNSEEN_LINE = 20;
+export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set() } = {}) {
+  const renderedTexts = renderedTextFor(rendered);
+  const html = pages.filter(judgeable);
+  const told = new Set((queue?.site_context?.common_lines ?? []).map(normalize));
+  const bodies = new Map();
+  for (const page of html) {
+    const url = pageUrl(page);
+    const drawn = renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome);
+    const full = aiBody(page, drawn, new Set());
+    const sent = new Set(aiBody(page, drawn, siteChrome).split('\n').map(normalize));
+    const unseen = full.split('\n').map(normalize).filter(line => [...line].length >= UNSEEN_LINE && !sent.has(line) &&
+      !told.has(line.replace(/^#+\s+|^[-*]\s+/u, '').trim()));
+    // A page whose sent text was already whole is read again as everything a visitor sees on it.
+    const whole = normalize(visibleText(drawn?.rendered_html ?? page.html ?? ''));
+    bodies.set(url, { full: unseen.length ? full : whole, unseen: unseen.length });
+  }
+  return bodies;
+}
+
 export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, evalVersion = queue.eval_version }) {
-  const sentText = page => page?.text_utf8 ? normalize(page.text_utf8.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '')) : '';
+  // A quote from the second look at a "missing" finding comes from the page's full text (recheck_utf8).
+  const sentText = page => page?.text_utf8 ? normalize(page.text_utf8.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '') +
+    (page.recheck_utf8 ? '\n' + page.recheck_utf8 : '')) : '';
   const rows = Array.isArray(judgeFileData) ? judgeFileData : judgeFileData?.entries ?? judgeFileData?.judgments ?? [];
   const index = new Map();
   const entryKey = (url, unit) => JSON.stringify([url, unit]);
