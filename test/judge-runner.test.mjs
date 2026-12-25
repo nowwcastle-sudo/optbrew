@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { codexArgs, pickRunner, run, runJudge } from '../src/judge-runner.mjs';
+import { aiReviewFailureNote } from '../src/report/terminal.mjs';
+import { judgeProgressLine } from '../lib/cli.mjs';
 
 test('AI review keeps only answers for queued pages and units, records failed batches, and needs a tool or key', async () => {
   const queue = { eval_version: 'v', rubric: 'r', batches: [
@@ -15,12 +17,12 @@ test('AI review keeps only answers for queued pages and units, records failed ba
     '{"url":"https://a.test/","unit_id":"claim_support","verdict":"fail","quote":"Q"},' +
     '{"url":"https://evil.test/","unit_id":"answer_clarity","verdict":"pass","quote":"Q"}]}\n```'];
   const result = await runJudge({ queue, runner: 'test', ask: async () => {
-    if (!answers.length) throw new Error('quota');
+    if (!answers.length) throw new Error('model overloaded');
     return answers.shift();
   } });
   assert.deepEqual(result.entries, [{ url: 'https://a.test/', unit_id: 'answer_clarity', verdict: 'pass', quote: 'Q',
     reason: 'ok', evidence_sha256: 'h1' }]);
-  assert.deepEqual(result.failures, [{ batch_id: 'b02', error: 'quota' }]);
+  assert.deepEqual(result.failures, [{ batch_id: 'b02', error: 'model overloaded', kind: 'other' }]);
   assert.equal(pickRunner('auto', { PATH: '' }), null);
   assert.equal(pickRunner('auto', { PATH: '', ANTHROPIC_API_KEY: 'k' }), 'anthropic');
   assert.equal(pickRunner('gpt', {}), null);
@@ -56,12 +58,12 @@ test('AI review runs batches side by side, at most three at once, and keeps resu
     // Later batches answer first, so finishing order differs from batch order.
     await new Promise(resolve => setTimeout(resolve, 30 - i * 5));
     running--;
-    if (i === 3) throw new Error('quota');
+    if (i === 3) throw new Error('model overloaded');
     return JSON.stringify({ entries: [{ url: 'https://a.test/' + i, unit_id: 'answer_clarity', verdict: 'pass', quote: 'Q' }] });
   } });
   assert.equal(peak, 3);
   assert.deepEqual(result.entries.map(row => row.url), [0, 1, 2, 4].map(i => 'https://a.test/' + i));
-  assert.deepEqual(result.failures, [{ batch_id: 'b04', error: 'quota' }]);
+  assert.deepEqual(result.failures, [{ batch_id: 'b04', error: 'model overloaded', kind: 'other' }]);
 });
 
 test('the deadline holds when a process the tool started keeps the output open', { timeout: 30_000 }, async t => {
@@ -104,4 +106,30 @@ test('codex review runs light (no config.toml, skills, web search or standing in
   }
   assert.ok(args.some(arg => arg.startsWith('developer_instructions=') && /Do not run commands/.test(arg)));
   assert.ok(codexArgs('/tmp/answer.txt', {}, { webSearch: 'live' }).includes('web_search="live"'));
+});
+
+test('a signed-out claude is named as the reason, with what to do next, and the other batches are not sent',
+  { skip: process.platform === 'win32' && 'the fake claude is a shell-less script' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'optbrew-signedout-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // What claude -p --output-format json prints when nobody is signed in: the reason is on standard output, exit 1.
+  await writeFile(join(dir, 'claude'), '#!' + process.execPath + '\nrequire("fs").appendFileSync(__dirname + "/calls", "x");' +
+    'process.stdout.write(JSON.stringify({type:"result",is_error:true,result:"Authentication error: owner@example.com isn\'t signed in. Run /login"}));process.exit(1);\n',
+    { mode: 0o755 });
+  const batches = Array.from({ length: 6 }, (_, i) => ({ batch_id: 'b0' + (i + 1),
+    pages: [{ url: 'https://a.test/' + i, units: ['answer_clarity'], evidence_sha256: 'h' + i, text_utf8: 'x' }] }));
+  const lines = [];
+  const result = await runJudge({ queue: { eval_version: 'v', rubric: 'r', batches }, runner: 'claude', concurrency: 1,
+    env: { PATH: dir + ':' + dirname(process.execPath) }, onBatch: (batch, failed, outcome) => lines.push(outcome) });
+  assert.equal((await readFile(join(dir, 'calls'), 'utf8')).length, 1);
+  assert.equal(result.stopped, 'auth');
+  assert.equal(result.failures.length, 6);
+  assert.match(result.failures[0].error, /exited with 1: Authentication error: \[가림\] isn't signed in/);
+  assert.deepEqual(lines.map(row => row.ok), [false]);
+  const note = aiReviewFailureNote({ runner: 'claude', batches: 6, failures: result.failures, stopped: result.stopped }, 'ko');
+  assert.match(note, /AI 내용 검토를 하지 못해/);
+  assert.match(note, /`claude`를 한 번 실행해 로그인한 뒤 다시 하세요/);
+  assert.match(note, /남은 묶음 5개는 묻지 않았습니다/);
+  assert.doesNotMatch(note, /--ai claude/);
+  assert.match(judgeProgressLine({ batch_id: 'b01' }, { lang: 'ko', outcome: lines[0] }), /^AI 검토 b01 실패: .*묻지 않습니다\)$/);
 });

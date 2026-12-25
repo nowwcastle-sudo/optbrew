@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
-import { aiEvidence, verdictLabel } from './ai-findings.mjs';
+import { aiEvidence, aiPolish, verdictLabel } from './ai-findings.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
-import { aiReviewFailureNote } from './terminal.mjs';
+import { aiReviewFailureNote, renderSkippedNote } from './terminal.mjs';
 
 const dictionary = lang => lang === 'ko' ? ko : en;
 // Backslash escapes keep Markdown syntax and raw HTML inert while the text stays readable in a plain
@@ -169,6 +169,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       (lcp_ms == null ? m.unknown : Math.round(lcp_ms) + ' ms (' + literal(lcpGrade) + ')') +
       ' · ' + (ko ? '화면 밀림(CLS) ' : 'CLS ') + (cls == null ? m.unknown : Number(cls).toFixed(2) + ' (' + literal(clsGrade) + ')'));
   }
+  if (renderSkippedNote(report.render, lang)) lines.push('- **' + literal(renderSkippedNote(report.render, lang)) + '**');
   for (const [key, plane] of Object.entries(report.planes)) {
     lines.push('- **' + m[key] + '** — ' +
       (lang === 'ko' ? '진단 점수 ' : 'Diagnostic score ') + (plane.score == null ? m.unknown : plane.score+'/100') +
@@ -304,6 +305,14 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
+  const polish = aiPolish(report);
+  if (polish.length) {
+    lines.push('', '## ' + (ko ? '다듬으면 좋은 곳 (AI 내용 검사, ' + polish.length + '곳)' : 'Worth polishing (AI content review, ' + polish.length + ')'), '',
+      ko ? '문제는 아니지만 글을 다듬으면 손님과 AI가 더 잘 알아듣는 곳입니다. 점수에는 들어가지 않습니다. 글을 쓰는 분이나 업체가 보면 됩니다.'
+        : 'Not problems, but places where clearer text helps visitors and AI answers. Not in any score; for whoever writes the pages.', '');
+    for (const row of polish.slice(0, 30)) lines.push('- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** · ' + mdEvidence(row, report, lang));
+    if (polish.length > 30) lines.push('- ... (+' + (polish.length - 30) + ')');
+  }
   return finish(lines);
 }
 

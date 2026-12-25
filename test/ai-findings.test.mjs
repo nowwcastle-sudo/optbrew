@@ -29,6 +29,7 @@ test('AI content problems: readable with their sentence and reason, counted in t
   const judgeAsk = async () => JSON.stringify({ entries: [
     { url, unit_id: 'claim_support', verdict: 'fail', quote: '지역 최고의 돌봄 서비스를 제공합니다', reason: '「최고」라는 말에 근거가 없습니다.' },
     { url, unit_id: 'answer_clarity', verdict: 'pass', quote: '어르신 주간보호와 방문요양을 함께 운영합니다', reason: '' },
+    { url, unit_id: 'source_transparency', verdict: 'partial', quote: '어르신 주간보호와 방문요양을 함께 운영합니다', reason: '운영하는 곳의 연락처가 없습니다.' },
   ] });
   const receipt = await runAuditPipeline({ mode: 'preview', target: url, cwd: root, noRepo: true, noRender: true, offline: true,
     ai: 'claude', env: { PATH: '' }, judgeAsk });
@@ -55,5 +56,8 @@ test('AI content problems: readable with their sentence and reason, counted in t
     assert.match(text, /급한 문제 1가지\(AI 내용 검사에서 찾음 · 기술 항목에는 급한 문제 없음\)/, name);
     assert.doesNotMatch(text, /점검 결과(:| ·) 급한 문제 없음/, name);
   }
+  // A "partial" verdict is not a problem, but the terminal says it exists and fixes.md shows the sentence and reason.
+  assert.match(terminal, /AI 내용 검사: 다듬으면 좋은 곳 1개/);
+  assert.match(surfaces(report).fixes, /## 다듬으면 좋은 곳 \(AI 내용 검사, 1곳\)[\s\S]*누가 쓴 정보인지 보이는지[\s\S]*운영하는 곳의 연락처가 없습니다/);
   assert.equal(receipt.exit_code, 0);
 });

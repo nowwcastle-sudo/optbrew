@@ -773,10 +773,10 @@ test('a live audit fetches Google field data beside the crawl and records how lo
   for (const stage of ['crawl', 'checks', 'ai_review', 'reports', 'total']) assert.ok(Number.isInteger(timings[stage]), stage);
   assert.ok(events.includes('ai'));
   // A review that failed for every batch is said plainly, though the exit code stays 0.
-  assert.match(report.ai_review.note, /failed for every batch.*timed out after 300 s/);
-  assert.match(await readFile(receipt.reports.md, 'utf8'), /failed for every batch/);
-  assert.match(await readFile(receipt.reports.html, 'utf8'), /failed for every batch/);
+  assert.match(report.ai_review.note, /did not run.*timed out after 300 s/);
+  assert.match(await readFile(receipt.reports.md, 'utf8'), /did not run/);
+  assert.match(await readFile(receipt.reports.html, 'utf8'), /did not run/);
   const ko = renderTerminalSummary({ ...report, ai_review: { ...report.ai_review } }, { lang: 'ko' });
-  assert.match(ko.split('\n')[1], /^※ AI 내용 검토가 모두 실패해 내용 점수가 없습니다/);
+  assert.match(ko.split('\n')[1], /^※ AI 내용 검토를 하지 못해 내용 점수가 없습니다/);
   assert.doesNotMatch(ko, /--ai auto를 붙이세요/);
 });
