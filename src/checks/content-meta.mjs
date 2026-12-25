@@ -162,7 +162,8 @@ function landingPage(page, startUrl) {
 // Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design; count them as one
 // page when looking for duplicate titles.
 // Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).
-const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows)$/i;
+// The gnuboard board adds its sort, search and category keys (sst, sod, sop, sfl, stx, sca, spt) to every list and post link.
+const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows|sst|sod|sop|sfl|stx|sca|spt)$/i;
 function listingKey(value) {
   const url = safeUrl(value);
   if (!url) return normalizeUrl(value);

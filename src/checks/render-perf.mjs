@@ -34,8 +34,13 @@ export function renderChecks({ pages, rendered }) {
     const element = record?.lcp_element;
     if (element?.tag === 'img') {
       const lazy = element.loading === 'lazy';
-      lcpRows.push(result('lcp-image-eager', page, lazy ? 'fail' : 'pass', lazy ? 'lcp_image_lazy' : null,
-        lazy ? { src: element.src, fetchpriority: element.fetchpriority } : null));
+      // Text drawn without the page's own fonts can be smaller than what visitors see, so a picture that is only a
+      // little larger than the page's biggest text may not be largest for visitors: the finding becomes one to check
+      // by eye (the shared gate moves this reason to review). A picture far larger than any text stays a finding.
+      const unsure = lazy && record.unloaded_styles > 0 && element.size > 0 && element.text_size >= element.size * 0.75;
+      lcpRows.push(result('lcp-image-eager', page, lazy ? 'fail' : 'pass',
+        lazy ? unsure ? 'lcp_image_lazy_styles_unloaded' : 'lcp_image_lazy' : null,
+        lazy ? { src: element.src, fetchpriority: element.fetchpriority, ...(unsure ? { unloaded_styles: record.unloaded_styles, text_size: element.text_size, size: element.size } : {}) } : null));
     }
     // Images the server answered with an error status show as a broken picture to every visitor.
     if (Array.isArray(record?.broken_images)) {

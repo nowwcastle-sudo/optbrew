@@ -479,3 +479,15 @@ test('a page missing only og:type is told to add og:type; a page with no Open Gr
     assert.ok(fixExample('naver-og-complete', 'ko', { page: origin + '/' }).includes(tag), tag);
   }
 });
+
+test('gnuboard sort and search links to one board page share its title; two different posts with one title still clash', async () => {
+  const head = title => '<html><head><title>' + title + '</title></head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
+  const notice = '/bbs/board.php?bo_table=notice';
+  const pages = [page('/', head('Clinic'), { depth: 0 }), page(notice, head('Notices')),
+    page(notice + '&page=1&sca=&sfl=&sod=asc&sop=and&sst=wr_hit&stx=', head('Notices')),
+    page('/bbs/board.php?bo_table=gallery&wr_id=1', head('Gallery')), page('/bbs/board.php?bo_table=gallery&wr_id=2', head('Gallery'))];
+  const audit = await runAllChecks({ pages, config });
+  const flagged = rows(audit, 'title-present-unique').map(row => row.url);
+  assert.ok(!flagged.some(url => url.includes('notice')), flagged.join());
+  assert.ok(flagged.some(url => url.includes('gallery')), flagged.join());
+});

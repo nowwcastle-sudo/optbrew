@@ -107,6 +107,7 @@ function installObservers() {
   let lastMutation = performance.now();
   let lcp = null;
   let lcpElement = null;
+  let lcpSize = null;
   let cls = null;
   let windowScore = 0;
   let firstShift = -Infinity;
@@ -115,7 +116,7 @@ function installObservers() {
     { subtree: true, childList: true, attributes: true, characterData: true });
   const observers = [];
   for (const [type, update] of [
-    ['largest-contentful-paint', entry => { lcp = entry.startTime; lcpElement = entry.element ?? lcpElement; }],
+    ['largest-contentful-paint', entry => { lcp = entry.startTime; lcpElement = entry.element ?? lcpElement; lcpSize = entry.size; }],
     ['layout-shift', entry => {
       if (entry.hadRecentInput) return;
       if (entry.startTime - previousShift >= 1000 || entry.startTime - firstShift >= 5000) {
@@ -177,6 +178,18 @@ function installObservers() {
           loading: (lcpElement.getAttribute('loading') || '').toLowerCase() || null,
           fetchpriority: (lcpElement.getAttribute('fetchpriority') || '').toLowerCase() || null,
           src: String(lcpElement.currentSrc || lcpElement.getAttribute('src') || '').slice(0, 512) || null,
+          size: lcpSize,
+          // The largest heading or paragraph text on the first screen, measured like the browser measures text
+          // (the box of its words, cut to the screen). A close second can overtake a picture when fonts differ.
+          text_size: Math.round(Math.max(0, ...[...document.querySelectorAll('h1,h2,h3,h4,p')].map(node => {
+            if (!node.textContent.trim()) return 0;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = range.getBoundingClientRect();
+            const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
+            const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+            return width > 0 && height > 0 ? width * height : 0;
+          }))),
         } : null,
       };
     },
@@ -205,6 +218,9 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
     // (outside the audit scope) is not counted: the visitor's browser would load it.
     const brokenImages = new Map();
     let requestCount = 0;
+    // Fonts and stylesheets the page asked for that were not loaded (another host is outside the audit scope). Without
+    // them text is drawn in a fallback font, so which element is largest on screen can differ from the visitor's view.
+    let unloadedStyles = 0;
     const addError = value => {
       if (console_errors.length < 50) console_errors.push(redactSecrets(String(value).slice(0, 1024)));
     };
@@ -226,6 +242,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
           requestId, responseCode: response.status, responseHeaders, body: response.body.toString('base64'),
         });
       } catch {
+        if (resourceType === 'Font' || resourceType === 'Stylesheet') unloadedStyles++;
         await send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
       }
     }
@@ -308,7 +325,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
         return { src: src.slice(0, 512), status, first_screen: Number.isFinite(top) && top < 768 };
       });
     }
-    return { ...record, broken_images, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
+    return { ...record, broken_images, unloaded_styles: unloadedStyles, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
   } finally {
     lifecycle.abort();
     if (sessionId) cdp.sessions.delete(sessionId);
