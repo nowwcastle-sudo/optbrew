@@ -47,7 +47,7 @@ export const messages = {
     host_duplicate: 'www 있는 주소와 없는 주소가 같은 홈페이지를 따로 보여 줌',
     robots_shared_host: '여러 사이트가 함께 쓰는 주소라 robots.txt를 고칠 수 없음. 사이트맵은 구글 서치 콘솔·네이버 서치어드바이저에 직접 제출하세요',
     rendered_content_collapsed: '화면 표시 뒤 본문이 줄어듦',
-    redirect_not_followed: '다른 사이트나 http로 이동해 따라가지 않음', access_blocked: '사이트가 자동 검사를 막음(방문자에게는 열릴 수 있음)', naver_channels_unmarked: '운영 채널 링크는 있는데 연관 채널 표시가 없음', robots_resources_blocked: '페이지는 허용, 일부 스크립트·스타일 파일만 차단', orphan_sitemap_page: '사이트맵에만 있고 사이트 안 링크가 없음', robots_disallowed: 'robots.txt에서 차단', scope_rejected: '공개 감사 범위를 벗어남',
+    redirect_not_followed: '다른 사이트나 http로 이동해 따라가지 않음', access_blocked: '사이트가 자동 검사를 막음(방문자에게는 열릴 수 있음)', robots_unseen: 'robots.txt 대신 봇 확인 화면이 와서 규칙을 읽지 못함', canonical_to_home: '자기 내용이 있는 페이지의 대표 주소(canonical)가 홈페이지를 가리킴 — 검색엔진이 이 페이지를 빼고 홈만 남길 수 있음', heading_level_skipped: '큰 제목(H1)은 있고 그 아래 제목 단계를 건너뜀(예: H1 다음 H3)', naver_channels_unmarked: '운영 채널 링크는 있는데 연관 채널 표시가 없음', sitemap_lastmod_missing: '사이트맵 주소 절반 넘게 수정일(lastmod)이 없음', sitemap_lastmod_identical: '사이트맵 수정일이 거의 모두 같은 날짜', robots_resources_blocked: '페이지는 허용, 일부 스크립트·스타일 파일만 차단', orphan_sitemap_page: '사이트맵에만 있고 사이트 안 링크가 없음', robots_disallowed: 'robots.txt에서 차단', scope_rejected: '공개 감사 범위를 벗어남',
     static_noindex_intent_unverified: '정적 문서에 noindex 표시가 있습니다. 제외 의도와 운영 사이트 색인은 확인하지 못했습니다.',
     static_preview_no_live_evidence: '정적 파일만으로는 운영 상태를 확인할 수 없습니다.',
     broken_link: '선택한 범위에 연결 경로가 없습니다.',

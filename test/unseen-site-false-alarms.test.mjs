@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { sha256 } from '../src/cas.mjs';
 import { runAllChecks } from '../src/checks/index.mjs';
 import { hostDuplicate } from '../src/checks/crawl-index.mjs';
-import { crawlSite } from '../src/crawl.mjs';
+import { crawlSite, normalizeUrl } from '../src/crawl.mjs';
+import { extractAiMarkdown } from '../src/html.mjs';
+import { buildJudgeQueue } from '../src/judge.mjs';
 import { createScope } from '../src/scope.mjs';
 import { createTransport } from '../src/transport.mjs';
 
@@ -126,4 +128,203 @@ test('JSON-LD address: a page listing other places does not contradict it, one d
   assert.equal(rows(partners, 'jsonld-valid-truth').length, 0);
   const moved = await runAllChecks({ pages: [page('/', html('<p>주소: 강원 철원군 동송읍 한탄강길 189</p>'), { depth: 0 })], config });
   assert.equal(rows(moved, 'jsonld-valid-truth').length, 1);
+});
+
+// 9th batch (2026-12-25): causes A to L. Each keeps a true finding of the same check beside the fixed false alarm.
+const doc = (head, body) => '<html><head>' + head + '</head><body>' + body + '</body></html>';
+
+test('a bookmark button naming the home page is no hidden page; a script link to another page still is', async () => {
+  const links = '<a href="javascript:addFavorites(\'Shop\',\'https://shop.example\')">bookmark</a>' +
+    '<a href="javascript:goPage(\'/news\')">news</a>';
+  const audit = await runAllChecks({ pages: [page('/', doc('<title>Shop</title>', '<h1>Shop</h1>' + links + '<p>' + text + '</p>'), { depth: 0 })], config });
+  const hrefs = rows(audit, 'internal-links-healthy').flatMap(row => row.evidence.issues).map(issue => issue.href);
+  assert.deepEqual(hrefs, ["javascript:goPage('/news')"]);
+});
+
+test('sort, filter and alias copies of one page share its title; two pages with one title still do not', async () => {
+  const canon = target => '<link rel="canonical" href="' + origin + target + '">';
+  const pages = [
+    page('/products', doc('<title>Coffee beans</title>' + canon('/products'), '<h1>Beans</h1><p>' + text + '</p>'), { depth: 0 }),
+    page('/products?sortodr=price&page_rows=40', doc('<title>Coffee beans</title>' + canon('/products'), '<h1>Beans</h1>')),
+    page('/products?roast=dark', doc('<title>Coffee beans</title>' + canon('/products'), '<h1>Beans</h1>')),
+    page('/about', doc('<title>About us</title>' + canon('/about.html'), '<h1>About</h1>')),
+    page('/about.html', doc('<title>About us</title>' + canon('/about.html'), '<h1>About</h1>')),
+    page('/gift-a', doc('<title>Gift set</title>', '<h1>A</h1>')),
+    page('/gift-b', doc('<title>Gift set</title>', '<h1>B</h1>')),
+  ];
+  const audit = await runAllChecks({ pages, config });
+  const duplicated = rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').map(row => row.url);
+  assert.deepEqual(duplicated.sort(), [origin + '/gift-a', origin + '/gift-b']);
+});
+
+test('an alias page needs no hreflang self-reference; the canonical page itself still does', async () => {
+  const alt = '<link rel="alternate" hreflang="ko" href="' + origin + '/ko/about"><link rel="alternate" hreflang="en" href="' + origin + '/en/about">';
+  const pages = [
+    page('/', doc('<title>Home</title>', '<h1>Home</h1><p>' + text + '</p>'), { depth: 0 }),
+    page('/about', doc('<title>About</title><link rel="canonical" href="' + origin + '/en/about">' + alt, '<h1>About</h1>')),
+    page('/en/team', doc('<title>Team</title>' + alt, '<h1>Team</h1>')),
+  ];
+  const audit = await runAllChecks({ pages, config });
+  assert.deepEqual(rows(audit, 'hreflang-valid').map(row => row.url), [origin + '/en/team']);
+});
+
+test('a noindex page gets no snippet advice and a login page kept out of search is right; a hidden listed page is not', async () => {
+  const pages = [
+    page('/', doc('<title>Home</title><meta name="description" content="Home of the shop">', '<h1>Home</h1><p>' + text + '</p>'), { depth: 0 }),
+    page('/order-status', doc('<title>Order</title><meta name="robots" content="noindex">', '<h1>Order</h1>')),
+    page('/admin.php', doc('<title>Admin</title><meta name="robots" content="noindex">', '<form><input name="id"><input type="password" name="pw"></form>'), { depth: 0 }),
+    page('/menu', doc('<title>Menu</title><meta name="robots" content="noindex">', '<h1>Menu</h1>'), { depth: 0 }),
+  ];
+  const audit = await runAllChecks({ pages, config });
+  const on = (id, path) => rows(audit, id).some(row => row.url === origin + path);
+  for (const id of ['meta-description-valid', 'naver-og-complete']) assert.ok(!on(id, '/order-status') && !on(id, '/admin.php'), id);
+  assert.ok(!rows(audit, 'canonical-consistent').some(row => row.reason === 'canonical_missing' && row.url === origin + '/order-status'));
+  assert.ok(!on('index-meta-noindex', '/admin.php'));
+  assert.ok(on('index-meta-noindex', '/menu'));
+});
+
+test('an http page pointing its canonical to the https copy is consistent; one pointing to another site is not', async () => {
+  const http = 'http://shop.example/intro';
+  const make = target => ({ ...page('', doc('<title>Intro</title><link rel="canonical" href="' + target + '">', '<h1>Intro</h1>')),
+    url: http, normalized_url: http });
+  const home = page('/', doc('<title>Home</title><link rel="canonical" href="' + origin + '/">', '<h1>Home</h1><p>' + text + '</p>'), { depth: 0 });
+  const upgrade = await runAllChecks({ pages: [home, make(origin + '/intro')], config });
+  assert.ok(!rows(upgrade, 'canonical-consistent').some(row => row.reason === 'canonical_cross_origin'));
+  const other = await runAllChecks({ pages: [home, make('https://other.example/intro')], config });
+  assert.ok(rows(other, 'canonical-consistent').some(row => row.reason === 'canonical_cross_origin'));
+});
+
+test('one address written with %ec and %EC is one page', () => {
+  assert.equal(normalizeUrl('https://shop.example/%ec%a7%81%ec%9b%90'), normalizeUrl('https://shop.example/%EC%A7%81%EC%9B%90'));
+  assert.notEqual(normalizeUrl('https://shop.example/%EC%A7%81'), normalizeUrl('https://shop.example/%EC%A7%82'));
+});
+
+test('a sitemap with comments and hreflang extensions is read in full, so a page left out of it is a deliberate noindex', async () => {
+  const startUrl = origin + '/';
+  const sitemap = '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">' +
+    '<!-- KR home --><url><loc>' + startUrl + '</loc><xhtml:link rel="alternate" hreflang="en" href="' + origin + '/en"/>' +
+    '<lastmod>2026-12-01</lastmod></url></urlset>';
+  const transport = { ...createTransport(), async request(url) {
+    if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from('User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml') };
+    if (url.pathname === '/sitemap.xml') return { status: 200, headers: { 'content-type': 'application/xml' }, body: Buffer.from(sitemap) };
+    return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Shop</title><h1>Shop</h1>') };
+  } };
+  const crawl = await crawlSite({ startUrl, scope: createScope('production', { startUrl }), transport, fresh: true,
+    resolve: async () => ['8.8.4.4'] });
+  assert.equal(crawl.sitemapCoverage.complete, true);
+  const broken = '<?xml version="1.0"?><urlset><url><loc>' + startUrl + '</loc><bogus>x</bogus></url></urlset>';
+  const strict = await crawlSite({ startUrl, scope: createScope('production', { startUrl }), fresh: true, resolve: async () => ['8.8.4.4'],
+    transport: { ...transport, async request(url) {
+      return url.pathname === '/sitemap.xml' ? { status: 200, headers: {}, body: Buffer.from(broken) } : transport.request(url);
+    } } });
+  assert.notEqual(strict.sitemapCoverage.complete, true);
+});
+
+test('a dropped connection is asked again and an unanswered page is unknown; a 404 is still a broken page', async () => {
+  const startUrl = origin + '/';
+  let drops = 0;
+  const transport = { ...createTransport(), sleep: async () => {}, async request(url) {
+    if (url.pathname === '/robots.txt' && drops++ === 0) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from('User-agent: *\nAllow: /') };
+    if (url.pathname === '/sitemap.xml') return { status: 404, headers: {}, body: Buffer.alloc(0) };
+    return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Shop</title><h1>Shop</h1><p>' + text + '</p>') };
+  } };
+  const crawl = await crawlSite({ startUrl, scope: createScope('production', { startUrl }), transport, fresh: true,
+    resolve: async () => ['8.8.4.4'] });
+  assert.equal(crawl.pages.length, 1);
+  const home = page('/', doc('<title>Home</title>', '<h1>Home</h1><a href="/late">late</a><a href="/gone">gone</a><p>' + text + '</p>'), { depth: 0 });
+  const late = { url: origin + '/late', normalized_url: origin + '/late', status: null, fetch_failed: true, error: 'ETIMEDOUT' };
+  const gone = page('/gone', 'x', { status: 404, headers: {} });
+  const audit = await runAllChecks({ pages: [home, late, gone], config });
+  assert.equal(audit.checks.find(row => row.check_id === 'http-status-ok' && row.url === late.url).status, 'unknown');
+  const hrefs = rows(audit, 'internal-links-healthy').flatMap(row => row.evidence.issues).map(issue => issue.href);
+  assert.deepEqual(hrefs, [origin + '/gone']);
+});
+
+test('JSON-LD street address printed in the page header matches, even beside another labelled address', async () => {
+  const ld = street => '<script type="application/ld+json">{"@type":"LocalBusiness","name":"센터","address":' +
+    '{"@type":"PostalAddress","streetAddress":"' + street + '","addressLocality":"부산진구"}}</script>';
+  const html = street => doc('<title>센터</title>' + ld(street), '<header><span>부산광역시 부산진구 새싹로 251 (초읍동)</span></header>' +
+    '<main><h1>자활기업</h1><p>주소: 부산광역시 부산진구 가야대로673번길</p><p>' + text + '</p></main>');
+  const shown = await runAllChecks({ pages: [page('/', html('새싹로 251 (초읍동)'), { depth: 0 })], config });
+  assert.equal(rows(shown, 'jsonld-valid-truth').length, 0);
+  const wrong = await runAllChecks({ pages: [page('/', html('중앙대로 1'), { depth: 0 })], config });
+  assert.equal(rows(wrong, 'jsonld-valid-truth').length, 1);
+});
+
+test('the AI reads a product page as drawn only from a page with the same shell, and never a switched-off note', async () => {
+  const shell = id => page('/view.php?index_no=' + id, doc('<title>Flower ' + id + '</title>', '<main><h1>Flower ' + id + '</h1></main>'));
+  const [a, b] = [shell(1), shell(2)];
+  const drawnA = doc('', '<main><h1>Flower 1</h1><p>인사이동호접란 100,000원 ' + text + '</p></main>');
+  const queue = await buildJudgeQueue({ pages: [a, b], judgeMode: 'all',
+    rendered: { rendered: [{ url: a.url, rendered_html: drawnA, rendered_text: '인사이동호접란 100,000원' }] } });
+  const textOf = url => queue.batches.flatMap(batch => batch.pages).find(item => item.url === url).text_utf8;
+  assert.match(textOf(a.url), /인사이동호접란/);
+  assert.doesNotMatch(textOf(b.url), /인사이동호접란/);
+  assert.equal(extractAiMarkdown('<main><p>국내배송 <span class="delivery displaynone">(해외배송 가능상품)</span></p></main>').includes('해외배송'), false);
+  assert.match(extractAiMarkdown('<main><p>국내배송 <span class="delivery">(해외배송 가능상품)</span></p></main>'), /해외배송/);
+});
+
+test('a 200 "One moment, please" bot-check screen is not the page; a page that only carries the check script is', async () => {
+  const wait = '<html><head><title>One moment, please...</title><script>setTimeout(function(){window.location.reload()},5000)</script>' +
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head><body>One moment</body></html>';
+  const normal = doc('<title>Blog post</title><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>', '<p>' + text + '</p>');
+  const pages = [page('/', doc('<title>Home</title><meta name="description" content="Home">', '<h1>Home</h1><p>' + text + '</p>'), { depth: 0 }),
+    page('/a', wait), page('/b', wait), page('/c', normal)];
+  const audit = await runAllChecks({ pages, config });
+  const on = path => audit.checks.filter(row => row.status === 'fail' && row.url === origin + path).map(row => row.check_id);
+  assert.deepEqual(on('/a'), []);
+  assert.equal(audit.checks.find(row => row.check_id === 'http-status-ok' && row.url === origin + '/a').status, 'unknown');
+  assert.ok(on('/c').includes('meta-description-valid'));
+});
+
+test('a share button carrying a post that an ordinary link reaches hides nothing; a script-only page is still hidden', async () => {
+  const list = '<a href="/post/21">Post 21</a>' +
+    '<a href="javascript:kakaotalkMeSend(\'https://shop.example/post/21\')">Send</a>' +
+    '<a href="javascript:goPage(\'/news\')">news</a>';
+  const home = page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1>' + list + '<p>' + text + '</p></body></html>', { depth: 0 });
+  const post = page('/post/21', doc('<title>Post 21</title>', '<h1>Post 21</h1><p>' + text + '</p>'));
+  const audit = await runAllChecks({ pages: [home, post], config });
+  const issues = rows(audit, 'internal-links-healthy').flatMap(row => row.evidence?.issues ?? []);
+  assert.deepEqual(issues.map(issue => issue.href), ["javascript:goPage('/news')"]);
+});
+
+test('a bot-check screen in place of robots.txt keeps an --obey-robots crawl out; a real robots.txt lets it in', async () => {
+  const startUrl = 'https://shop.example/';
+  const wait = '<html><head><title>One moment, please...</title><script>setTimeout(function(){window.location.reload()},5000)</script>' +
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head><body>One moment</body></html>';
+  const crawl = async (...robotsBodies) => {
+    const seen = [];
+    let asked = 0;
+    const transport = { ...createTransport(), sleep: async () => {}, async request(url) {
+      seen.push(url.pathname);
+      if (url.pathname === '/robots.txt') return { status: 200, headers: {}, body: Buffer.from(robotsBodies[Math.min(asked++, robotsBodies.length - 1)]) };
+      if (url.pathname === '/sitemap.xml') return { status: 404, headers: {}, body: Buffer.alloc(0) };
+      return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Shop</title><a href="/a">a</a>') };
+    } };
+    const result = await crawlSite({ startUrl, scope: createScope('production', { startUrl }), transport, obeyRobots: true,
+      fresh: true, resolve: async () => ['8.8.4.4'] });
+    return { seen, robots: result.robots };
+  };
+  const blocked = await crawl(wait);
+  assert.deepEqual(blocked.seen, ['/robots.txt', '/robots.txt']);
+  assert.equal(blocked.robots.challenge, true);
+  assert.ok((await crawl('User-agent: *\nAllow: /')).seen.includes('/a'));
+  // The screen passed on the second ask: the real rules are read and the crawl goes on.
+  const passed = await crawl(wait, 'User-agent: *\nAllow: /');
+  assert.ok(passed.seen.includes('/a'));
+  assert.notEqual(passed.robots.challenge, true);
+});
+
+test('every page sending its canonical to the home is reported, and its duplicate titles stay; a copy of the home is not', async () => {
+  const canon = '<link rel="canonical" href="https://shop.example">';
+  const html = (title, extra = '') => '<html><head><title>' + title + '</title>' + extra + '</head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
+  const pages = [page('/', html('Center', canon), { depth: 0 }),
+    page('/day/guide/', html('Center » Guide', canon)), page('/gym/guide/', html('Center » Guide', canon)),
+    page('/index.html', html('Center', canon))];
+  const audit = await runAllChecks({ pages, config });
+  const failed = id => audit.checks.filter(row => row.check_id === id && row.status === 'fail');
+  assert.deepEqual(failed('canonical-consistent').map(row => [row.url.replace(origin, ''), row.reason]),
+    [['/day/guide/', 'canonical_to_home'], ['/gym/guide/', 'canonical_to_home']]);
+  assert.deepEqual(failed('title-present-unique').map(row => row.url.replace(origin, '')).sort(), ['/day/guide/', '/gym/guide/']);
 });

@@ -87,7 +87,11 @@ export function stripInert(html) {
   return [...without(html, () => false)].map(token => token.raw).join('');
 }
 
+// A short inline note switched off by class (cafe24 displaynone) or marked hidden when the page was drawn is not shown.
+const INLINE = new Set(['span', 'em', 'strong', 'small', 'b', 'i', 'sup', 'sub', 'label', 'font']);
 const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || Object.hasOwn(attrs, 'hidden') ||
+  Object.hasOwn(attrs, 'data-ob-hidden') ||
+  (INLINE.has(tag) && /(?:^|\s)(?:displaynone|display-none)(?:\s|$)/i.test(attrs.class ?? '')) ||
   attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
 // Site-wide menus, sidebars and footers are left out of the text the AI reads. An aside or footer inside the main
 // content (main or article) belongs to that content: an "event ended" note, a price box, a byline. Keep those.

@@ -1,6 +1,7 @@
 import { normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
+import { canonicalToHome, challengeBody, httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -92,6 +93,7 @@ export function regionBlocked(page) {
 }
 
 export function accessBlocked(page) {
+  if (page && page.status === 200 && typeof page.html === 'string' && challengeBody(page.html)) return true;
   if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
   if (page.status === 429) return true;
   const header = name => String(page.headers?.[name] ?? '');
@@ -100,7 +102,8 @@ export function accessBlocked(page) {
     Buffer.isBuffer(page.body) ? page.body.subarray(0, 8192).toString('utf8') : String(page.body ?? '');
   return CHALLENGE.test(body.slice(0, 8192));
 }
-const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) &&
+// A page that gave no answer (timeout, reset) is unknown, not broken: one dropped connection is no broken link.
+const broken = page => page && !accessBlocked(page) && !(page.fetch_failed && page.redirect_to) && !unreachable(page) &&
   (page.status >= 400 || page.fetch_failed || page.error || page.status == null);
 const aiAgents = ['oai-searchbot', 'perplexitybot', 'claude-searchbot'];
 const SHARED_SUBPATH_HOSTS = /(?:^|\.)(?:wixsite\.com|github\.io|weebly\.com|webflow\.io|godaddysites\.com)$/i;
@@ -145,12 +148,19 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         // A file argument (doImgPop('/upload/a.jpg'), a PDF or vCard download) is a popup or download, not a page.
         // A download call (file_download('/board/download/21'), fileDown(...)) hands over a file, whatever the address looks like.
         const call = /^javascript:\s*([\w$.]+)\s*\(/i.exec(raw)?.[1] ?? '';
-        const pageArg = !/down|file|attach|print/i.test(call) && [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
+        const pageArgs = /down|file|attach|print/i.test(call) ? [] : [...raw.matchAll(/['"]([^'"]*)['"]/g)].map(match => match[1])
           .filter(arg => /^(?:\/|https?:)|\.(?:s?html?|do|php|aspx?|jsp)(?:[?#]|$)/i.test(arg))
-          .some(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
+          .filter(arg => !selfOrHome(arg, url))
+          .filter(arg => !/\.(?:jpe?g|png|gif|webp|svg|bmp|pdf|vcf|zip|hwpx?|docx?|xlsx?|pptx?|mp[34]|txt)(?:[?#]|$)/i.test(arg) &&
             !/\/(?:download|downloads|filedown|file_down|attach(?:ment)?s?)(?:[/?#]|$)/i.test(arg));
-        if (!pageArg) continue;
-        issues.push({ reason: 'javascript_link', href: link.href });
+        if (!pageArgs.length) continue;
+        // A page that an ordinary link also reaches is not hidden (a share button passing a post's address): kept
+        // here with its targets and dropped below once every page's ordinary links are known.
+        const targets = pageArgs.map(arg => safeUrl(arg, url)).filter(Boolean).map(target => {
+          const record = index.get(normalizeUrl(target));
+          return record ? normalizeUrl(pageUrl(record)) : normalizeUrl(target);
+        });
+        issues.push({ reason: 'javascript_link', href: link.href, targets });
         continue;
       }
       if (link.url === null) {
@@ -185,6 +195,10 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // A redirect the audit refused to follow (another site, HTTPS to HTTP, often a login page) was not observed.
     if (page.fetch_failed && page.redirect_to) {
       add('http-status-ok', page, 'unknown', 'redirect_not_followed', { redirect_to: page.redirect_to });
+      continue;
+    }
+    if (unreachable(page)) {
+      add('http-status-ok', page, 'unknown', 'no_response', { status: null });
       continue;
     }
     const error = String(page.error ?? page.reason ?? '');
@@ -226,7 +240,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       { severity: 'info', applicable: false });
 
     if (['robots-allow-google', 'robots-allow-naver', 'robots-allow-ai-search'].some(enabled)) {
-      const observed = robots && (!robotsOrigin || robotsOrigin === url.origin) && !robots.error;
+      const observed = robots && (!robotsOrigin || robotsOrigin === url.origin) && !robots.error && !robots.challenge;
       const matrix = evaluateRobotsMatrix({ robotsText: doc, url, resourceUrls: resources(page.html), engines });
       const robotsStatus = robots?.status;
       for (const [id, bots] of [['robots-allow-google', ['googlebot']], ['robots-allow-naver', ['yeti']],
@@ -256,8 +270,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const target = safeUrl(canonical);
     const canonicalPage = target && index.get(normalizeUrl(target));
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
-      target.origin !== url.origin ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
-        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' : null;
+      target.origin !== url.origin && !httpsUpgrade(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
+        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' :
+          canonicalToHome(page, pageUrl(page), pages) ? 'canonical_to_home' : null;
     // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
     const isStart = page === pages[0];
     const hostIssue = isStart && (!canonicalIssue || canonicalIssue === 'canonical_missing') && hostDuplicate(hostVariant);
@@ -272,7 +287,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
       // Step 2-1 puts sitemap-discovered pages at depth zero.
       // "No page links here" is only known when every discovered page was fetched; a capped sample cannot show it.
       const orphan = crawlComplete && !scriptBuiltLinks && !isSeed && (sitemapUrls.has(key) || page.depth === 0 || page.from_sitemap) && !incoming.has(key);
-      const issues = pageLinks.get(page) ?? [];
+      const issues = (pageLinks.get(page) ?? []).filter(issue => issue.reason !== 'javascript_link' ||
+        !issue.targets.length || !issue.targets.every(target => incoming.has(target)))
+        .map(({ targets, ...issue }) => issue);
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       // javascript: links still work for visitors; only links that lead nowhere are broken.
       const scriptOnly = issues.length && issues.every(issue => ['javascript_link', 'malformed_link'].includes(issue.reason));
@@ -285,7 +302,9 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   const startUrlParsed = safeUrl(start);
   const sharedRobots = startUrlParsed && startUrlParsed.pathname.replace(/\/+$/, '') !== '' &&
     SHARED_SUBPATH_HOSTS.test(startUrlParsed.hostname);
-  if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
+  if (robots?.challenge) {
+    add('robots-has-sitemap', pages[0], 'unknown', 'robots_unseen', null);
+  } else if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
     add('robots-has-sitemap', pages[0], 'pass', 'robots_shared_host', null, { severity: 'info', applicable: false });
   } else if (robots?.status === 200) {
     const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
@@ -293,9 +312,13 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // A sitemap index is only as good as the sitemaps it lists: a child that moved to a login page or vanished hides
     // every page it listed. A child robots.txt keeps optbrew out of was not observed, so it is not counted.
     const children = directives.length ? sitemaps.filter(sitemap => sitemap.kind === 'child' && sitemap.error !== 'robots_disallowed') : [];
-    const broken = [...observed, ...children].filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    // A sitemap behind a bot check, or one that gave no answer, was not seen: unknown, not broken.
+    const unseen = sitemap => sitemap.challenge || unreachable(sitemap);
+    const broken = [...observed, ...children].filter(sitemap => !unseen(sitemap) && (sitemap.status >= 400 || sitemap.valid === false));
     const failed = !directives.length || broken.length > 0;
-    add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
+    const seen = observed.filter(sitemap => !unseen(sitemap));
+    add('robots-has-sitemap', pages[0], failed ? 'fail' : seen.length && seen.length === observed.length &&
+      !children.some(unseen) ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
       { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
         ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })) });

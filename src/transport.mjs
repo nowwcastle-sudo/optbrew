@@ -214,7 +214,15 @@ export async function fetchScoped({
       const first = addresses[0];
       const address = typeof first === 'string' ? first : first.address;
       try { response = await transport.request(current, { address, family: isIP(address) }, requestSignal); }
-      catch (error) { aimd?.observe(0); throw error; }
+      catch (error) {
+        aimd?.observe(0);
+        // A dropped connection or a timeout is often one bad moment: ask once more after a pause, never when the
+        // caller stopped the audit. A second failure stands, and the page is reported as not answering. A competitor's
+        // site gets no second request: its request budget is a hard cap.
+        if (attempt || signal?.aborted || scope.targetClass === 'competitor') throw error;
+        await (transport.sleep ?? delay)(1500);
+        continue;
+      }
       aimd?.observe(response.status);
       if (!aimd || attempt || ![429, 503].includes(response.status)) break;
       const header = String(response.headers['retry-after'] ?? '').trim();

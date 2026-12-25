@@ -1,0 +1,76 @@
+// What a finding needs to know about the page it is about before it is reported: the address the page answers for,
+// whether search engines are asked to skip it, whether a visitor must log in, and whether it was reached at all.
+// Pure helpers: no check logic, so every check reads the same answer.
+import { normalizeUrl } from '../crawl.mjs';
+import { canonicalLink, htmlElements, titleText } from '../html.mjs';
+
+const toUrl = (value, base) => {
+  if (!value) return null;
+  try {
+    const url = new URL(value, base);
+    return ['http:', 'https:'].includes(url.protocol) ? url : null;
+  } catch { return null; }
+};
+export const bareHost = host => String(host).toLowerCase().replace(/^www\./, '');
+export const sameSite = (a, b) => bareHost(a.hostname) === bareHost(b.hostname);
+
+const homePath = url => /^\/?(?:index\.\w+)?$/i.test(url.pathname);
+
+// A page with a path of its own whose canonical names the site's home: the home's title when it was read, or
+// undefined when the canonical is not of that kind (or the home was not read).
+function homeCanonical(page, address, pages) {
+  const url = toUrl(address);
+  const target = url && toUrl(canonicalLink(page.html ?? '') ?? '', url);
+  if (!target || !sameSite(url, target) || !homePath(target) || target.search || homePath(url)) return { kind: false };
+  const home = pages.find(other => other !== page && other.html && [other.normalized_url, other.final_url, other.url]
+    .some(value => { const at = toUrl(value); return at && normalizeUrl(at) === normalizeUrl(target); }));
+  return { kind: true, home, same: Boolean(home) && (titleText(home.html) ?? '').trim() === (titleText(page.html ?? '') ?? '').trim() };
+}
+
+// A theme or plugin setting that sends every page's canonical to the home asks search engines to drop those pages:
+// a page with a path and a title of its own is not a copy of the home. Known only when the home page was read.
+export function canonicalToHome(page, address, pages = []) {
+  const { kind, home, same } = homeCanonical(page, address, pages);
+  return kind && Boolean(home) && !same;
+}
+
+// The canonical the page names, when it is on the same site and is another address: the page is a copy (a sort or
+// filter variant, a tracking path, /a beside /a.html, the http copy of an https page) of that address. A canonical
+// sent to the home from a page of its own counts only when the home was read and carries the same title.
+export function canonicalElsewhere(page, address, pages = []) {
+  const url = toUrl(address);
+  const target = url && toUrl(canonicalLink(page.html ?? '') ?? '', url);
+  if (!target || !sameSite(url, target)) return null;
+  const { kind, same } = homeCanonical(page, address, pages);
+  if (kind && !same) return null;
+  return normalizeUrl(target) === normalizeUrl(url) ? null : normalizeUrl(target);
+}
+
+// An http page whose canonical names the https copy on the same host is the usual move to https, not another site.
+export const httpsUpgrade = (page, target) => page.protocol === 'http:' && target.protocol === 'https:' && sameSite(page, target);
+
+// A bookmark or share button names the site's home or the page it sits on (addFavorites('Shop','https://shop.com')).
+export function selfOrHome(arg, base) {
+  const target = toUrl(arg, base);
+  if (!target || !sameSite(target, base)) return false;
+  return (/^\/?(?:index\.\w+)?$/i.test(target.pathname) && !target.search) || normalizeUrl(target) === normalizeUrl(base);
+}
+
+// A "wait while we check your browser" screen served with 200 (SiteGround, Cloudflare): it stands in for the page,
+// so nothing on it is the owner's page. The title names the wait and the body runs a bot check or reloads itself.
+// Cloudflare also adds its check script to ordinary pages, so the script alone is not enough.
+const WAIT_TITLE = /<title[^>]*>\s*(?:just a moment|one moment,? please|checking your browser|please wait|잠시만 기다려)[^<]*<\/title>/i;
+const BOT_CHECK = /challenge-platform|cf[-_]chl|sgcaptcha|captcha|location\.reload\(/i;
+export const challengeBody = text => {
+  const head = String(text ?? '').slice(0, 65536);
+  return WAIT_TITLE.test(head) && BOT_CHECK.test(head);
+};
+
+// A login or admin page: a password field. Keeping it out of search is right, not a lost page.
+export const loginPage = page => htmlElements(page.html ?? '', 'input')
+  .some(input => String(input.type ?? '').toLowerCase() === 'password');
+
+// No answer at all (timeout, reset, DNS): the page's state is unknown, not broken. A status, even 404, is an answer.
+// A redirect loop is an answer too: the server kept sending the visitor on.
+export const unreachable = page => Boolean(page) && page.status == null && !page.redirect_to &&
+  Boolean(page.fetch_failed || page.error) && !/redirect/i.test(String(page.error ?? page.reason ?? ''));

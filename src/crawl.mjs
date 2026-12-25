@@ -7,6 +7,7 @@ import { constants, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
+import { challengeBody } from './checks/page-context.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
 import { canonicalLink, metaTags, titleText, visibleText } from './html.mjs';
 import { assertAllowedUrl, assertRedirect } from './scope.mjs';
@@ -15,6 +16,10 @@ import { createAimdController, createTransport, fetchScoped } from './transport.
 export function normalizeUrl(raw, base) {
   const url = new URL(raw, base);
   url.hash = '';
+  // %ec and %EC are one byte: one case for escapes, so one address is not counted twice.
+  url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
+  // %ec and %EC are one byte: write escapes in one case so one address is not counted twice.
+  url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
   }
@@ -295,6 +300,9 @@ function sitemapLinks(xml) {
   const opening = new RegExp('<' + entry + '>', 'iy');
   const closing = new RegExp('</' + entry + '\\s*>', 'iy');
   const spacing = /\s*/y;
+  // Namespaced extensions (xhtml:link hreflang alternates, image:image, video:video, news:news) sit beside <loc>
+  // in valid sitemaps: they add to an entry and never change which pages it lists.
+  const extension = /<([a-z][\w.-]*:[\w.-]+)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/iy;
   const exact = [];
   let cursor = 0;
   function read(expression) {
@@ -308,13 +316,14 @@ function sitemapLinks(xml) {
   let verifiedStructure = true;
   while (body.slice(cursor).trim()) {
     if (!read(opening)) { verifiedStructure = false; break; }
+    while (read(extension)) { /* extension before <loc> */ }
     const match = read(loc);
     if (!match || (!match[1] && /&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[0-9a-f]+;)/i.test(match[2] ?? ''))) {
       verifiedStructure = false;
       break;
     }
     const location = (match[1] ?? decodeEntities(match[2])).trim();
-    while (read(field)) { /* core optional metadata does not affect membership */ }
+    while (read(field) || read(extension)) { /* optional metadata and extensions do not affect membership */ }
     if (!location || !read(closing)) { verifiedStructure = false; break; }
     exact.push(location);
   }
@@ -375,13 +384,24 @@ export async function crawlSite({
       const url = new URL('/robots.txt', origin).href;
       robotOrigins.set(origin, (async () => {
         try {
-          const response = await fetchRecord(url);
-          const text = response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
+          const read = response => response.status >= 200 && response.status < 300 && response.decoded_encoding !== false ?
             response.body.toString('utf8') : '';
+          let response = await fetchRecord(url);
+          let body = read(response);
+          // Bot-check screens come and go: ask once more after a pause, uncached, before giving up on the rules.
+          if (response.status === 200 && challengeBody(body)) {
+            await (transport.sleep ?? (ms => new Promise(done => setTimeout(done, ms))))(3000);
+            response = await fetchScoped({ url, scope, transport, resolve, aimd });
+            body = read(response);
+          }
+          // A bot-check screen served in place of robots.txt hides the rules: treat it as unavailable, never as "allow all".
+          const challenge = response.status === 200 && challengeBody(body);
+          const text = challenge ? '' : body;
           const agent = mode === 'competitor' ? '*' : (transport.userAgent ?? 'optbrew').toLowerCase().split('/')[0];
           const parsed = parseRobots(text, agent);
-          const unavailable = response.status >= 500 || [401, 403, 429].includes(response.status) || response.decoded_encoding === false;
-          return { url, status: response.status, text, sitemaps: parsed.sitemaps,
+          const unavailable = challenge || response.status >= 500 || [401, 403, 429].includes(response.status) ||
+            response.decoded_encoding === false;
+          return { url, status: response.status, text, sitemaps: parsed.sitemaps, ...(challenge ? { challenge: true } : {}),
             allows: target => !unavailable && parsed.allows(target) };
         } catch (error) {
           return { url, status: null, text: '', sitemaps: [], error: error.code ?? error.message, allows: () => false };
@@ -398,6 +418,7 @@ export async function crawlSite({
     if (obey) {
       const robots = await getRobots(url.origin);
       if (!robots.allows(url) || (mode === 'competitor' && !robots.allows(new URL('/', url)))) {
+        if (robots.challenge) throw Object.assign(new Error('robots.txt answered with a bot check'), { code: 'robots_unseen' });
         throw Object.assign(new Error('disallowed by robots.txt'), { code: 'robots_disallowed' });
       }
     }
@@ -524,7 +545,9 @@ export async function crawlSite({
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
-      sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
+      const challenge = !parsed && record.status === 200 && challengeBody(record.body?.toString('utf8'));
+      sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(challenge ? { challenge: true } : {}),
+        ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
         ...(record.final_url && record.final_url !== url ? { redirect_to: record.final_url } : {}) });
       if (!parsed) {
         if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');

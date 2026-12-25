@@ -196,7 +196,9 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
   assert.deepEqual(find(audit, 'naver-og-complete', '/').evidence.missing,
     ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']);
   assert.equal(find(audit, 'mobile-viewport', '/').reason, 'viewport_missing');
-  assert.equal(find(audit, 'heading-h1-structure', '/').reason, 'heading_level_skipped');
+  // A skipped level under an H1 is found, then moved to the check-by-eye list.
+  assert.equal(find(audit, 'heading-h1-structure', '/').excluded_reason, 'heading_level_skipped');
+  assert.equal(find(audit, 'heading-h1-structure', '/').reason, 'moved_to_review');
   assert.equal(find(audit, 'heading-h1-structure', '/contact').status, 'pass');
   assert.equal(find(audit, 'hreflang-valid', '/good').status, 'pass');
   assert.deepEqual(find(audit, 'hreflang-valid', '/').evidence.issues.map(row => row.reason),
