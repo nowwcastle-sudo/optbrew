@@ -342,12 +342,16 @@ test('a noindex page left out of a complete sitemap is a deliberate exclusion, n
   // Link health still applies to an excluded page; a listed noindex page still blocks.
   assert.equal(find(audit, 'internal-links-healthy', '/inquiry').status, 'fail');
   assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').status, 'fail');
+  // Listed and noindex at once: a real conflict, but either signal may be the wrong one, so the advice names both fixes.
+  assert.equal(find(audit, 'index-meta-noindex', '/listed-noindex').reason, 'noindex_in_sitemap');
+  assert.match(reasonSummary(audit.checks, 'index-meta-noindex', 'ko'), /사이트맵에서 빼세요/);
   // Without a complete sitemap the intent cannot be shown.
   const partial = await run({ complete: false, urls: listed });
   assert.equal(find(partial, 'index-meta-noindex', '/inquiry').status, 'fail');
   const home = await runAllChecks({ pages: [page('/', '<meta name=robots content=noindex>')],
     sitemapCoverage: { complete: true, urls: [absolute('/other')] }, config: { ...defaults, goals: [] } });
   assert.equal(find(home, 'index-meta-noindex', '/').status, 'fail');
+  assert.equal(find(home, 'index-meta-noindex', '/').reason, 'noindex');
 });
 
 function zipFile(name, content) {

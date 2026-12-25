@@ -379,7 +379,7 @@ export async function runAuditPipeline(options = {}) {
         if (row.check_id === 'index-meta-noindex') {
           // The source markup is observable, but intentional staging exclusion
           // cannot establish a search indexing problem in the deployed site.
-          return {...row, status:'unknown', reason: row.reason === 'noindex' ?
+          return {...row, status:'unknown', reason: ['noindex', 'noindex_in_sitemap'].includes(row.reason) ?
             'static_noindex_intent_unverified' : 'static_preview_no_live_evidence'};
         }
         if (row.check_id === 'internal-links-healthy') {

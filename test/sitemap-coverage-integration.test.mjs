@@ -112,3 +112,19 @@ test('an instant meta refresh is followed like a redirect; a slow auto-reload pa
   assert.deepEqual(paths, ['/board', '/main.do']);
   assert.equal(pages.find(page => page.url.endsWith('/main.do')).meta_refresh_from, startUrl);
 });
+
+test('an EUC-KR page is read with the HTTP charset even when its meta tag says UTF-8', async t => {
+  // "<html lang=ko><meta charset=UTF-8><title>" + 한국어 (EUC-KR bytes) + "</title></html>"
+  const korean = Buffer.from([0xc7, 0xd1, 0xb1, 0xb9, 0xbe, 0xee]);
+  const http = createServer((req, res) => {
+    if (req.url === '/robots.txt') return res.end('');
+    res.setHeader('content-type', 'text/html; charset=euc-kr');
+    return res.end(Buffer.concat([Buffer.from('<html lang=ko><meta charset="UTF-8"><title>'), korean, Buffer.from('</title></html>')]));
+  });
+  http.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  await once(http, 'listening');
+  const startUrl = 'http://127.0.0.1:' + http.address().port + '/';
+  const { pages } = await crawlSite({ startUrl, scope: createScope('preview', { startUrl }) });
+  assert.match(pages[0].html, /<title>한국어<\/title>/);
+});

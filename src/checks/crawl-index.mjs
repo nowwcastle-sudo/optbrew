@@ -188,9 +188,15 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const minor = listed ? undefined : { severity: 'P2' };
     if (excluded) add('index-meta-noindex', page, 'pass', INTENTIONAL_NOINDEX,
       { directive: 'noindex', source: directives.header ? 'header' : 'meta' }, { severity: 'info', applicable: false });
-    else add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass', directives.noindex ? 'noindex' : null,
-      directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
-      directives.noindex ? minor : undefined);
+    else {
+      // Listed in the sitemap yet marked noindex: the two signals disagree, and only the owner knows which one is right
+      // (a style guide left in the sitemap is as likely as a page wrongly hidden), so the advice names both fixes.
+      const sitemapConflict = directives.noindex && (sitemapUrls.has(key) || Boolean(listedUrls?.has(key))) && !(start && normalizeUrl(start) === key) && page.depth !== 0;
+      add('index-meta-noindex', page, directives.noindex ? 'fail' : 'pass',
+        directives.noindex ? sitemapConflict ? 'noindex_in_sitemap' : 'noindex' : null,
+        directives.noindex ? { directive: 'noindex', source: directives.header ? 'header' : 'meta' } : null,
+        directives.noindex ? minor : undefined);
+    }
     if (directives.nosourceinfo) add('index-meta-noindex', page, 'pass', 'nosourceinfo', null,
       { severity: 'info', applicable: false });
 

@@ -97,6 +97,12 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? 'robots.txt에 적힌 사이트맵 중 열리지 않는 주소가 있습니다: ' + list + '. 그 줄을 실제 사이트맵 주소로 고치거나 지우세요.'
       : 'A sitemap listed in robots.txt does not open: ' + list + '. Point that line at the real sitemap or remove it.';
   }
+  if (check_id === 'index-meta-noindex' && row?.reason === 'noindex_in_sitemap' &&
+      checks.every(item => item.check_id !== check_id || item.status !== 'fail' || item.reason === 'noindex_in_sitemap')) {
+    return lang === 'ko'
+      ? '사이트맵에는 들어 있는데 페이지에는 「검색에서 빼 달라」(noindex) 표시가 있어 서로 어긋납니다. 검색에 나와야 하는 페이지면 noindex를 지우고, 일부러 뺀 페이지(안내서·시험 페이지 등)면 사이트맵에서 빼세요.'
+      : 'These pages are in the sitemap but carry noindex, so the two signals disagree. Remove noindex if they should appear in search; if they are kept out on purpose, take them out of the sitemap.';
+  }
   if (check_id !== 'sitemap-lastmod') return null;
   const { urls, dated } = row?.evidence ?? {};
   if (row?.reason === 'sitemap_lastmod_missing') return lang === 'ko'

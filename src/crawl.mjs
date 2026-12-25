@@ -232,6 +232,17 @@ function decodeEntities(text) {
   });
 }
 
+// Older Korean sites still send EUC-KR. Read the bytes the way a browser does: the HTTP charset first,
+// then a <meta> charset near the top, else UTF-8. Reading EUC-KR as UTF-8 turns every Korean letter into noise.
+export function decodeHtml(body, contentType = '') {
+  if (!Buffer.isBuffer(body)) return String(body ?? '');
+  const head = body.subarray(0, 2048).toString('latin1');
+  const label = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1] ??
+    /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(head)?.[1];
+  if (!label || /^utf-?8$/i.test(label)) return body.toString('utf8');
+  try { return new TextDecoder(label.toLowerCase()).decode(body); } catch { return body.toString('utf8'); }
+}
+
 export function instantRefresh(html) {
   for (const content of metaTags(html.slice(0, 65536)).refresh ?? []) {
     const match = /^\s*(\d+(?:\.\d+)?)\s*[;,]\s*(?:url\s*=\s*)?['"]?([^'"\s][^'"]*)/i.exec(content);
@@ -398,7 +409,7 @@ export async function crawlSite({
     try {
       const record = await fetchRecord(url, checkPath);
       const html = record.decoded_encoding !== false &&
-        /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? record.body.toString('utf8') : '';
+        /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? decodeHtml(record.body, record.headers['content-type']) : '';
       const finalUrl = normalizeUrl(record.final_url);
       // An instant <meta http-equiv="refresh"> is a redirect: search engines index its target, not the empty shell.
       const target = refreshHops < 2 && record.status >= 200 && record.status < 300 && instantRefresh(html);
