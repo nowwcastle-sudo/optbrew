@@ -308,8 +308,8 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const polish = aiPolish(report);
   if (polish.length) {
     lines.push('', '## ' + (ko ? '다듬으면 좋은 곳 (AI 내용 검사, ' + polish.length + '곳)' : 'Worth polishing (AI content review, ' + polish.length + ')'), '',
-      ko ? '문제는 아니지만 글을 다듬으면 손님과 AI가 더 잘 알아듣는 곳입니다. 점수에는 들어가지 않습니다. 글을 쓰는 분이나 업체가 보면 됩니다.'
-        : 'Not problems, but places where clearer text helps visitors and AI answers. Not in any score; for whoever writes the pages.', '');
+      ko ? '문제는 아니지만 글을 다듬으면 손님과 AI가 더 잘 알아듣는 곳입니다. 점수에는 들어가지 않습니다. 글을 쓰는 분이나 업체가 보면 됩니다. AI 판정은 실행할 때마다 조금 달라질 수 있습니다.'
+        : 'Not problems, but places where clearer text helps visitors and AI answers. Not in any score; for whoever writes the pages. AI verdicts can differ a little from run to run.', '');
     for (const row of polish.slice(0, 30)) lines.push('- **' + literal(m.checks[row.unit_id]?.[0] ?? row.unit_id) + '** · ' + mdEvidence(row, report, lang));
     if (polish.length > 30) lines.push('- ... (+' + (polish.length - 30) + ')');
   }

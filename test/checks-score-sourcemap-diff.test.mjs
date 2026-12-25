@@ -774,3 +774,22 @@ test('search exclusions block release only on the start page or pages the owner 
   // A blocked page customers use to find or contact the business is important, not an improvement.
   assert.deepEqual([row('robots-allow-google', '/visit').status, row('robots-allow-google', '/visit').severity], ['fail', 'P1']);
 });
+
+test('a freshness problem counts only with a stated basis; a real outdated notice still counts', async () => {
+  const html = '<html><body><main><h1>공지</h1><p>2024년 3월 2일 봄맞이 행사가 열립니다.</p>' +
+    '<p>오늘(12월 25일) 기준 이용 인원은 40명입니다.</p><p>' + body + '</p></main></body></html>';
+  const pages = [page('/notice', html)];
+  const queue = await buildJudgeQueue({ pages, judgeMode: 'all', config: { today: '2026-12-25' } });
+  assert.equal(queue.today, '2026-12-25');
+  const entry = (verdict, quote, basis) => ({ url: pages[0].url, unit_id: 'freshness_truth', verdict, quote,
+    reason: 'r', evidence_sha256: pages[0].decoded_sha256, ...(basis ? { basis } : {}) });
+  const judge = async row => (await applyJudgeFile({ queue, judgeFileData: { entries: [row] }, pages }))
+    .find(item => item.unit_id === 'freshness_truth');
+  // "No source to check the count against" is not a problem.
+  const unchecked = await judge(entry('partial', '오늘(12월 25일) 기준 이용 인원은 40명입니다.'));
+  assert.equal(unchecked.status, 'pass');
+  assert.equal(unchecked.reason, null);
+  const passed = await judge(entry('partial', '2024년 3월 2일 봄맞이 행사가 열립니다.', 'date_passed'));
+  assert.equal(passed.status, 'partial');
+  assert.equal(passed.basis, 'date_passed');
+});

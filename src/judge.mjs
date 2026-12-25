@@ -6,12 +6,29 @@ import { extractAiMarkdown, visibleText } from './html.mjs';
 import { isHtml, pageUrl } from './checks/crawl-index.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
+// Each unit says what counts as a problem. A fail or partial must name a concrete problem the page itself shows;
+// doubt, or having no outside source to check against, is never a problem by itself.
 const rubric = [
   'answer_clarity: The page directly and clearly answers the relevant user question.',
+  '  pass: the answer is stated in plain words. partial: the answer is there but hard to find, vague or only implied.',
+  '  fail: the page is about a question and does not answer it.',
   'claim_support: Material claims have concrete supporting evidence.',
+  '  pass: claims such as numbers, results, rankings or credentials come with concrete support on the page',
+  '  (figures, names, dates, sources), or the page makes no such claim. partial or fail: name the claim that has none.',
   'freshness_truth: Date-sensitive claims are current and consistent with confirmed facts.',
+  '  Judge only from the page text, today\'s date and the owner\'s confirmed facts. It is a problem only when',
+  '  (date_passed) the page presents something as current or upcoming whose date is before today,',
+  '  (contradicts_site) it contradicts another statement on these pages, or',
+  '  (contradicts_owner_fact) it contradicts a confirmed fact from the owner.',
+  '  A date that is today or later passes. Having no source to check a statement against is not a problem: pass.',
+  '  For fail or partial set "basis" to date_passed, contradicts_site or contradicts_owner_fact and name in the',
+  '  reason the date or the statement it conflicts with.',
   'source_transparency: Publication, authorship, and evidence sources are identifiable.',
+  '  pass: the publisher (business name, author or contact) is identifiable. partial: it is, but a dated article or',
+  '  claim lacks its date, author or source. fail: nobody can tell who publishes the page.',
+  'For every unit: give fail or partial only for a concrete problem you can point to in the page; otherwise pass.',
 ].join('\n');
+export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
 const digest = /^[a-f0-9]{64}$/;
 const status = new Set(['pass', 'fail', 'partial', 'unknown']);
@@ -27,7 +44,13 @@ function verify(entry, page, text) {
     typeof entry.quote !== 'string' || !normalize(entry.quote) || !text.includes(normalize(entry.quote))) {
     return { status: 'unknown', reason: 'quote_mismatch' };
   }
-  return { status: entry.verdict, quote: entry.quote, reason: entry.reason ?? null, evidence_sha256: entry.evidence_sha256 };
+  // A freshness problem must say what makes the text outdated or wrong. Without one of the three bases the model
+  // found nothing concrete, so the text is not counted as a problem.
+  if (entry.unit_id === 'freshness_truth' && (entry.verdict === 'fail' || entry.verdict === 'partial') &&
+    !FRESHNESS_BASES.includes(entry.basis)) {
+    return { status: 'pass', quote: entry.quote, reason: null, evidence_sha256: entry.evidence_sha256, basis_missing: true };
+  }
+  return { status: entry.verdict, ...(entry.basis && FRESHNESS_BASES.includes(entry.basis) ? { basis: entry.basis } : {}), quote: entry.quote, reason: entry.reason ?? null, evidence_sha256: entry.evidence_sha256 };
 }
 
 function identityFor(queue, page) {
@@ -55,6 +78,7 @@ function delimited(body, nonce) {
 }
 
 const BATCH_PAGES = 3;
+const localDate = () => new Date().toLocaleDateString('sv-SE');
 
 export async function buildJudgeQueue({
   pages = [], clusters, anomalies = [], siteChrome = new Set(), site_chrome_hash,
@@ -72,7 +96,7 @@ export async function buildJudgeQueue({
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
     prompt_hash: sha256(rubric), site_chrome_hash: site_chrome_hash ?? sha256([...siteChrome].sort().join('\n')),
-    slice_hash: sha256(JSON.stringify(context)), rubric, ...context, batches: [], skipped: [], cached: [],
+    slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(), ...context, batches: [], skipped: [], cached: [],
   };
   const skipCache = config.disableJudgeCache || config.fresh || config.preset === 'ci' || config.trustSharedJudgments === false;
   let batch;
@@ -164,7 +188,7 @@ export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, ev
         const compositeKey = keyFor(identity);
         const record = writes.get(compositeKey) ?? { ...identity, entries: new Map(), dirty: false };
         record.entries.set(unit_id, { unit_id, verdict: verified.status, quote: verified.quote, reason: verified.reason,
-          evidence_sha256: verified.evidence_sha256 });
+          evidence_sha256: verified.evidence_sha256, ...(verified.basis ? { basis: verified.basis } : {}) });
         record.dirty ||= supplied !== prior;
         writes.set(compositeKey, record);
       }
