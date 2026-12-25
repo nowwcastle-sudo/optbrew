@@ -382,7 +382,7 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
       { url: targetUrl + 'b', unit_id: 'answer_clarity', status: 'unknown', reason: 'skipped_by_cluster' },
     ],
   });
-  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit --only technical');
+  assert.equal(remoteBuild.clusters[0].fix_spec.verify_cmd, 'optbrew audit https://audit.example/ --only technical');
   assert.equal(remoteBuild.field_telemetry.cwv.reason, 'field_data_unavailable');
   assert.deepEqual(remoteBuild.semantic_summary, {
     judged_pages: 1, skipped_cluster_pages: 1, skipped_cluster_units: 1,

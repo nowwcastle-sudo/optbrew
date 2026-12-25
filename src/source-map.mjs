@@ -120,7 +120,12 @@ export function buildVerifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens
     }
     return 'optbrew preview http://localhost:3000 --only ' + chosen;
   }
-  return repoDir ? 'optbrew preview http://localhost:3000 --only ' + chosen : 'optbrew audit --only ' + chosen;
+  if (repoDir) return 'optbrew preview http://localhost:3000 --only ' + chosen;
+  // Name the audited site so the command runs as printed; only a plain https address is safe to paste into a shell.
+  const site = safeUrl(targetUrl);
+  const address = site && site.protocol === 'https:' && !site.username && !site.password && /^[A-Za-z0-9.-]+$/.test(site.hostname) ?
+    site.origin + (/^\/[A-Za-z0-9._~\/-]*$/.test(site.pathname) ? site.pathname : '/') : null;
+  return 'optbrew audit ' + (address ? address + ' ' : '') + '--only ' + chosen;
 }
 
 export function enrichSourceMap({ repoDir, clusters = [], pages = [], config = {}, includeSnippets = false } = {}) {

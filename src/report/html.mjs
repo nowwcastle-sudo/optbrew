@@ -722,7 +722,7 @@ function viewer() {
   }
   function promptFor(fix) {
     const spec = fix.fix_spec;
-    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
+    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
     if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) || !verifyPattern.test(spec.verify_cmd)) return '';
     const locations = spec.candidate_files.filter(file =>
       /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N} _./@()[\]-]+$/u.test(file.path) &&

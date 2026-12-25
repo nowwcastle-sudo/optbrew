@@ -41,7 +41,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: optbrew cite ' + url,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
     coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
-    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 대기 화면이거나 스크립트로만 이동하는 페이지일 수 있습니다. 주요 페이지 주소로 다시 검사하세요.',
+    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: optbrew audit <그 주소>).',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
     pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
@@ -51,7 +51,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     cite: url => 'To see whether AI answers cite this site: optbrew cite ' + url,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
     coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
-    thin: 'No links to follow were found on the start page, so only 1 page was checked. It may be a waiting room or a script-only redirect. Check again with a main page address.',
+    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example optbrew audit <that address>).',
   };
   const technicalPlane = report.planes?.plane1_technical;
   const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0) +
