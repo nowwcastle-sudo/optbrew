@@ -373,3 +373,44 @@ test('a sitemap-only page asks for a link, not a broken-link fix, and is not urg
   assert.equal(rows(dead, 'internal-links-healthy')[0].severity, 'P1');
   assert.equal(reasonSummary(dead.checks, 'internal-links-healthy', 'ko'), null);
 });
+
+test('the www and bare spellings of one page share its title; two different pages with one title still clash', async () => {
+  const doc = (title, self) => '<html><head><title>' + title + '</title><link rel="canonical" href="' + self + '"></head>' +
+    '<body><h1>Stay</h1><p>' + text + '</p></body></html>';
+  const twin = (host, path, title) => ({ ...page(path, doc(title, 'https://' + host + path)),
+    url: 'https://' + host + path, normalized_url: 'https://' + host + path });
+  const pages = [twin('shop.example', '/', 'Shop'), twin('www.shop.example', '/', 'Shop'),
+    twin('shop.example', '/stay', 'Stay | Shop'), twin('www.shop.example', '/stay', 'Stay | Shop'),
+    twin('shop.example', '/board/1', 'Board | Shop'), twin('shop.example', '/board/2', 'Board | Shop')];
+  const audit = await runAllChecks({ pages, config });
+  const clashes = rows(audit, 'title-present-unique').filter(row => row.reason === 'title_duplicate').map(row => row.url);
+  assert.deepEqual(clashes.sort(), ['https://shop.example/board/1', 'https://shop.example/board/2']);
+});
+
+test('class sizes in a title (1:1·2:1) are figures, not a repeated keyword; a word said three times still is', async () => {
+  const doc = title => '<html><head><title>' + title + '</title></head><body><h1>Pilates</h1><p>' + text + '</p></body></html>';
+  const audit = await runAllChecks({ pages: [page('/', doc('알움필라테스 | 화성 1:1·2:1 클래식 필라테스'), { depth: 0 }),
+    page('/b', doc('필라테스 필라테스 필라테스 | 화성'))], config });
+  const repeated = rows(audit, 'title-present-unique').filter(row => row.reason === 'title_word_repeated').map(row => row.url);
+  assert.deepEqual(repeated, [origin + '/b']);
+});
+
+test('a sitemap page linked under the other host spelling (www) is not an orphan; an unlinked page still is', async () => {
+  const bare = 'https://shop.example', www = 'https://www.shop.example';
+  const at = (base, path, html, extra = {}) => ({ ...page(path, html, extra), url: base + path, normalized_url: base + path });
+  const doc = (title, links = '') => '<html><head><title>' + title + '</title></head><body><h1>' + title + '</h1>' + links +
+    '<p>' + text + '</p></body></html>';
+  const pages = [at(www, '/', doc('Shop', '<a href="https://www.shop.example/">home</a><a href="/stay">stay</a>'), { depth: 0 }),
+    at(bare, '/', doc('Shop home'), { from_sitemap: true }), at(www, '/stay', doc('Stay', '<a href="https://www.shop.example/">home</a>')),
+    at(bare, '/event', doc('Event'), { from_sitemap: true })];
+  const audit = await runAllChecks({ pages, config: { ...config, url: www + '/' }, discoveredCount: pages.length });
+  const orphans = rows(audit, 'internal-links-healthy').filter(row => row.reason === 'orphan_sitemap_page').map(row => row.url);
+  assert.deepEqual(orphans, [bare + '/event']);
+});
+
+test('an empty image slot a script fills (src="") needs no alt; a real picture without alt still does', async () => {
+  const doc = '<html><head><title>Shop</title></head><body><h1>Shop</h1><canvas></canvas><img id="sendImage" src="">' +
+    '<img src="/room.jpg"><p>' + text + '</p></body></html>';
+  const audit = await runAllChecks({ pages: [page('/', doc, { depth: 0 })], config });
+  assert.deepEqual(rows(audit, 'images-alt-present')[0]?.evidence?.images, ['/room.jpg']);
+});

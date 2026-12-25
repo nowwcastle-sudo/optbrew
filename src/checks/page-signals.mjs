@@ -62,7 +62,9 @@ export function articleDateIssues(html, now = Date.now()) {
 const hiddenImage = attrs => Object.hasOwn(attrs, 'hidden') || attrs['aria-hidden']?.toLowerCase() === 'true' ||
   /(?:^|\s)(?:presentation|none)(?:\s|$)/i.test(attrs.role ?? '') ||
   /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '') ||
-  (Number(attrs.width) > 0 && Number(attrs.width) <= 2) || (Number(attrs.height) > 0 && Number(attrs.height) <= 2);
+  (Number(attrs.width) > 0 && Number(attrs.width) <= 2) || (Number(attrs.height) > 0 && Number(attrs.height) <= 2) ||
+  // <img id="sendImage" src="">: a slot a script fills later, with no picture of its own yet.
+  !['src', 'data-src', 'srcset', 'data-srcset'].some(name => attrs[name]?.trim());
 
 export function imagesWithoutAlt(html) {
   // alt="" marks a decorative image on purpose; only a missing attribute leaves the image unnamed.
