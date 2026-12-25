@@ -33,6 +33,16 @@ export function selfOrHome(arg, base) {
   return (/^\/?(?:index\.\w+)?$/i.test(target.pathname) && !target.search) || normalizeUrl(target) === normalizeUrl(base);
 }
 
+// A "wait while we check your browser" screen served with 200 (SiteGround, Cloudflare): it stands in for the page,
+// so nothing on it is the owner's page. The title names the wait and the body runs a bot check or reloads itself.
+// Cloudflare also adds its check script to ordinary pages, so the script alone is not enough.
+const WAIT_TITLE = /<title[^>]*>\s*(?:just a moment|one moment,? please|checking your browser|please wait|잠시만 기다려)[^<]*<\/title>/i;
+const BOT_CHECK = /challenge-platform|cf[-_]chl|sgcaptcha|captcha|location\.reload\(/i;
+export const challengeBody = text => {
+  const head = String(text ?? '').slice(0, 65536);
+  return WAIT_TITLE.test(head) && BOT_CHECK.test(head);
+};
+
 // A login or admin page: a password field. Keeping it out of search is right, not a lost page.
 export const loginPage = page => htmlElements(page.html ?? '', 'input')
   .some(input => String(input.type ?? '').toLowerCase() === 'password');

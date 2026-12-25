@@ -7,6 +7,7 @@ import { constants, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { evalRobots, parseRobotsDoc } from './checks/robots.mjs';
+import { challengeBody } from './checks/page-context.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
 import { canonicalLink, metaTags, titleText, visibleText } from './html.mjs';
 import { assertAllowedUrl, assertRedirect } from './scope.mjs';
@@ -532,7 +533,9 @@ export async function crawlSite({
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
-      sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
+      const challenge = !parsed && record.status === 200 && challengeBody(record.body?.toString('utf8'));
+      sitemaps.push({ url, kind, status: record.status, valid: Boolean(parsed), ...(challenge ? { challenge: true } : {}),
+        ...(parsed?.lastmod ? { lastmod: parsed.lastmod } : {}),
         ...(record.final_url && record.final_url !== url ? { redirect_to: record.final_url } : {}) });
       if (!parsed) {
         if (kind !== 'fallback' || record.status !== 404) sitemapGaps.add('invalid_or_unavailable');

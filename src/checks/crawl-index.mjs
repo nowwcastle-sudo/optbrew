@@ -1,7 +1,7 @@
 import { normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
-import { httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
+import { challengeBody, httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -93,6 +93,7 @@ export function regionBlocked(page) {
 }
 
 export function accessBlocked(page) {
+  if (page && page.status === 200 && typeof page.html === 'string' && challengeBody(page.html)) return true;
   if (!page || ![401, 403, 429, 503].includes(page.status)) return false;
   if (page.status === 429) return true;
   const header = name => String(page.headers?.[name] ?? '');
@@ -300,9 +301,13 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     // A sitemap index is only as good as the sitemaps it lists: a child that moved to a login page or vanished hides
     // every page it listed. A child robots.txt keeps optbrew out of was not observed, so it is not counted.
     const children = directives.length ? sitemaps.filter(sitemap => sitemap.kind === 'child' && sitemap.error !== 'robots_disallowed') : [];
-    const broken = [...observed, ...children].filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    // A sitemap behind a bot check, or one that gave no answer, was not seen: unknown, not broken.
+    const unseen = sitemap => sitemap.challenge || unreachable(sitemap);
+    const broken = [...observed, ...children].filter(sitemap => !unseen(sitemap) && (sitemap.status >= 400 || sitemap.valid === false));
     const failed = !directives.length || broken.length > 0;
-    add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
+    const seen = observed.filter(sitemap => !unseen(sitemap));
+    add('robots-has-sitemap', pages[0], failed ? 'fail' : seen.length && seen.length === observed.length &&
+      !children.some(unseen) ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
       { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
         ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })) });

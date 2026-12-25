@@ -264,3 +264,16 @@ test('the AI reads a product page as drawn only from a page with the same shell,
   assert.equal(extractAiMarkdown('<main><p>국내배송 <span class="delivery displaynone">(해외배송 가능상품)</span></p></main>').includes('해외배송'), false);
   assert.match(extractAiMarkdown('<main><p>국내배송 <span class="delivery">(해외배송 가능상품)</span></p></main>'), /해외배송/);
 });
+
+test('a 200 "One moment, please" bot-check screen is not the page; a page that only carries the check script is', async () => {
+  const wait = '<html><head><title>One moment, please...</title><script>setTimeout(function(){window.location.reload()},5000)</script>' +
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head><body>One moment</body></html>';
+  const normal = doc('<title>Blog post</title><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>', '<p>' + text + '</p>');
+  const pages = [page('/', doc('<title>Home</title><meta name="description" content="Home">', '<h1>Home</h1><p>' + text + '</p>'), { depth: 0 }),
+    page('/a', wait), page('/b', wait), page('/c', normal)];
+  const audit = await runAllChecks({ pages, config });
+  const on = path => audit.checks.filter(row => row.status === 'fail' && row.url === origin + path).map(row => row.check_id);
+  assert.deepEqual(on('/a'), []);
+  assert.equal(audit.checks.find(row => row.check_id === 'http-status-ok' && row.url === origin + '/a').status, 'unknown');
+  assert.ok(on('/c').includes('meta-description-valid'));
+});
