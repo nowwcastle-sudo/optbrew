@@ -18,6 +18,7 @@ import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
 import { aiReviewFailureNote } from './report/terminal.mjs';
+import { networkFailureText } from './network-failure.mjs';
 import { writeEvidenceHtml } from './report/evidence-html.mjs';
 import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
@@ -290,7 +291,7 @@ export async function runAuditPipeline(options = {}) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
       const codes = new Set(['scope_rejected', 'robots_disallowed', 'timeout', 'ECONNREFUSED',
-        'EACCES', 'EPERM', 'ETIMEDOUT', 'ENETUNREACH', 'ENOTFOUND']);
+        'EACCES', 'EPERM', 'ETIMEDOUT', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'EHOSTUNREACH']);
       const reason = crawled.skipped?.map(row => row.reason).find(value => codes.has(value));
       const entryStatus = pages[0]?.status;
       const hint = staticPreview
@@ -320,6 +321,8 @@ export async function runAuditPipeline(options = {}) {
           'The start address redirects to ' + moved + '. It leaves the site or drops the HTTPS connection, so it was not followed. ' +
           'To audit that address, run again with ' + moved + ' as the start address. No report was generated.');
       }
+      const network = !staticPreview && !preview && await networkFailureText(reason, url, ko);
+      if (network) throw new Error(network);
       throw new Error((ko ? '감사 대상 페이지를 수집하지 못했습니다. 보고서를 생성하지 않았습니다. ' :
         'Could not collect the audit target; no audit report was generated. ') + hint +
         (reason ? ' (' + reason + ')' : ''));
@@ -400,9 +403,9 @@ export async function runAuditPipeline(options = {}) {
           : 'Unknown --ai runner');
         stage('judge_queue');
         judgeFileData = await runJudge({ queue, runner, env: options.env ?? process.env, ask: options.judgeAsk,
-          onBatch: options.onJudgeBatch });
+          onBatch: options.onJudgeBatch && ((batch, failed, outcome) => options.onJudgeBatch(batch, { lang, failed, outcome, total: queue.batches.length, runner })) });
         receipt.ai_review = { runner, batches: queue.batches.length, entries: judgeFileData.entries.length,
-          failures: judgeFileData.failures };
+          failures: judgeFileData.failures, ...(judgeFileData.stopped && { stopped: judgeFileData.stopped }) };
         await writeJsonFile(join(outDir, 'judgments.json'), judgeFileData);
         stage('ai_review');
       }

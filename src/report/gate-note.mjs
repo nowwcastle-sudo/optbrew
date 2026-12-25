@@ -110,8 +110,14 @@ export function readinessText(report, lang = 'en', m) {
   const state = report.ship_readiness;
   const base = m?.[state] ?? state;
   const urgent = problemsOf(report).filter(isUrgent);
-  if (state !== 'ready' || !urgent.length || report.entry_gate) return base;
   const ko = lang === 'ko';
+  // --ai was asked for and no batch came back: "no urgent problem" would read as if the content had been checked too.
+  const review = report.ai_review;
+  const aiMissed = Boolean(review?.failures?.length) && review.failures.length >= (review.batches ?? review.failures.length);
+  if (state === 'ready' && !urgent.length && aiMissed && !report.entry_gate) {
+    return ko ? '기술 항목에는 급한 문제 없음 · AI 내용 검토는 하지 못함' : 'No urgent problem in the technical checks · the AI content review did not run';
+  }
+  if (state !== 'ready' || !urgent.length || report.entry_gate) return base;
   const sources = [...new Set(urgent.map(problem => sourceName(problemSource(problem.check_id), lang)).filter(Boolean))].join(ko ? '·' : ' and ');
   return ko ? '급한 문제 ' + urgent.length + '가지(' + sources + '에서 찾음 · 기술 항목에는 급한 문제 없음)'
     : urgent.length + ' urgent problem' + (urgent.length > 1 ? 's' : '') + ' (from ' + sources + '; none in the technical checks)';

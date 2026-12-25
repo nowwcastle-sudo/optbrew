@@ -223,7 +223,8 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       : row.address_written ? (ko ? '- 주소만 적힘 · 답변 글에 사이트 주소가 있지만 출처 링크는 아닙니다' : '- Address only · the answer writes the site address, but not as a source')
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
     if (row.cited && row.unresolved_sources) lines.push(ko ? `- 확인 못 한 출처 · ${row.unresolved_sources}개` : `- Sources not checked · ${row.unresolved_sources}`);
-    if (row.other_sites.length) lines.push((ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ') + row.other_sites.join(', '));
+    // When this site is cited too, the others are cited beside it, not instead of it.
+    if (row.other_sites.length) lines.push((row.cited ? (ko ? '- 함께 인용된 곳 · ' : '- Also cited · ') : (ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ')) + row.other_sites.join(', '));
     if (row.sources_from_text) lines.push(ko ? '- 출처 확인 · 답변 글에 적힌 링크입니다. 실제 검색으로 연 곳인지 기억으로 쓴 곳인지는 구분하지 못합니다.'
       : '- Sources · links written in the answer; whether the search opened them or the model wrote them from memory is not known.');
     // The start of the answer shows which businesses the AI recommended instead. It is web text: shown, never followed.

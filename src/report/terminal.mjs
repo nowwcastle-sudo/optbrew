@@ -5,7 +5,8 @@ import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { isUrgent, problemChanges, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
-import { aiEvidence, evidenceLine } from './ai-findings.mjs';
+import { aiEvidence, aiSummaryLine, evidenceLine } from './ai-findings.mjs';
+import { aiFailureAdvice, classifyAiFailure, plainReason } from '../ai-failure.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -18,17 +19,38 @@ function shorten(path, cwd) {
 export function aiReviewFailureNote(review, lang = 'en') {
   const failures = review?.failures ?? [];
   if (!failures.length) return null;
-  const reason = String(failures[0].error ?? '').slice(0, 160);
+  const first = failures.find(row => !row.not_asked) ?? failures[0];
+  const reason = plainReason(first.error).slice(0, 160);
+  const kind = review.stopped ?? first.kind ?? classifyAiFailure(reason);
   const all = failures.length >= (review.batches ?? failures.length);
+  const advice = aiFailureAdvice(kind, review.runner, lang);
+  const notAsked = failures.filter(row => row.not_asked).length;
   if (lang === 'ko') {
-    return all ? 'AI 내용 검토가 모두 실패해 내용 점수가 없습니다(' + review.runner + ', 묶음 ' + failures.length + '개: ' + reason +
-      '). 다시 실행하거나 --ai claude 처럼 다른 도구를 지정하세요.' :
-      'AI 내용 검토 중 묶음 ' + failures.length + '/' + review.batches + '개가 실패해 그 쪽은 판정이 없습니다(' + reason + ').';
+    return all ? 'AI 내용 검토를 하지 못해 내용 점수가 없습니다(' + review.runner + ': ' + reason + ')' +
+      (notAsked ? ', 같은 이유로 남은 묶음 ' + notAsked + '개는 묻지 않았습니다' : '') + '. ' + advice :
+      'AI 내용 검토 중 묶음 ' + failures.length + '/' + review.batches + '개가 실패해 그 쪽은 판정이 없습니다(' + reason + '). ' + advice;
   }
-  return all ? 'The AI content review failed for every batch, so there is no content score (' + review.runner + ', ' + failures.length +
-    ' batches: ' + reason + '). Run again, or name another tool such as --ai claude.' :
-    'The AI content review failed for ' + failures.length + ' of ' + review.batches + ' batches; their pages have no verdict (' + reason + ').';
+  return all ? 'The AI content review did not run, so there is no content score (' + review.runner + ': ' + reason + ')' +
+    (notAsked ? '; the other ' + notAsked + ' batches were not sent for the same reason' : '') + '. ' + advice :
+    'The AI content review failed for ' + failures.length + ' of ' + review.batches + ' batches; their pages have no verdict (' + reason + '). ' + advice;
 }
+
+// Chrome or Edge was not found or would not start, so pages were read as plain HTML only. Easy to miss: the run
+// still ends with a score, so the terminal and report.md say what was left out and how to turn it on.
+export function renderSkippedNote(render, lang = 'en') {
+  const reason = render?.available === false ? render.reason : null;
+  if (reason !== 'chrome_not_found' && reason !== 'chrome_launch_failed') return null;
+  const ko = lang === 'ko';
+  if (reason === 'chrome_not_found') return ko
+    ? 'Chrome이나 Edge를 찾지 못해 화면을 직접 그려 보는 검사(자바스크립트로 그리는 내용, 화면 속도)는 하지 않았습니다. Chrome을 설치하거나, 설치한 위치를 환경 변수 OPTBREW_CHROME_PATH로 알려 주면 다음 검사부터 함께 합니다.'
+    : 'Chrome or Edge was not found, so pages were not rendered (content drawn by JavaScript, page speed). Install Chrome, or set OPTBREW_CHROME_PATH to where it is, and the next run includes it.';
+  return ko
+    ? 'Chrome을 띄우지 못해 화면을 직접 그려 보는 검사(자바스크립트로 그리는 내용, 화면 속도)는 하지 않았습니다. 잠시 뒤 다시 하거나, OPTBREW_CHROME_PATH로 다른 Chrome·Edge를 지정하세요.'
+    : 'Chrome would not start, so pages were not rendered (content drawn by JavaScript, page speed). Run again later, or point OPTBREW_CHROME_PATH to another Chrome or Edge.';
+}
+
+// True when --ai was asked for and not one batch came back.
+export const aiReviewAllFailed = review => Boolean(review?.failures?.length) && review.failures.length >= (review.batches ?? review.failures.length);
 
 // A short plain-text result for people who run the CLI in a terminal and never open a file.
 // Korean owners read [P1]/[P2] as codes; the words are the same as in fixes.md and report.md.
@@ -123,6 +145,10 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
     (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')];
   const aiFailed = aiReviewFailureNote(report.ai_review, lang);
   if (aiFailed) lines.push('※ ' + aiFailed);
+  const renderSkipped = renderSkippedNote(report.render, lang);
+  if (renderSkipped) lines.push('※ ' + renderSkipped);
+  const aiSummary = aiSummaryLine(report, lang);
+  if (aiSummary) lines.push('※ ' + aiSummary);
   if (!partial && technicalPlane?.score != null) lines.push(lang === 'ko'
     ? '  기술 점수는 검색엔진·AI가 사이트를 읽는 데 필요한 기술 항목 중 통과한 비율입니다. 손님 수나 매출이 아닙니다.' +
       (report.ship_readiness === 'ready' && problemsOf(report).length && !problemsOf(report).some(isUrgent) ? ' 「급한 문제 없음」이어도 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' : '')

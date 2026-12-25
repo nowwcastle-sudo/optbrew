@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { endProcessesWithArgument } from './chrome-cleanup.mjs';
 import { EVALUATION_UNITS } from './judge.mjs';
+import { classifyAiFailure, commandReason, isPermanentFailure, redact } from './ai-failure.mjs';
 
 export const JUDGE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'anthropic']);
 // A batch is at most three pages. Signed-in agent commands answered one in 1–3 minutes in real runs; allow five.
@@ -150,11 +151,12 @@ export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(en
       timedOut = true;
     }, timeoutMs);
     const timedOutError = () => new Error(command + ' timed out after ' + Math.round(timeoutMs / 1000) + ' s' + tail());
-    const tail = () => { const text = err.trim().split('\n').slice(-2).join(' ').slice(0, 300); return text ? ': ' + text : ''; };
+    // claude writes why it failed (not signed in, usage limit) in its JSON on standard output, not on standard error.
+    const tail = () => { const text = commandReason(out, err); return text ? ': ' + text : ''; };
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
     child.stdin.on('error', () => {});
-    child.on('error', error => finish(error));
+    child.on('error', error => finish(error.code === 'ENOENT' ? new Error(command + ' was not found on PATH') : error));
     child.on('close', code => {
       if (timedOut) finish(timedOutError());
       else if (code === 0) finish(null, out);
@@ -172,7 +174,7 @@ async function askClaude(prompt, { env }) {
   try {
     const out = await run('claude', args, prompt, { env, cwd });
     const data = JSON.parse(out);
-    if (data.is_error) throw new Error('claude: ' + String(data.result).slice(0, 300));
+    if (data.is_error) throw new Error('claude: ' + redact(String(data.result).slice(0, 300)));
     return data.result;
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
@@ -223,7 +225,7 @@ async function askAnthropic(prompt, { env, fetchImpl = fetch }) {
     signal: AbortSignal.timeout(aiTimeoutMs(env)),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error('Anthropic API ' + response.status + ': ' + String(data?.error?.message ?? '').slice(0, 300));
+  if (!response.ok) throw new Error('Anthropic API ' + response.status + ': ' + redact(String(data?.error?.message ?? '').slice(0, 300)));
   return (data.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('');
 }
 
@@ -238,23 +240,35 @@ export async function runJudge({ queue, runner, env = process.env, ask = askers[
   const results = new Array(queue.batches.length);
   let cursor = 0;
   let failed = 0;
+  // Not signed in, a usage limit or a missing command fails every batch the same way: stop asking after the first.
+  let stopped = null;
   async function worker() {
-    while (cursor < queue.batches.length) {
+    while (cursor < queue.batches.length && !stopped) {
       const index = cursor++;
       const batch = queue.batches[index];
+      let outcome;
       try {
         const text = await ask(batchPrompt(queue, batch), { env, fetchImpl });
         results[index] = { entries: parseEntries(text, batch) };
+        outcome = { ok: true };
       } catch (error) {
         failed++;
-        results[index] = { failure: { batch_id: batch.batch_id, error: error.message } };
+        const message = redact(String(error.message ?? error)).slice(0, 300);
+        const kind = classifyAiFailure(message);
+        if (isPermanentFailure(kind) && !stopped) stopped = { kind, error: message };
+        results[index] = { failure: { batch_id: batch.batch_id, error: message, kind } };
+        outcome = { ok: false, kind, error: message };
       }
-      onBatch?.(batch, failed);
+      onBatch?.(batch, failed, outcome);
     }
   }
   const width = Math.max(1, Math.min(Math.trunc(concurrency) || 1, queue.batches.length));
   await Promise.all(Array.from({ length: width }, worker));
+  // Batches not asked after a stop count as failed for the same reason, so the report says the review did not happen.
+  queue.batches.forEach((batch, index) => {
+    if (!results[index]) results[index] = { failure: { batch_id: batch.batch_id, error: stopped.error, kind: stopped.kind, not_asked: true } };
+  });
   // Keep entries and failures in batch order whatever order the batches finished in.
-  return { eval_version: queue.eval_version, runner,
+  return { eval_version: queue.eval_version, runner, ...(stopped && { stopped: stopped.kind }),
     entries: results.flatMap(row => row?.entries ?? []), failures: results.flatMap(row => row?.failure ? [row.failure] : []) };
 }
