@@ -9,7 +9,7 @@ const EXAMPLES = {
   'meta-description-valid': '<meta name="description" content="가게 이름과 지역, 무엇을 하는 곳인지 한두 문장">',
   'title-present-unique': '<title>페이지 내용 | 가게 이름</title>',
   'index-meta-noindex': '<meta name="robots" content="noindex"> 줄을 지웁니다',
-  'html-lang-declared': '<html lang="ko">',
+  'html-lang-declared': '<html lang="ko"> (이 쪽 글이 다른 언어면 그 언어 코드: en·ja·zh-CN 등)',
   'naver-channels-marked': '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"가게 이름","url":"{origin}/","sameAs":["아래 채널 주소들"]}</script>',
   'images-alt-present': '<img src="..." alt="사진이 보여 주는 것">',
   'robots-has-sitemap': 'robots.txt 끝에 Sitemap: {origin}/sitemap.xml',
@@ -24,7 +24,7 @@ const EXAMPLES_EN = {
   'meta-description-valid': '<meta name="description" content="Business name, area and what you do in one or two sentences">',
   'title-present-unique': '<title>Page topic | Business name</title>',
   'index-meta-noindex': 'delete the <meta name="robots" content="noindex"> line',
-  'html-lang-declared': '<html lang="en">',
+  'html-lang-declared': '<html lang="en"> (or the code of the language this page is written in: ko, ja, zh-CN…)',
   'images-alt-present': '<img src="..." alt="what the picture shows">',
   'robots-has-sitemap': 'add Sitemap: {origin}/sitemap.xml at the end of robots.txt',
   'canonical-consistent': '<link rel="canonical" href="{page}">',
@@ -36,16 +36,17 @@ const EXAMPLES_EN = {
 
 const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|static-preview\.invalid)$/;
 
-// {origin} and {page} become the checked site's own public address. A local preview has no public
-// address yet, so the owner fills in the placeholder.
+// {origin} and {page} become the checked site's own public address, in the scheme the page was read with: a canonical
+// that names https on a site whose https does not answer would send search engines to a dead address. A local preview
+// has no public address yet, so the owner fills in the placeholder.
 export function fixExample(checkId, lang = 'en', { page } = {}) {
   const text = (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
   if (!text) return null;
   let url = null;
   try { url = page ? new URL(page) : null; } catch {}
   const local = !url || !/^https?:$/.test(url.protocol) || LOCAL.test(url.hostname);
-  const origin = local ? (lang === 'ko' ? 'https://내사이트주소' : 'https://your-site') : 'https://' + url.host;
-  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : 'https://' + url.host + url.pathname;
+  const origin = local ? (lang === 'ko' ? 'https://내사이트주소' : 'https://your-site') : url.protocol + '//' + url.host;
+  const pageUrl = local ? origin + (lang === 'ko' ? '/이 페이지 주소' : '/this-page') : origin + url.pathname;
   return text.replaceAll('{origin}', origin).replaceAll('{page}', pageUrl).replaceAll('{path}', url?.pathname ?? '/');
 }
 
