@@ -621,6 +621,7 @@ function viewer() {
           parts.push(lang === 'ko' ? '미확인 ' + s.skipped_cluster_units + '건: 대표 ' + s.judged_pages + 'p만 검증(형제 ' + s.skipped_cluster_pages + 'p 생략)' :
             s.skipped_cluster_units + ' unknown: ' + s.judged_pages + ' exemplars judged, ' + s.skipped_cluster_pages + ' siblings skipped');
         }
+        if (report.ai_review?.note) parts.unshift(report.ai_review.note);
         if (plane.partial > 0) parts.push(m.partial + ' ' + plane.partial + (lang === 'ko' ? '건(근거 보강)' : ' (needs evidence)'));
         if (s.thin_pages > 0) parts.push(m.reasons.thin_page + ' (' + s.thin_pages + 'p)');
         if (s.quote_mismatch_units > 0) parts.push(m.reasons.quote_mismatch + ' (' + s.quote_mismatch_units + ')');

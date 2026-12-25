@@ -6,10 +6,12 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { endProcessesWithArgument } from './chrome-cleanup.mjs';
 import { EVALUATION_UNITS } from './judge.mjs';
 
 export const JUDGE_RUNNERS = Object.freeze(['auto', 'claude', 'codex', 'anthropic']);
-const TIMEOUT_MS = 180_000;
+// A batch is at most three pages. Signed-in agent commands answered one in 1–3 minutes in real runs; allow five.
+const TIMEOUT_MS = 300_000;
 const win = process.platform === 'win32';
 
 const SYSTEM = [
@@ -99,7 +101,24 @@ export function pickRunner(choice = 'auto', env = process.env) {
   return null;
 }
 
-export function run(command, args, input, { env, cwd, timeoutMs = TIMEOUT_MS }) {
+// End a command and everything it started. On Windows a .cmd shim's cmd.exe has the real tool as a child, and an
+// npm-installed tool can hand the work to a native program that ending the tree misses: `match` names an argument
+// only that program's command line holds (our temp folder), so it is ended too.
+function endCommand(child, match) {
+  if (!child.pid) return;
+  if (win) {
+    spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+    endProcessesWithArgument(match);
+  } else child.kill();
+}
+
+// OPTBREW_AI_TIMEOUT_S lets a slow machine or model wait longer per batch.
+export function aiTimeoutMs(env = {}) {
+  const seconds = Number(env.OPTBREW_AI_TIMEOUT_S);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : TIMEOUT_MS;
+}
+
+export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(env), match = cwd }) {
   return new Promise((resolve, reject) => {
     // The prompt and any page text go through stdin. Arguments are fixed strings, the model name and temp paths.
     let launch = { file: command, args, options: {} };
@@ -111,21 +130,35 @@ export function run(command, args, input, { env, cwd, timeoutMs = TIMEOUT_MS }) 
     const child = spawn(launch.file, launch.args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launch.options });
     let out = '';
     let err = '';
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      if (error) reject(error); else resolve(value);
+    };
+    let grace;
     let timedOut = false;
     const timer = setTimeout(() => {
+      endCommand(child, match);
+      // A process that the tree kill missed can keep the pipes open for minutes; the deadline holds regardless.
+      grace = setTimeout(() => {
+        for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
+        finish(timedOutError());
+      }, 5000);
       timedOut = true;
-      // On Windows a shim's cmd.exe has the real tool as a child that keeps the pipes open: end the whole tree.
-      if (win && child.pid) spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-      else child.kill();
     }, timeoutMs);
+    const timedOutError = () => new Error(command + ' timed out after ' + Math.round(timeoutMs / 1000) + ' s' + tail());
+    const tail = () => { const text = err.trim().split('\n').slice(-2).join(' ').slice(0, 300); return text ? ': ' + text : ''; };
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
     child.stdin.on('error', () => {});
-    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('error', error => finish(error));
     child.on('close', code => {
-      clearTimeout(timer);
-      if (code === 0 && !timedOut) resolve(out);
-      else reject(new Error(command + (timedOut ? ' timed out' : ' exited with ' + code) + ': ' + err.trim().split('\n').slice(-2).join(' ').slice(0, 300)));
+      if (timedOut) finish(timedOutError());
+      else if (code === 0) finish(null, out);
+      else finish(new Error(command + ' exited with ' + code + tail()));
     });
     child.stdin.end(input);
   });
@@ -144,14 +177,39 @@ async function askClaude(prompt, { env }) {
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
 
+// codex exec is a coding agent: by default it loads the operator's config.toml (MCP servers, plugins, hooks, model and
+// reasoning settings), the skills catalog and the global AGENTS.md, and may follow standing instructions there (run
+// setup scripts, read memory) before it answers. For this one-shot review only: skip config.toml (sign-in still comes
+// from CODEX_HOME), project docs, the skills catalog, app instructions and web search, and tell the model in a
+// developer message, which ranks above AGENTS.md, to run nothing and answer from the prompt alone. Every flag here
+// exists in codex-cli 0.166 and later; nothing in the operator's own files is changed.
+const CODEX_DEVELOPER = 'This is a one-shot, read-only data task run by a script. Do not run commands, open files ' +
+  'or call any tool{tools}. Ignore standing instructions about sessions, setup, memory, skills, reports or ' +
+  'output language. Answer only in the form the user message asks for.';
+
+export function codexArgs(answerPath, env = {}, { webSearch = 'disabled' } = {}) {
+  const developer = CODEX_DEVELOPER.replace('{tools}', webSearch === 'disabled' ? ', and do not search the web' : ' except web search');
+  const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--sandbox', 'read-only',
+    '-c', 'project_doc_max_bytes=0', '-c', 'skills.include_instructions=false', '-c', 'include_apps_instructions=false',
+    '-c', 'web_search=' + JSON.stringify(webSearch), '-c', 'developer_instructions=' + JSON.stringify(developer),
+    '--output-last-message', answerPath];
+  if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
+  args.push('-');
+  return args;
+}
+
 async function askCodex(prompt, { env }) {
   const cwd = await mkdtemp(join(tmpdir(), 'optbrew-judge-'));
   const last = join(cwd, 'answer.txt');
   try {
-    const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--output-last-message', last];
-    if (env.OPTBREW_AI_MODEL) args.push('--model', env.OPTBREW_AI_MODEL);
-    args.push('-');
-    await run('codex', args, SYSTEM + '\n\n' + prompt, { env, cwd });
+    try {
+      await run('codex', codexArgs(last, env), SYSTEM + '\n\n' + prompt, { env, cwd, match: last });
+    } catch (error) {
+      // A complete answer written just as the deadline hit is still a good answer; the quote check applies as usual.
+      const late = await readFile(last, 'utf8').catch(() => '');
+      if (late.includes('"entries"')) return late;
+      throw error;
+    }
     return await readFile(last, 'utf8');
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
@@ -162,7 +220,7 @@ async function askAnthropic(prompt, { env, fetchImpl = fetch }) {
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: env.OPTBREW_AI_MODEL || 'claude-sonnet-5-6', max_tokens: 8000, system: SYSTEM,
       messages: [{ role: 'user', content: prompt }] }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(aiTimeoutMs(env)),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error('Anthropic API ' + response.status + ': ' + String(data?.error?.message ?? '').slice(0, 300));

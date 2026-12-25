@@ -9,6 +9,23 @@ function shorten(path, cwd) {
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : path;
 }
 
+// One sentence when the AI content review that the operator asked for (--ai) failed for some or all batches.
+// An exit code of 0 is easy to miss, so the terminal, report.md and report.html all say it the same way.
+export function aiReviewFailureNote(review, lang = 'en') {
+  const failures = review?.failures ?? [];
+  if (!failures.length) return null;
+  const reason = String(failures[0].error ?? '').slice(0, 160);
+  const all = failures.length >= (review.batches ?? failures.length);
+  if (lang === 'ko') {
+    return all ? 'AI 내용 검토가 모두 실패해 내용 점수가 없습니다(' + review.runner + ', 묶음 ' + failures.length + '개: ' + reason +
+      '). 다시 실행하거나 --ai claude 처럼 다른 도구를 지정하세요.' :
+      'AI 내용 검토 중 묶음 ' + failures.length + '/' + review.batches + '개가 실패해 그 쪽은 판정이 없습니다(' + reason + ').';
+  }
+  return all ? 'The AI content review failed for every batch, so there is no content score (' + review.runner + ', ' + failures.length +
+    ' batches: ' + reason + '). Run again, or name another tool such as --ai claude.' :
+    'The AI content review failed for ' + failures.length + ' of ' + review.batches + ' batches; their pages have no verdict (' + reason + ').';
+}
+
 // A short plain-text result for people who run the CLI in a terminal and never open a file.
 export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, cwd } = {}) {
   // Paths under the folder the command ran in are shown relative to it, so the printed commands stay short.
@@ -38,6 +55,8 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   const technicalPlane = report.planes?.plane1_technical;
   const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0) +
     (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')];
+  const aiFailed = aiReviewFailureNote(report.ai_review, lang);
+  if (aiFailed) lines.push('!! ' + aiFailed);
   if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
     : 'Site builder: ' + report.site_platform.name_en + ' (fix locations refer to its admin screen)'));
   // One line per kind of problem: fix records of the same check are summed by distinct page.
@@ -70,7 +89,7 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
   if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push(t.thin);
   const semantic = report.planes?.plane2_semantic;
-  if (semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push(t.semantic);
+  if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push(t.semantic);
   if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
     const quote = value => /^[\w./:@%+=,-]+$/.test(value) ? value : "'" + String(value).replaceAll("'", "'\\''") + "'";
     // before → before-after → before-after-2: a recheck of a recheck does not grow the name.

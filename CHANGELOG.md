@@ -3,6 +3,9 @@
 ## 1.3.0
 
 First run
+- `--ai codex` (and `optbrew cite` with codex) runs a light, one-shot call: `--ignore-user-config` (no MCP servers, plugins or hooks from config.toml; sign-in still from CODEX_HOME), no project docs, no skills catalog, no app instructions, web search off for the review, and a developer message telling the model to run nothing and ignore standing session instructions. A review batch had used about 47,000 tokens and run past its deadline.
+- The AI review deadline now holds: on Windows the timed-out tool's own process, which ending the shim's tree missed, is ended by its temp-folder argument, and the batch is recorded as failed within 5 seconds even if something keeps the output open. A complete answer written just before the deadline is still used. The deadline per batch is 5 minutes (`OPTBREW_AI_TIMEOUT_S` changes it).
+- When the AI review fails for some or all batches, the terminal summary says so on its second line, and report.md and report.html say it beside the content score (the exit code stays 0).
 - `--ai` review sends its page batches to the AI tool side by side (at most three at once) and spreads pages evenly over batches of at most three. With the same 6-page site the review took about half as long (Claude: 23 s → 12 s); the verdicts and the quote check are unchanged, and the site gets no extra requests.
 - Every run writes `timings.json` (crawl, render, checks, Google field data, AI review, reports) and the terminal prints one line of where the time went, so a slow run can be traced to its stage.
 - Google field data (CrUX, then PageSpeed) is fetched while the site is crawled and rendered instead of after it.
