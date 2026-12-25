@@ -727,3 +727,33 @@ test('blocked local preview explains safe recovery without leaking transport det
   assert.match(result.stderr,/Do not disable security controls/);
   assert.doesNotMatch(result.stderr,/private-transport-details/);
 });
+
+test('a live audit fetches Google field data beside the crawl and records how long each stage took', async t => {
+  const cwd = await fixture(t);
+  const events = [];
+  const page = '<!doctype html><html lang="en"><head><title>Shop</title></head><body><h1>Shop</h1><p>' +
+    'We sell handmade cups and ship within two days. '.repeat(20) + '</p></body></html>';
+  const site = siteTransport('shop.example', pathname => {
+    events.push('fetch ' + pathname);
+    return pathname === '/' ? [200, page, 'text/html'] : [404, 'missing'];
+  });
+  const transport = { ...site, async request(...args) {
+    const response = await site.request(...args);
+    return { ...response, decoded_encoding: true, decoded_sha256: createHash('sha256').update(response.body).digest('hex') };
+  } };
+  const receipt = await runAuditPipeline({ cwd, mode: 'audit', target: 'https://shop.example/', transport,
+    resolve: resolvePublic, noRender: true, timeoutMs: 2000, out: 'out', ai: 'claude',
+    env: { PATH: '' }, judgeAsk: async () => { events.push('ai'); return '{"entries":[]}'; },
+    fieldDataFetcher: async origin => { events.push('field ' + origin); return { lcp_ms: 1800, inp_ms: 150, cls: 0.05 }; } });
+  assert.equal(receipt.exit_code, 0);
+  assert.deepEqual(events.filter(event => event.startsWith('field')), ['field https://shop.example']);
+  assert.ok(events.indexOf('field https://shop.example') < events.indexOf('fetch /'), events.join(', '));
+  const report = await json(receipt.reports.json);
+  assert.equal(report.checks?.find?.(row => row.check_id === 'field-cwv-vitals')?.status ??
+    report.field_telemetry.cwv.status, 'pass');
+  const timings = await json(receipt.timings);
+  assert.deepEqual(timings, receipt.timings_ms);
+  assert.equal(receipt.ai_review?.batches, 1);
+  for (const stage of ['crawl', 'checks', 'ai_review', 'reports', 'total']) assert.ok(Number.isInteger(timings[stage]), stage);
+  assert.ok(events.includes('ai'));
+});

@@ -171,17 +171,32 @@ async function askAnthropic(prompt, { env, fetchImpl = fetch }) {
 
 const askers = { claude: askClaude, codex: askCodex, anthropic: askAnthropic };
 
-export async function runJudge({ queue, runner, env = process.env, ask = askers[runner], fetchImpl, onBatch } = {}) {
-  const entries = [];
-  const failures = [];
-  for (const batch of queue.batches) {
-    try {
-      const text = await ask(batchPrompt(queue, batch), { env, fetchImpl });
-      entries.push(...parseEntries(text, batch));
-    } catch (error) {
-      failures.push({ batch_id: batch.batch_id, error: error.message });
+// Batches go to the AI tool a few at a time: each batch is its own process or request and waits mostly on the
+// model, so running them side by side shortens the review without asking the site for anything more.
+export const JUDGE_CONCURRENCY = 3;
+
+export async function runJudge({ queue, runner, env = process.env, ask = askers[runner], fetchImpl, onBatch,
+  concurrency = JUDGE_CONCURRENCY } = {}) {
+  const results = new Array(queue.batches.length);
+  let cursor = 0;
+  let failed = 0;
+  async function worker() {
+    while (cursor < queue.batches.length) {
+      const index = cursor++;
+      const batch = queue.batches[index];
+      try {
+        const text = await ask(batchPrompt(queue, batch), { env, fetchImpl });
+        results[index] = { entries: parseEntries(text, batch) };
+      } catch (error) {
+        failed++;
+        results[index] = { failure: { batch_id: batch.batch_id, error: error.message } };
+      }
+      onBatch?.(batch, failed);
     }
-    onBatch?.(batch, failures.length);
   }
-  return { eval_version: queue.eval_version, runner, entries, failures };
+  const width = Math.max(1, Math.min(Math.trunc(concurrency) || 1, queue.batches.length));
+  await Promise.all(Array.from({ length: width }, worker));
+  // Keep entries and failures in batch order whatever order the batches finished in.
+  return { eval_version: queue.eval_version, runner,
+    entries: results.flatMap(row => row?.entries ?? []), failures: results.flatMap(row => row?.failure ? [row.failure] : []) };
 }
