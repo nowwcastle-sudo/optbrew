@@ -65,7 +65,9 @@ export function pickRunner(choice = 'auto', env = process.env) {
 export function run(command, args, input, { env, cwd, timeoutMs = TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
     // The prompt goes through stdin; arguments are fixed, so the Windows shell sees no page text.
-    const child = spawn(command, args, { env, cwd, shell: win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    // cmd.exe needs each argument quoted when it holds spaces or is empty (the claude system prompt, temp paths).
+    const argv = win ? args.map(arg => /^[\w.:\\/=-]+$/.test(arg) ? arg : '"' + arg.replaceAll('"', '\\"') + '"') : args;
+    const child = spawn(command, argv, { env, cwd, shell: win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -87,7 +89,7 @@ async function askClaude(prompt, { env }) {
     '--system-prompt', SYSTEM];
   const cwd = await mkdtemp(join(tmpdir(), 'optbrew-judge-'));
   try {
-    const out = await run('claude', win ? args.map(arg => JSON.stringify(arg)) : args, prompt, { env, cwd });
+    const out = await run('claude', args, prompt, { env, cwd });
     const data = JSON.parse(out);
     if (data.is_error) throw new Error('claude: ' + String(data.result).slice(0, 300));
     return data.result;

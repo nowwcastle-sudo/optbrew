@@ -260,6 +260,18 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
   }
 }
 
+// Windows keeps the profile lockfile open while Chrome helper processes wind down, so removal
+// can fail with EBUSY after the browser itself exited. A leftover temp folder must never fail the audit.
+export async function removeProfile(profile, remove = rm) {
+  if (!profile) return true;
+  try {
+    await remove(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function stopChrome(child, exited, cdp) {
   if (!child?.pid) return;
   if (cdp) {
@@ -373,7 +385,7 @@ export async function renderPages({
         child?.stderr?.destroy?.();
         cdp?.close();
         if (proxy?.listening) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
-        if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        await removeProfile(profile);
       }
     }
   }
