@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, partialRunNote } from './gate-note.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -65,7 +66,7 @@ function citationLines(c, lang) {
 
 export function renderCompareMarkdown(comparison, { lang } = {}) {
   const m = dictionary(lang);
-  const lines = ['# ' + m.compare, '',
+  const lines = ['# ' + m.compare, '', ...(compareGateNote(comparison, lang) ? ['> **' + compareGateNote(comparison, lang) + '**', ''] : []),
     '- ' + m.plane1_delta + ' · ' + (comparison.plane1_delta == null ? m.unknown :
       (comparison.plane1_before != null ? comparison.plane1_before + ' → ' + comparison.plane1_after + ' (' : '') +
       (comparison.plane1_delta > 0 ? '+' : '') + comparison.plane1_delta + (comparison.plane1_before != null ? ')' : '')),
@@ -74,6 +75,8 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     '- ' + m.new_p1_count + ' · ' + comparison.new_p1_count];
   if (comparison.score_comparison) lines.push('- ' + m.score_comparison + ' · ' +
     (m[comparison.score_comparison] ?? m.unknown));
+  if (comparison.varied_checks?.length) lines.push('- ' + (lang === 'ko' ? '측정할 때마다 달라질 수 있어 고쳐짐·새로 생김에 넣지 않은 항목 · ' : 'Varies between runs, not counted as fixed or new · ') +
+    comparison.varied_checks.map(check => m.checks?.[check]?.[0] ?? check).join(', '));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
   const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
   // Counted in problems, like the terminal; the page-group keys stay in compare.json.
@@ -118,6 +121,8 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   const staticFiles = report.target.preview_source === 'static_files';
   const problems = problemsOf(report);
   const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
+    ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
+    ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     '## ' + m.readiness + ' · ' + m[report.ship_readiness], '', readinessLine(report.ship_readiness, lang), ''];
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
@@ -235,9 +240,11 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
   const m = dictionary(lang);
   const ko = lang === 'ko';
   const problems = problemsOf(report);
-  const lines = ['# ' + m.fixes, '', ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
+  const lines = ['# ' + m.fixes, '', ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []), ...customerPaths(report, lang), '## ' + m.clusters + ' (' + problems.length + (ko ? '가지)' : ')'), '',
     ko ? '터미널의 「먼저 볼 문제」와 같은 순서입니다. 중요(P1)가 개선(P2)보다 먼저이고, 같은 등급에서는 페이지에서 직접 고칠 수 있는 것이 호스팅 설정보다 먼저입니다.' :
-      'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', ''];
+      'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', '',
+    ...(report.entry_gate ? [] : [ko ? '이 파일은 홈페이지를 만든 업체나 관리 업체에 그대로 보내도 됩니다. 문제마다 고칠 곳과 고친 뒤 확인하는 명령이 있습니다.' :
+      'You can send this file as is to whoever built or manages the site. Each problem says what to change and how to check it.', ''])];
   for (const [index, problem] of problems.entries()) {
     const urls = problem.affected_urls;
     lines.push('### ' + (index + 1) + '. ' + checkTitle(problem,m) + ' — ' + m.severities[problem.severity], '', checkSummary(problem,m,lang), '');

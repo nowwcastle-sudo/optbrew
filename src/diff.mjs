@@ -9,6 +9,10 @@ function normalized(value) {
 const score = report => report.planes?.plane1_technical?.score ?? report.plane1_score ?? null;
 const target = report => report.target?.url ?? report.target_url ?? null;
 const environment = report => report.target?.class ?? report.target_class ?? null;
+// Google field data is a 28-day average that Google may or may not return on a given day; its pass/fail
+// can change between two runs with nothing fixed, so it never counts as fixed, new or worse.
+const VARIED_CHECKS = new Set(['field-cwv-vitals']);
+const isVaried = key => VARIED_CHECKS.has(key.slice(key.lastIndexOf('|') + 1));
 const clusterKey = row => String(row.template_id ?? row.cluster_id ?? '') + '|' + row.check_id;
 const rank = severity => severity === 'P0' ? 3 : severity === 'P1' ? 2 : severity === 'P2' ? 1 : 0;
 const hasInventory = report => Array.isArray(report.normalized_urls) || Array.isArray(report.pages);
@@ -110,6 +114,7 @@ export function compareReports(beforeReport, afterReport) {
   for (const [key, row] of after.findings) {
     if (!common.has(row.url)) continue;
     if (!beforeKeys.has(key)) {
+      if (isVaried(key)) continue;
       if (!beforeMeasured || beforeMeasured.has(key)) newFindings.set(key, row);
       continue;
     }
@@ -143,18 +148,24 @@ export function compareReports(beforeReport, afterReport) {
     stillFailing(after.clusters, key, beforeKeys)));
   const renamedResolved = new Set([...beforeClusters].filter(key => !afterClusters.has(key) &&
     stillFailing(beforeGroups, key, after.findings)));
+  const resolvedAll = [...beforeClusters].filter(key => !afterClusters.has(key) && !renamedResolved.has(key));
+  const newAll = [...afterClusters].filter(key => !beforeClusters.has(key) && !renamedNew.has(key));
+  const varied = [...new Set([...resolvedAll, ...newAll].filter(isVaried).map(checkOf))].sort();
+  const onlyVaried = varied.length > 0 && ![...resolvedAll, ...newAll].some(key => !isVaried(key));
   return {
     common_urls: [...common].sort(), plane1_delta: previous == null || current == null ? null :
       Math.round((current - previous) * 10) / 10,
     plane1_before: previous ?? null, plane1_after: current ?? null,
     score_comparison: scoreComparison,
-    resolved_clusters: [...beforeClusters].filter(key => !afterClusters.has(key) && !renamedResolved.has(key)).sort(),
-    new_clusters: [...afterClusters].filter(key => !beforeClusters.has(key) && !renamedNew.has(key)).sort(),
+    resolved_clusters: resolvedAll.filter(key => !isVaried(key)).sort(),
+    new_clusters: newAll.filter(key => !isVaried(key)).sort(),
+    varied_checks: varied,
+    ...((afterReport.entry_gate ?? beforeReport.entry_gate) && { entry_gate: afterReport.entry_gate ?? beforeReport.entry_gate }),
     persisting_clusters: [...afterClusters].filter(key => beforeClusters.has(key) || renamedNew.has(key)).sort(),
     new_p0_count: p0, new_p1_count: p1,
     escalations, unverified_severity_count: unverifiedSeverity,
     regression: p0 > 0 || p1 > 0 || escalations.some(row => rank(row.after) >= rank('P1')) ||
-      (scoreComparison === 'comparable' && current < previous - 0.5),
+      (scoreComparison === 'comparable' && !onlyVaried && current < previous - 0.5),
   };
 }
 

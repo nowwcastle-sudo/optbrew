@@ -1,8 +1,10 @@
+import { cliCommand } from '../cli-name.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isAbsolute, relative } from 'node:path';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
+import { compareGateNote, entryGateNote, partialRunNote } from './gate-note.mjs';
 
 function shorten(path, cwd) {
   if (typeof path !== 'string' || !isAbsolute(path)) return path;
@@ -28,34 +30,45 @@ export function aiReviewFailureNote(review, lang = 'en') {
 }
 
 // A short plain-text result for people who run the CLI in a terminal and never open a file.
+// Korean owners read [P1]/[P2] as codes; say how urgent it is in words.
+const severityLabel = (severity, lang) => lang !== 'ko' ? severity : severity === 'P0' || severity === 'P1' ? '급함' : severity === 'P2' ? '보통' : '참고';
+
 export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, cwd } = {}) {
   // Paths under the folder the command ran in are shown relative to it, so the printed commands stay short.
   const paths = cwd ? Object.fromEntries(Object.entries(given).map(([key, value]) => [key, shorten(value, cwd)])) : given;
   const m = lang === 'ko' ? ko : en;
   const t = lang === 'ko' ? {
     checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 문제', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
-    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '확인하지 않은 것: 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지. 가지고 있는 Claude Code·Codex 명령이나 ANTHROPIC_API_KEY로 함께 검사하려면 같은 명령 끝에 --ai auto를 붙이세요. 에이전트에서 $optbrew로 실행해도 됩니다.',
+    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', semantic: '내용 검사는 하지 않았습니다(0건 확인). 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지는 이 점수에 없습니다. 가지고 있는 Claude Code·Codex 명령이나 ANTHROPIC_API_KEY로 함께 검사하려면 같은 명령 끝에 --ai auto를 붙이세요. 에이전트에서 $optbrew로 실행해도 됩니다.',
     recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
     example: '예', more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
     score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
-    cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: optbrew cite ' + url,
+    cite: url => 'AI 답변(ChatGPT·Claude·Gemini 류)이 이 사이트를 출처로 드는지 보려면: ' + cliCommand() + ' cite ' + url,
     excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
     coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
-    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: optbrew audit <그 주소>).',
+    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: ' + cliCommand() + ' audit <그 주소>).',
   } : {
     checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
-    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Not checked: outdated notices and dates, whether pages answer visitor questions, whether content is usable in AI answers. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
+    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', semantic: 'Content was not checked (0 checks). Outdated notices and dates, whether pages answer visitor questions and whether content is usable in AI answers are not in this score. To include them with the Claude Code or Codex command or ANTHROPIC_API_KEY you already have, add --ai auto to the same command, or run $optbrew in an agent.',
     recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
     example: 'e.g.', more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
     score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
-    cite: url => 'To see whether AI answers cite this site: optbrew cite ' + url,
+    cite: url => 'To see whether AI answers cite this site: ' + cliCommand() + ' cite ' + url,
     excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
     coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
-    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example optbrew audit <that address>).',
+    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example ' + cliCommand() + ' audit <that address>).',
   };
   const technicalPlane = report.planes?.plane1_technical;
-  const lines = [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0) +
+  const gateNote = entryGateNote(report.entry_gate, lang);
+  const partial = partialRunNote(report, lang);
+  const lines = gateNote ? ['!! ' + gateNote, (lang === 'ko' ? '(이 화면 기준) ' : '(this screen only) ') + t.checked(report.pages?.length ?? 0) +
+    (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')] :
+    partial ? [partial, t.checked(report.pages?.length ?? 0)] :
+    [m.readiness + ': ' + (m[report.ship_readiness] ?? report.ship_readiness) + ' · ' + t.checked(report.pages?.length ?? 0) +
     (technicalPlane?.score != null ? ' · ' + t.score(technicalPlane.score, technicalPlane.coverage ?? 100) : '')];
+  // Without --ai no content check runs at all; say so next to the score, not at the end.
+  const semantic = report.planes?.plane2_semantic;
+  if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push('!! ' + t.semantic);
   const aiFailed = aiReviewFailureNote(report.ai_review, lang);
   if (aiFailed) lines.push('!! ' + aiFailed);
   if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
@@ -64,9 +77,9 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   const fixes = problemsOf(report);
   if (!fixes.length) lines.push(t.none);
   else {
-    lines.push(t.first + ':');
+    lines.push(t.first + ':' + (lang === 'ko' ? ' ([급함] 손님이 바로 겪는 문제, [보통] 시간 날 때 고칠 문제)' : ''));
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
-      lines.push('  ' + (index + 1) + '. [' + fix.severity + '] ' + (m.checks[fix.check_id]?.[0] ?? fix.check_id) + ' — ' +
+      lines.push('  ' + (index + 1) + '. [' + severityLabel(fix.severity, lang) + '] ' + (m.checks[fix.check_id]?.[0] ?? fix.check_id) + ' — ' +
         (lang === 'ko' ? fix.summary_ko : fix.summary_en) + ' (' + t.pages(fix.affected_urls.length) + ')');
       const steps = lang === 'ko' ? fix.platform_steps_ko : fix.platform_steps_en;
       if (steps) lines.push('     ' + steps);
@@ -74,24 +87,29 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       else if (fixExample(fix.check_id, lang)) lines.push('     ' + t.example + ': ' + fixExample(fix.check_id, lang, { page: fix.affected_urls[0] }));
     }
     if (fixes.length > 3) lines.push(t.more(fixes.length - 3, paths.fixes ?? 'fixes.md'));
+    if (!gateNote) lines.push(lang === 'ko' ? '직접 고치기 어려우면 ' + (paths.fixes ?? 'fixes.md') + ' 파일을 홈페이지를 만든 업체나 관리 업체에 그대로 보내세요. 고칠 곳과 확인 명령이 들어 있습니다.'
+      : 'If you cannot make these changes yourself, send ' + (paths.fixes ?? 'fixes.md') + ' as is to whoever built or manages the site. It lists what to change and how to check it.');
   }
   const technical = report.planes?.plane1_technical;
   if (report.ship_readiness === 'blocked' && !report.p0_fail_count && technical?.coverage < 80) lines.push(t.coverage(technical.coverage));
   if (report.search_exclusions?.length) lines.push(t.excluded(report.search_exclusions.length));
-  if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push(t.thin);
-  const semantic = report.planes?.plane2_semantic;
-  if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push(t.semantic);
-  if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
+  if (!gateNote && (report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push(t.thin);
+
+  // A gated run checked only the login or bot-check screen: fixing and comparing it means nothing yet.
+  if (gateNote && report.target?.url) lines.push(lang === 'ko'
+    ? (report.entry_gate.kind === 'login' ? '손님이 보는 주소를 찾은 뒤' : '접속 허용을 받은 뒤') + ' 다시 검사: ' + cliCommand() + ' ' + (report.entry_gate.kind === 'login' ? '<손님이 보는 주소>' : report.target.url)
+    : 'Audit again ' + (report.entry_gate.kind === 'login' ? 'with the address customers use' : 'once access is allowed') + ': ' + cliCommand() + ' ' + (report.entry_gate.kind === 'login' ? '<customer address>' : report.target.url));
+  else if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
     const quote = value => /^[\w./:@%+=,-]+$/.test(value) ? value : "'" + String(value).replaceAll("'", "'\\''") + "'";
     // before → before-after → before-after-2: a recheck of a recheck does not grow the name.
     const runDir = paths.json.replace(/[\\/]report\.json$/, '');
     const again = /^(.*-after)(?:-(\d+))?$/.exec(runDir);
     const afterDir = again ? again[1] + '-' + (Number(again[2] ?? 1) + 1) : runDir + '-after';
-    lines.push(t.recheck('optbrew ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
+    lines.push(t.recheck(cliCommand() + ' ' + report.mode + ' ' + quote(report.target.url) + ' --pages ' + (report.pages?.length ?? 0) +
       (report.target.lang ? ' --lang ' + report.target.lang : '') + ' --fresh --out ' + quote(afterDir),
-      'optbrew compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
+      cliCommand() + ' compare --before ' + quote(paths.json) + ' --after ' + quote(afterDir + '/report.json') + ' --out ' + quote(afterDir + '-compare')));
   }
-  if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
+  if (!gateNote && report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
   if (paths.html) lines.push(t.open + ': ' + paths.html);
   if (paths.pdf) lines.push('PDF: ' + paths.pdf);
   else if (paths.pdf_reason) lines.push(lang === 'ko' ? 'PDF를 만들지 못했습니다(' + paths.pdf_reason + '). Chrome이나 Edge가 있는지 확인하세요.' :
@@ -117,8 +135,12 @@ export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = 
     const list = checks.map(name);
     return label + ' ' + list.length + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
   };
-  const lines = [line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
+  const gate = compareGateNote(comparison, lang);
+  const lines = [...(gate ? ['!! ' + gate] : []), line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
   if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
+  if (comparison.varied_checks?.length) lines.push(lang === 'ko'
+    ? '측정할 때마다 달라질 수 있는 항목(' + comparison.varied_checks.map(name).join(', ') + ')은 고쳐짐·새로 생김에 넣지 않았습니다. 점수 변화가 이 항목 때문일 수 있습니다.'
+    : 'Items that vary between runs (' + comparison.varied_checks.map(name).join(', ') + ') are not counted as fixed or new. The score change may come from them.');
   if (comparison.regression) lines.push(t.worse);
   if (comparison.citations) {
     const c = comparison.citations;

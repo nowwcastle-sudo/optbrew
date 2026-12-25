@@ -13,6 +13,7 @@ import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue } from './judge.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { renderPages } from './render.mjs';
+import { detectEntryGate } from './gate.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
 import { aiReviewFailureNote } from './report/terminal.mjs';
@@ -257,8 +258,29 @@ export async function runAuditPipeline(options = {}) {
       early.catch(() => {});
       prefetched.set(origin, early);
     }
-    const crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
+    let crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
       cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh });
+    // A site whose menu is drawn by script shows no links in its HTML, so the crawl stops at the start page.
+    // Read the links the rendered start page already shows (no clicks, no form posts) and crawl them as seeds:
+    // the same site, robots.txt and page limit apply as for any other link.
+    const renderAllowed = !staticPreview && !hasProxy && config.render && !options.noRender && options.render !== false;
+    if (renderAllowed && crawled.pages.length === 1 && config.maxPages > 1 && isHtml(crawled.pages[0]) && crawled.pages[0].status < 400) {
+      const startPage = crawled.pages[0];
+      const probe = await renderPages({ pages: [startPage], maxRenderPages: 1, tabConcurrency: 1, scope, env,
+        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh }).catch(() => null);
+      const origin = new URL(startPage.url).origin;
+      const paths = [...new Set((probe?.rendered?.[0]?.rendered_links ?? []).flatMap(href => {
+        try {
+          const link = new URL(href);
+          return link.origin === origin ? [link.pathname + link.search] : [];
+        } catch { return []; }
+      }))].filter(path => path !== new URL(startPage.url).pathname).slice(0, 100);
+      if (paths.length) {
+        const again = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve, cas: auditCas,
+          maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: [...(config.seedPaths ?? []), ...paths], fresh });
+        if (again.pages.length > 1) crawled = { ...again, renderedLinkSeeds: again.pages.length - 1 };
+      }
+    }
     const { pages } = crawled;
     stage('crawl');
     if (!pages.length || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
@@ -402,6 +424,9 @@ export async function runAuditPipeline(options = {}) {
       sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
+    // A login form or a bot check as the first screen: the score describes that screen, not the site.
+    const entryGate = staticPreview ? null : detectEntryGate(pages[0], rendered?.rendered?.find(record => record.url === pages[0]?.url));
+    if (entryGate) report.entry_gate = entryGate;
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,

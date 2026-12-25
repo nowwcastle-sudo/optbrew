@@ -7,6 +7,7 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemsOf } from './problems.mjs';
+import { entryGateNote } from './gate-note.mjs';
 
 function viewer() {
   'use strict';
@@ -562,7 +563,7 @@ function viewer() {
       }
       section.append(el('p', ko ? '판정 보류 유형 ' + blocked + '개 · 미확인은 통과가 아닙니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
-      const evidence = el('a', ko ? '공유용 감사 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
+      const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
       evidence.href = './evidence.html';
       section.append(evidence);
       intro.append(section);
@@ -1736,7 +1737,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
-    '</title><style>' + css + '</style></head><body>' + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
+    '</title><style>' + css + '</style></head><body>' + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
     '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }

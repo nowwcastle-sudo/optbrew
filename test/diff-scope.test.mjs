@@ -63,3 +63,16 @@ test('production and preview are not compared, even on the same URL', () => {
   assert.equal(diff.score_comparison, 'different_scope');
   assert.equal(diff.regression, false);
 });
+
+test('Google field data turning to fail with nothing fixed is not a new problem or a regression', () => {
+  const field = { check_id: 'field-cwv-vitals', cluster_id: 'origin', severity: 'P1', affected_urls: [a] };
+  const diff = compareReports(report({ score: 97 }), report({ score: 95, clusters: [field] }));
+  assert.deepEqual(diff.new_clusters, []);
+  assert.deepEqual(diff.varied_checks, ['field-cwv-vitals']);
+  assert.equal(diff.new_p1_count, 0);
+  assert.equal(diff.regression, false);
+  // A real new problem in the same run still counts.
+  const both = compareReports(report({ score: 97 }), report({ score: 94, clusters: [field, finding('P1')] }));
+  assert.equal(both.new_p1_count, 1);
+  assert.equal(both.regression, true);
+});

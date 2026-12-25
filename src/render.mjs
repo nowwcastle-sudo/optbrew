@@ -160,6 +160,7 @@ function installObservers() {
         rendered_dom_chars: parts.join('').replace(/\s+/g, ' ').trim().length,
         rendered_links: Array.from(document.querySelectorAll('a[href]')).slice(0, 10000).map(element => element.href)
           .filter(href => href.length <= 4096 && /^https?:\/\//i.test(href)),
+        password_inputs: document.querySelectorAll('input[type="password" i]').length,
         lcp_ms: lcp, cls,
         lcp_element: lcpElement?.isConnected ? {
           tag: lcpElement.tagName.toLowerCase(),
@@ -254,6 +255,12 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
       await delay(50, undefined, { signal });
       record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
     }
+    // A script-drawn page (a login form, an app shell) can be quiet for 500 ms before it draws anything.
+    // An empty screen gets up to 3 more seconds to draw, so the snapshot is not of a blank page.
+    for (let waited = 0; record && !record.rendered_text?.trim() && waited < 3000; waited += 250) {
+      await delay(250, undefined, { signal });
+      record = await evaluate('globalThis.__optbrewSnapshot?.(true)');
+    }
     if (!record) throw new Error('Chrome snapshot missing');
     let broken_images = [];
     if (brokenImages.size) {
@@ -340,7 +347,8 @@ export async function renderPages({
   const records = await Promise.all(selected.map(async page => {
     if (fresh || !cas || !page.decoded_sha256) return null;
     const cached = await cas.getRender(page.decoded_sha256);
-    return cached ? { ...cached, url: pageUrl(page) } : null;
+    // A record saved by an older version lacks fields the checks now read (login form, broken images): render again.
+    return cached && 'password_inputs' in cached && 'broken_images' in cached ? { ...cached, url: pageUrl(page) } : null;
   }));
   const missing = selected.flatMap((page, index) => records[index] ? [] : [{ page, index }]);
   if (missing.length) {

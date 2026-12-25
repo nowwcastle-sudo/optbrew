@@ -2,6 +2,16 @@
 
 ## 1.3.0
 
+Usability (virtual-user round 3)
+- A site whose menu is drawn by script now gets more than its start page: when the plain crawl finds only the start page, optbrew renders it once and crawls the same-site links already on that screen (no clicks, no form posts; robots.txt, scope and the page limit still apply).
+- When the first screen is a login form or a bot-check (challenge) page, the terminal, report.md and report.html say so first and show the score as "this screen only", not as the site's score.
+- A run with `--only` checks part of the list, so its score is not shown (it could not be compared with a full run's 99.3 → 97.6 and looked like a drop). `optbrew compare` does not count Google field data (which Google may or may not return on a given day) as fixed, new or worse, and says so.
+- Without `--ai`, the terminal says next to the score that 0 content checks ran.
+- The login/bot-check note also opens fixes.md, evidence.html and compare output (a compare of two gated runs says it does not tell whether the site improved), and the bot-check note gives the sentence to send the host. A script-drawn screen that is still blank after 500 ms of quiet gets up to 3 more seconds before the snapshot, so a late login form is not missed.
+- A gated run suggests auditing again after access is allowed (or with the customer address) instead of recheck, compare and cite; an ungated run says fixes.md can be sent as is to whoever built or manages the site.
+- Commands printed for the person to paste start with `npx optbrew` when optbrew was started with npx (a bare `optbrew` was "command not found").
+- Plainer Korean: the report title is 「Optbrew 홈페이지 점검 보고서」 (and 감사 → 점검 in the briefing), terminal problems show [급함]/[보통] instead of [P1]/[P2], and datePublished, lastmod and fetchpriority are explained in words.
+
 First run
 - `--ai codex` (and `optbrew cite` with codex) runs a light, one-shot call: `--ignore-user-config` (no MCP servers, plugins or hooks from config.toml; sign-in still from CODEX_HOME), no project docs, no skills catalog, no app instructions, web search off for the review, and a developer message telling the model to run nothing and ignore standing session instructions. A review batch had used about 47,000 tokens and run past its deadline.
 - The AI review deadline now holds: on Windows the timed-out tool's own process, which ending the shim's tree missed, is ended by its temp-folder argument, and the batch is recorded as failed within 5 seconds even if something keeps the output open. A complete answer written just before the deadline is still used. The deadline per batch is 5 minutes (`OPTBREW_AI_TIMEOUT_S` changes it).
