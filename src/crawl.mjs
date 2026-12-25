@@ -34,6 +34,12 @@ export function templateHref(href) {
   return /\{\{|\}\}|%7B%7B|%7D%7D|\$\{|\$%7B|<%|%3C%/i.test(String(href ?? ''));
 }
 
+// Cloudflare's email obfuscation writes a mail link as /cdn-cgi/l/email-protection#…; a script in the visitor's
+// browser turns it back into the address. Fetched directly it is a 404, but no visitor ever opens it as a page.
+export function emailProtectionHref(href) {
+  return /(?:^|\/)cdn-cgi\/l\/email-protection(?:[?#]|$)/i.test(String(href ?? ''));
+}
+
 const mime = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.css': 'text/css',
@@ -272,7 +278,7 @@ function htmlLinks(html) {
       if (attr[1].toLowerCase() !== 'href') continue;
       const href = decodeEntities(attr[2] ?? attr[3] ?? attr[4] ?? '');
       if (tag[1].toLowerCase() === 'base') base ??= href;
-      else if (!templateHref(href)) hrefs.push(href);
+      else if (!templateHref(href) && !emailProtectionHref(href)) hrefs.push(href);
       break;
     }
   }

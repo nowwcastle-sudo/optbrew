@@ -49,6 +49,9 @@ export function canonicalElsewhere(page, address, pages = []) {
 // An http page whose canonical names the https copy on the same host is the usual move to https, not another site.
 export const httpsUpgrade = (page, target) => page.protocol === 'http:' && target.protocol === 'https:' && sameSite(page, target);
 
+// A canonical naming the www (or bare) spelling of the same host gathers the two spellings onto one address.
+export const wwwPair = (page, target) => page.hostname !== target.hostname && page.protocol === target.protocol && sameSite(page, target);
+
 // A bookmark or share button names the site's home or the page it sits on (addFavorites('Shop','https://shop.com')).
 export function selfOrHome(arg, base) {
   const target = toUrl(arg, base);

@@ -37,6 +37,8 @@ const rubric = [
   'A blank a script fills in for visitors is not loaded content: an empty date or month ("< 년 월 >"), a {{...}} mark,',
   '  or a "no posts" line on a board or calendar whose items are listed nowhere else on the page. Answer unknown for',
   '  anything that depends on it.',
+  'Before calling two statements contradictory, read each whole with the sentence after it: advice that names its own',
+  '  exception ("book a week ahead; if it is urgent, call us") does not contradict what the exception covers (same-day orders).',
   'Tabs or panels shown one at a time (a timetable per route, a menu per day) are separate lists: do not add them up',
   '  or call two of them contradictory.',
   'Images are not shown to you: a photo or file the text mentions is not missing just because you cannot see it.',
@@ -175,9 +177,11 @@ export function settleCounters(html = '') {
 function aiBody(page, drawn, siteChrome) {
   const read = html => fetchedAiText(settleCounters(html), siteChrome);
   const fetched = read(page.html);
+  // A script can change text without adding any (a calendar's month, a date, a price): the drawn page is what
+  // visitors read, so it wins unless the drawing lost most of the page (a cookie wall, a blank error).
   if (drawn?.rendered_html) {
     const body = read(drawn.rendered_html);
-    return normalize(body).length > normalize(fetched).length + 20 ? body : fetched;
+    return normalize(body).length >= normalize(fetched).length * 0.8 ? body : fetched;
   }
   const text = drawn?.rendered_text?.trim();
   return text && normalize(text).length > normalize(fetched).length * 1.2 ? text : fetched;

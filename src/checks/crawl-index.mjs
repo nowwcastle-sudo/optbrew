@@ -1,7 +1,7 @@
-import { normalizeUrl, templateHref } from '../crawl.mjs';
+import { emailProtectionHref, normalizeUrl, templateHref } from '../crawl.mjs';
 import { anchorTexts, canonicalLink, htmlElements, metaTags } from '../html.mjs';
 import { evaluateRobotsMatrix, parseRobotsDoc } from './robots.mjs';
-import { canonicalToHome, challengeBody, httpsUpgrade, selfOrHome, unreachable } from './page-context.mjs';
+import { canonicalToHome, challengeBody, httpsUpgrade, selfOrHome, unreachable, wwwPair } from './page-context.mjs';
 
 export const pageUrl = page => page.url ?? page.final_url ?? page.normalized_url;
 export const safeUrl = (value, base) => {
@@ -142,6 +142,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     for (const link of anchorTexts(page.html, url)) {
       const raw = (link.url ?? link.href).replace(/[\t\r\n]/g, '');
       if (templateHref(link.href) || templateHref(raw)) { scriptBuiltLinks = true; continue; }
+      if (emailProtectionHref(raw)) continue;
       if (/^javascript:/i.test(raw)) {
         // A javascript: href is a button for visitors (menus, tabs, a vCard download, "more"): it works and is not broken.
         // Only a script call that carries a page address (goPage('/news')) hides a page from search crawlers.
@@ -270,7 +271,7 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const target = safeUrl(canonical);
     const canonicalPage = target && index.get(normalizeUrl(target));
     const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
-      target.origin !== url.origin && !httpsUpgrade(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
+      target.origin !== url.origin && !httpsUpgrade(url, target) && !wwwPair(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
         canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' :
           canonicalToHome(page, pageUrl(page), pages) ? 'canonical_to_home' : null;
     // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
@@ -292,7 +293,8 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
         .map(({ targets, ...issue }) => issue);
       if (orphan) issues.push({ reason: 'orphan_sitemap_page', href: key });
       // javascript: links still work for visitors; only links that lead nowhere are broken.
-      const scriptOnly = issues.length && issues.every(issue => ['javascript_link', 'malformed_link'].includes(issue.reason));
+      // A page reached only through the sitemap still opens: a missing link is an improvement, not a broken path.
+      const scriptOnly = issues.length && issues.every(issue => ['javascript_link', 'malformed_link', 'orphan_sitemap_page'].includes(issue.reason));
       add('internal-links-healthy', page, issues.length ? 'fail' : 'pass', issues[0]?.reason,
         issues.length ? { issues } : null, scriptOnly ? { severity: 'P2' } : undefined);
     }
