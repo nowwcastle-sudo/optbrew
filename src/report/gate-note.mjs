@@ -62,3 +62,16 @@ export function compareGateNote(comparison, lang = 'en') {
     ? '비교한 검사의 첫 화면이 ' + (gate.kind === 'login' ? '로그인 창' : '봇 확인 화면') + '이었습니다. 이 비교는 그 화면끼리의 비교이며 사이트가 나아졌는지 알려 주지 않습니다.'
     : 'A compared run only saw a ' + (gate.kind === 'login' ? 'login form' : 'bot check') + '. This compares those screens and does not tell whether the site improved.';
 }
+
+// What fixing the first problems is worth, said the same way in the terminal, report.md, fixes.md and report.html.
+// Nothing when the score is not shown (a partial run or a login/bot-check first screen) or the numbers are not plain.
+export function ifFixedNote(report, lang = 'en') {
+  const fixed = report.if_fixed;
+  const before = report.planes?.plane1_technical?.score;
+  const after = fixed?.technical_score;
+  const count = Array.isArray(fixed?.problems) ? fixed.problems.length : 0;
+  if (report.entry_gate || partialRunNote(report) || !count || !Number.isFinite(before) || !Number.isFinite(after) || after <= before) return null;
+  return lang === 'ko'
+    ? '먼저 볼 문제 ' + count + '개(1~' + count + '번)를 고치면 이 검사의 기술 점수가 ' + before + '점에서 ' + after + '점이 됩니다(같은 계산식으로 다시 매긴 값). 검색 순위나 AI 인용이 그만큼 오른다는 뜻은 아닙니다.'
+    : 'Fixing the first ' + count + ' problems (1–' + count + ') takes this audit\'s technical score from ' + before + ' to ' + after + ' (same formula, recomputed). It does not promise higher rankings or AI citations.';
+}

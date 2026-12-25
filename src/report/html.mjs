@@ -7,7 +7,7 @@ import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, partialRunNote } from './gate-note.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
 
 function viewer() {
   'use strict';
@@ -16,7 +16,6 @@ function viewer() {
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
   const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
-  const priorityRank={P0:0,P1:1,P2:2,info:3};
   // report.clusters here are problems, already in the order the terminal and fixes.md use.
   const fixes = [...report.clusters];
   const dashboardLabels = {
@@ -540,11 +539,8 @@ function viewer() {
       const findings = report.diagnostic_evidence.observations ?? [];
       const blocked = new Set(findings.filter(row => row.status === 'unknown' || row.status === 'partial')
         .map(row => row.check_id)).size;
-      const priority = { P0: 0, P1: 1, P2: 2, info: 3 };
-      const known = [...(report.clusters ?? [])].sort((a,b) =>
-        (priority[a.severity] ?? 3) - (priority[b.severity] ?? 3) ||
-        (b.affected_urls?.length ?? 0) - (a.affected_urls?.length ?? 0) ||
-        String(a.check_id).localeCompare(String(b.check_id)));
+      // report.clusters are problems in the terminal's order, so the first one here is the terminal's first.
+      const known = [...(report.clusters ?? [])];
       // A gated run checked a login or bot-check screen: its findings are not the site's priority.
       const highest = report.entry_gate ? null : known[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
@@ -561,6 +557,7 @@ function viewer() {
         });
         action.className = 'action-brief-link';
         section.append(action);
+        if (report.if_fixed_note?.[lang]) section.append(el('p', report.if_fixed_note[lang]));
       }
       section.append(el('p', ko ? '아직 확인하지 못한 검사 ' + blocked + '종류 · 확인하지 못한 것은 통과로 치지 않습니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
@@ -1244,7 +1241,7 @@ function fallback(report, m, lang) {
     '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
     '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : m[report.ship_readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
-    '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (clusters ||
+    '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (report.if_fixed_note?.[lang] ? '<p>' + esc(report.if_fixed_note[lang]) + '</p>' : '') + (clusters ||
       '<p>' + esc(m.noFindings) + '</p>') + '</section></div></noscript>';
 }
 
@@ -1750,7 +1747,9 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
       varied.map(check => (l === 'ko' ? ko : en).checks?.[check]?.[0] ?? check).join(', ') : null,
   ].filter(Boolean)])) } : report.diff;
   // A gated run checked a login or bot-check screen: show no fix list for it.
+  const worth = { ko: ifFixedNote(report, 'ko'), en: ifFixedNote(report, 'en') };
   const view = { ...report, planes, diff, clusters: report.entry_gate ? [] : problems,
+    ...(worth.en && { if_fixed_note: worth }),
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
   const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +

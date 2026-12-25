@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fixExample, fixFile, hostNote, isHostSetting } from './fix-examples.mjs';
 import { problemChanges, problemsOf } from './problems.mjs';
-import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, partialRunNote } from './gate-note.mjs';
+import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, partialRunNote } from './gate-note.mjs';
 import { join } from 'node:path';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
@@ -196,6 +196,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     lines.push((index + 1) + '. **' + m.severities[problem.severity] + '** — ' + checkTitle(problem,m) + ' — ' + checkSummary(problem,m,lang) +
       ' (' + (lang === 'ko' ? m.affected + ' ' + urls.length + '개' : urls.length + ' ' + m.affected) + samples + ')');
   }
+  if (ifFixedNote(report, lang)) lines.push('', '> ' + ifFixedNote(report, lang));
   const exclusions = report.search_exclusions ?? [];
   if (exclusions.length) {
     lines.push('', '## ' + m.searchExclusions + ' (' + exclusions.length + ')', '', m.searchExclusionsIntro, '',
@@ -259,6 +260,7 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
       'Same order as "Look at these first" in the terminal: important (P1) before improvement (P2), and within a level what you can fix in the pages before hosting settings.', '',
     ...([ko ? '이 파일은 홈페이지를 만든 업체나 관리 업체에 그대로 보내도 됩니다. 문제마다 고칠 곳과 고친 뒤 확인하는 명령이 있습니다.' :
       'You can send this file as is to whoever built or manages the site. Each problem says what to change and how to check it.', ''])];
+  if (ifFixedNote(report, lang)) lines.push('> ' + ifFixedNote(report, lang), '');
   for (const [index, problem] of problems.entries()) {
     const urls = problem.affected_urls;
     lines.push('### ' + (index + 1) + '. ' + checkTitle(problem,m) + ' — ' + m.severities[problem.severity], '', checkSummary(problem,m,lang), '');
