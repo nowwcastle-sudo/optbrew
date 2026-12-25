@@ -82,8 +82,8 @@ export async function readGooglePerformance({ binding, start, end, collected_at 
     throw new TypeError('Invalid bound property or timezone');
   }
   const template = {
-    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : 'core-web-stream-host-calendar-v1',
-    grain: 'window', filters: { surface: gsc ? 'web' : 'core', ...(gsc && {segment_code:property.startsWith('sc-domain:')?'gsc-domain':'gsc-url-prefix'}), ...(gaFilter&&{segment_code:'web-'+createHash('sha256').update(JSON.stringify([binding.host,binding.streamId])).digest('hex')}) }, attribution: gsc ? 'platform' : 'provider_session',
+    provider, account: binding.account, asset: binding.asset, definition: gsc ? 'web-property-final-days-v2' : binding.pagePath ? 'core-web-stream-exact-page-v1' : 'core-web-stream-host-calendar-v1',
+    grain: 'window', filters: { surface: gsc ? 'web' : 'core', ...(gsc && {segment_code:property.startsWith('sc-domain:')?'gsc-domain':'gsc-url-prefix'}), ...(gaFilter&&{segment_code:'web-'+createHash('sha256').update(JSON.stringify([binding.host,binding.streamId,...(binding.pagePath?[binding.pagePath]:[])])).digest('hex')}) }, attribution: gsc ? 'platform' : 'provider_session',
     start, end, timezone: binding.timezone, unit: 'count', currency: null, source: 'api', collected_at,
   };
   const make = (values, state, coverage) => type.metrics.map((metric, index) => normalizeMetricRow({

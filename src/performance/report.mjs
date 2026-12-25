@@ -110,7 +110,7 @@ export function renderPerformanceHtml(rows, lang = 'en', pages = null) {
         operatorOnly && row.state === 'confirmed_zero' ? labels.providedZero : (labels[row.state] ?? labels.unknown);
       const status = [reportedState, (provisional || referenceOnly) ? labels.skipCompare : null].filter(Boolean).join(' · ');
       const propertyScope=d.filters.segment_code==='gsc-domain'?(lang==='ko'?'도메인 전체 집계':'Domain property total'):d.filters.segment_code==='gsc-url-prefix'?(lang==='ko'?'URL 접두어 집계':'URL-prefix property total'):labels.propertyTotal;
-      const gaScope=d.definition==='core-web-stream-host-calendar-v1'?(lang==='ko'?'선택 웹 스트림·전체 호스트 활동 기준 (개별 경로·방문자 수 아님)':'Selected web stream and entire host activity (not path-specific or unique visitors)'):(lang==='ko'?'GA4 속성 전체 집계 (개별 사이트 지표 아님)':'GA4 property total (not isolated website metrics)');
+      const gaScope=d.definition==='core-web-stream-exact-page-v1'?(lang==='ko'?'선택 웹 스트림·지정 페이지 활동 기준 (하위 페이지 미포함)':'Selected web stream and exact page activity (descendant pages excluded)'):d.definition==='core-web-stream-host-calendar-v1'?(lang==='ko'?'선택 웹 스트림·전체 호스트 활동 기준 (개별 경로·방문자 수 아님)':'Selected web stream and entire host activity (not path-specific or unique visitors)'):(lang==='ko'?'GA4 속성 전체 집계 (개별 사이트 지표 아님)':'GA4 property total (not isolated website metrics)');
       const method = d.provider === 'google-search-console' ? propertyScope + ' · ' + cohort : d.provider==='google-analytics'?gaScope+' · '+cohort:cohort;
       const proofRows = row.proofs.map(proof => {
         const stamp = typeof proof.collected_at === 'string' &&

@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {GoogleConsentTimeoutError} from './google-desktop-oauth.mjs';
-import {gaScopeFilter,validPublicHost} from './google-property-selection.mjs';
+import {gaScopeFilter,validAnalyticsPath,validPublicHost} from './google-property-selection.mjs';
 import {analyticsTopPagesBody} from './google-readonly.mjs';
 const LIMIT = 1_000_000;
 const scopes = {
@@ -128,10 +128,11 @@ export async function readMatchingAnalyticsStreams({grant,target,fetcher=globalT
     !Number.isFinite(Date.parse(grant.expiresAt))||Date.parse(grant.expiresAt)<=Date.now()||
     typeof grant.accessToken!=='string'||!/^[\x21-\x7e]{10,8192}$/.test(grant.accessToken))throw new Error('Read-only Google grant or site unavailable');
  const host=url.hostname.toLowerCase();
- if(!validPublicHost(host)||url.pathname!=='/'||url.port)throw new TypeError('Analytics site selection requires root website host');
+ const pagePath=url.pathname==='/'?undefined:url.pathname;
+ if(!validPublicHost(host)||(pagePath&&!validAnalyticsPath(pagePath))||url.port)throw new TypeError('Analytics site selection requires an exact canonical website page');
  const deadline=Date.now()+60_000;let requests=0;
  const get=async(path,params)=>{
-  if(Date.now()>=deadline||++requests>100)throw new Error('Analytics metadata discovery exceeded safe limit; use narrower explicit binding or official export');
+  if(Date.now()>=deadline||++requests>100)throw new Error('Analytics metadata discovery exceeded safe limit; use an official aggregate export for offline reporting');
   const endpoint=new URL('https://analyticsadmin.googleapis.com/v1beta/'+path);
   for(const [key,value] of Object.entries(params))endpoint.searchParams.set(key,value);
   try{return await parseJson(await fetcher(endpoint.href,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),
@@ -157,7 +158,7 @@ export async function readMatchingAnalyticsStreams({grant,target,fetcher=globalT
   const streams=await pages(property+'/dataStreams','dataStreams','dataStreams(name,type,displayName,webStreamData(defaultUri))');
   const found=streams.filter(s=>{
    const uri=URL.parse(s?.webStreamData?.defaultUri);
-   return s?.type==='WEB_DATA_STREAM'&&uri&&['http:','https:'].includes(uri.protocol)&&!uri.username&&!uri.password&&!uri.port&&!uri.search&&!uri.hash&&uri.pathname==='/'&&uri.hostname===host&&
+   return s?.type==='WEB_DATA_STREAM'&&uri&&['http:','https:'].includes(uri.protocol)&&!uri.username&&!uri.password&&!uri.port&&!uri.search&&!uri.hash&&uri.pathname===url.pathname&&uri.hostname===host&&(!pagePath||uri.origin===url.origin)&&
     typeof s.name==='string'&&s.name.startsWith(property+'/dataStreams/')&&/^[1-9]\d{0,19}$/.test(s.name.slice(property.length+13));
   });
   if(!found.length)continue;
@@ -165,7 +166,7 @@ export async function readMatchingAnalyticsStreams({grant,target,fetcher=globalT
   if(metadata.name!==property||typeof metadata.timeZone!=='string')throw new Error('Unverified Analytics property time zone');
   try{new Intl.DateTimeFormat('en',{timeZone:metadata.timeZone});}catch{throw new Error('Unverified Analytics property time zone');}
   const safeName=v=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,120):'';
-  for(const stream of found)matches.push({property,streamId:stream.name.split('/').at(-1),host,timezone:metadata.timeZone,...(safeName(metadata.displayName)&&{propertyName:safeName(metadata.displayName)}),...(safeName(stream.displayName)&&{streamName:safeName(stream.displayName)})});
+  for(const stream of found)matches.push({property,streamId:stream.name.split('/').at(-1),host,...(pagePath&&{pagePath}),timezone:metadata.timeZone,...(safeName(metadata.displayName)&&{propertyName:safeName(metadata.displayName)}),...(safeName(stream.displayName)&&{streamName:safeName(stream.displayName)})});
  }
  return matches;
 }
