@@ -10,7 +10,7 @@
 //   - language versions of one page (/zh-cn/ and /zh-tw/) are one page in two languages, not two pages with one title.
 // Network trouble (no answer, retried) is settled when the page is fetched and in crawl-index: it is unknown, not broken.
 import { normalizeUrl } from '../crawl.mjs';
-import { htmlElements, titleText } from '../html.mjs';
+import { headingOutline, htmlElements, titleText } from '../html.mjs';
 import { INDEX_ONLY_CHECKS, INTENTIONAL_NOINDEX, indexingDirectives, isHtml, pageUrl } from './crawl-index.mjs';
 import { adminLogin, canonicalElsewhere, languageVersions, loginPage } from './page-context.mjs';
 
@@ -37,15 +37,59 @@ const aliasFinding = row => (row.check_id === 'title-present-unique' && row.reas
     .every(issue => issue.reason === 'hreflang_self_reference_missing'));
 
 // Returns the checks to score and report, and the findings moved to the "check by eye" list.
-export function applyFindingGate(checks, pages) {
-  const gated = gateRows(checks, pages);
+export function applyFindingGate(checks, pages, rendered) {
+  const screen = screenView(pages, rendered);
+  const gated = gateRows(checks, pages).map(row => row.status === 'fail' ? screenGate(row, screen) : row);
   const review = [];
   const kept = gated.map(row => {
-    if (row.status !== 'fail' || !reviewOnly(row)) return row;
+    if (row.status !== 'fail' || !(reviewOnly(row) || row.screen === 'unconfirmed')) return row;
     review.push({ ...row, status: 'unknown', review: true });
     return exempt(row, 'moved_to_review');
   });
   return { checks: kept, review };
+}
+
+// What a visitor sees on the page (its headings, its links) is what the browser drew, not the HTML the server sent:
+// a site built by scripts sends an empty shell. A finding about such a thing stands only when the drawn page shows it.
+// Pages the browser did not draw (only a sample is drawn) borrow the answer from the drawn ones: when every drawn page
+// showed what its HTML said, the HTML is the page; when a drawn page showed something its HTML lacked, an undrawn page's
+// HTML says nothing certain, and the finding goes to the "check by eye" list. No drawn page at all: the same.
+const SCREEN_REASONS = Object.freeze({ 'heading-h1-structure': ['h1_count'], 'internal-links-healthy': ['orphan_sitemap_page'] });
+
+function screenView(pages, rendered) {
+  const drawn = new Map();
+  for (const row of [...(rendered?.rendered ?? []), ...(rendered?.ai_rendered ?? [])]) {
+    if (!row?.url || typeof row.rendered_html !== 'string') continue;
+    try { drawn.set(normalizeUrl(row.url), row); } catch { /* not an address */ }
+  }
+  const key = value => { try { return normalizeUrl(value); } catch { return null; } };
+  const staticPage = new Map(pages.filter(page => page.html && isHtml(page)).map(page => [key(pageUrl(page)), page]));
+  const h1 = html => headingOutline(html).some(heading => heading.level === 1);
+  const staticLinks = new Set(), drawnLinks = new Set();
+  let headingsAdded = false;
+  for (const [at, row] of drawn) {
+    const page = staticPage.get(at);
+    if (page && !h1(page.html) && h1(row.rendered_html)) headingsAdded = true;
+    // A page's link to itself is no way in.
+    for (const href of row.rendered_links ?? []) { const target = key(href); if (target && target !== at) drawnLinks.add(target); }
+    if (page) for (const link of htmlElements(page.html, 'a')) {
+      try { const target = key(new URL(link.href ?? '', pageUrl(page))); if (target && target !== at) staticLinks.add(target); } catch { /* skip */ }
+    }
+  }
+  const linksAdded = [...drawnLinks].some(target => !staticLinks.has(target));
+  return { drawn, h1, headingsAdded, linksAdded, drawnLinks };
+}
+
+function screenGate(row, screen) {
+  if (!(SCREEN_REASONS[row.check_id] ?? []).includes(row.reason)) return row;
+  const own = screen.drawn.get(row.normalized_url);
+  if (row.check_id === 'heading-h1-structure') {
+    if (own) return screen.h1(own.rendered_html) ? exempt(row, 'drawn_page_has_h1') : row;
+    return screen.drawn.size && !screen.headingsAdded ? row : { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
+  }
+  // A page the sitemap lists that no fetched page links to: a link the drawn menu holds is a link.
+  if (screen.drawnLinks.has(row.normalized_url)) return exempt(row, 'drawn_page_links_here');
+  return screen.drawn.size && !screen.linksAdded ? row : { ...row, screen: 'unconfirmed', review_note: 'screen_unconfirmed' };
 }
 
 // What a customer never sees: https stays, since a password sent over plain http is a real risk wherever it is typed.

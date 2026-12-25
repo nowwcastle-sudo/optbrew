@@ -26,7 +26,16 @@ export function snippetDirectives(page) {
 const ARTICLE_TYPES = new Set(['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'Report', 'ScholarlyArticle']);
 const isoDate = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
-export function articleDateIssues(html, now = Date.now()) {
+// An article node whose address names another page (a newspaper story the page cites, or one entry of a list of posts
+// that each carry their own dates) is not this page's article: its dates are that page's business.
+const samePage = (a, b) => {
+  const key = value => { const url = new URL(value); return url.host.replace(/^www\./, '') + url.pathname.replace(/\/(?:index\.\w+)?$/, '') + url.search; };
+  try { return key(a) === key(b); } catch { return true; }
+};
+const nodeAddress = node => [node.url, node.mainEntityOfPage?.['@id'] ?? node.mainEntityOfPage, node['@id']]
+  .flat().find(value => typeof value === 'string' && /^https?:\/\//i.test(value));
+
+export function articleDateIssues(html, now = Date.now(), pageAddress = null) {
   const issues = [];
   let articles = 0;
   for (const block of jsonLdBlocks(html)) {
@@ -35,6 +44,8 @@ export function articleDateIssues(html, now = Date.now()) {
     for (const node of schemaNodes(data)) {
       const types = [node['@type']].flat().filter(value => typeof value === 'string').map(value => value.split(/[/#]/).at(-1));
       if (!types.some(type => ARTICLE_TYPES.has(type))) continue;
+      const address = nodeAddress(node);
+      if (pageAddress && address && !samePage(address.split('#')[0], pageAddress)) continue;
       articles += 1;
       const parse = field => {
         const raw = [node[field]].flat().find(value => typeof value === 'string');
@@ -236,7 +247,7 @@ export function pageSignalChecks({ pages, sitemaps, enabled, now }) {
       add('ai-snippet-allowed', page, issue, issue?.reason === 'snippet_too_short' ? { severity: 'P2' } : undefined);
     }
     if (enabled('content-dates-present')) {
-      const { articles, issues } = articleDateIssues(page.html, now);
+      const { articles, issues } = articleDateIssues(page.html, now, page.final_url ?? pageUrl(page));
       if (articles) {
         const serious = issues.find(issue => issue.reason !== 'date_modified_missing');
         add('content-dates-present', page, issues.length ? { reason: (serious ?? issues[0]).reason, issues } : null);

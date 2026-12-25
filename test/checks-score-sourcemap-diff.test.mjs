@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { drawnAsServed } from './helpers/drawn.mjs';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { createCas, sha256 } from '../src/cas.mjs';
 import { CHECK_CATALOG, runAllChecks } from '../src/checks/index.mjs';
@@ -138,7 +139,7 @@ test('crawl checks use collection records, both indexing channels, resource robo
   ];
   const audit = await runAllChecks({ pages, skipped: [{ url: absolute('/loop'), reason: 'redirect limit exceeded' }],
     robots: robots(text), sitemaps: [{ url: absolute('/sitemap.xml'), status: 200, valid: false }], config: defaults,
-    discoveredCount: pages.length + 1 });
+    discoveredCount: pages.length + 1, rendered: drawnAsServed(pages) });
   assert.equal(find(audit, 'http-status-ok', '/gone').status, 'fail');
   assert.equal(find(audit, 'http-status-ok', '/loop').reason, 'fetch_failed');
   assert.equal(find(audit, 'redirect-chain-clean', '/loop').reason, 'redirect_loop');

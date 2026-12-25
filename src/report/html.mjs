@@ -863,12 +863,13 @@ function viewer() {
     const anomalies = report.sieve_anomalies ?? [];
     if (anomalies.length) {
       const sieve = el('details', null, 'sieve-panel');
-      const rows = anomalies.map(({ reason, url, evidence }) => {
+      const rows = anomalies.map(({ reason, url, evidence, review_note, review_why }) => {
         const { field, observed, expected, rawChars, renderedChars } = evidence ?? {};
         let detail = m.unknown;
         if (field != null && observed != null && expected != null) detail = field + ' · ' + observed + ' ≠ ' + expected;
         else if (rawChars != null && renderedChars != null) detail = rawChars + ' → ' + renderedChars;
         else if (evidence != null) detail = typeof evidence === 'object' ? JSON.stringify(evidence) : evidence;
+        if (review_note && m.reviewNotes?.[review_note]) detail = m.reviewNotes[review_note] + (review_why ? ': ' + review_why : '') + ' · ' + detail;
         return [m.reasons[reason] ?? reason, link(url), detail];
       });
       sieve.append(el('summary', m.sieve + ' (' + anomalies.length + ')'), table([m.reason, ui.url, ui.evidence], rows));
@@ -1739,7 +1740,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const m = initialLang === 'ko' ? ko : en;
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
   const howFor = (id, l, page, missing, fix) => isHostSetting(id, fix) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + hostNote(l)
-    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language }) : null;
+    : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell }) : null;
   // The page shows one card per problem: fix records of one check (one per page template) are merged,
   // so the count and the order match the terminal and fixes.md. report.json keeps every record.
   const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,

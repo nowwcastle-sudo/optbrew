@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { scriptShell } from '../checks/page-context.mjs';
 import { INTENTIONAL_NOINDEX } from '../checks/crawl-index.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -188,6 +189,21 @@ function buildPrivateBrokenImages(checks) {
   return rows.slice(0, 100);
 }
 
+// The example page's HTML is a script shell that other pages serve too (a single-page app): a line pasted into it
+// lands on every one of those pages. The same page under two spellings (/terms and /terms.html, / and /index.html,
+// a list with a query) is one page, not a shared shell, so at least three different paths must share it.
+function sharedShell(pages, url) {
+  if (!url) return false;
+  const own = pages.find(page => [page.url, page.final_url, page.normalized_url].includes(url));
+  const body = own?.decoded_sha256 ?? own?.html;
+  if (!body || !scriptShell(own)) return false;
+  const path = page => {
+    try { return new URL(page.url ?? page.final_url ?? page.normalized_url).pathname.replace(/\/(?:index)?(?:\.\w+)?$/, '').replace(/\.html?$/, ''); }
+    catch { return null; }
+  };
+  return new Set(pages.filter(page => (page.decoded_sha256 ?? page.html) === body && (page.status ?? 200) < 400).map(path)).size >= 3;
+}
+
 // The language the example page (the first listed) is written in, so its <html lang> example is that page's own.
 function exampleLanguage(checks, urls = []) {
   const row = checks.find(item => item.check_id === 'html-lang-declared' && item.status === 'fail' &&
@@ -237,6 +253,7 @@ export function buildReportJson({
       ...(check_id === 'naver-og-complete' && ogMissing(checks).length ? ogTags(checks, affected_urls) : {}),
       ...(check_id === 'http-status-ok' && staleSitemapOnly(checks) ? { fix_place: 'sitemap' } : {}),
       ...(check_id === 'html-lang-declared' ? exampleLanguage(checks, affected_urls) : {}),
+      ...(['canonical-consistent', 'naver-og-complete'].includes(check_id) && sharedShell(pages, example_url) ? { shared_shell: true } : {}),
       ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
         item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),

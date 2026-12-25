@@ -402,7 +402,7 @@ export async function renderPages({
 
   const records = await Promise.all(selected.map(async page => {
     if (fresh || !cas || !page.decoded_sha256) return null;
-    const cached = await cas.getRender(page.decoded_sha256);
+    const cached = await cas.getRender(page.decoded_sha256, undefined, pageUrl(page));
     // A record saved by an older version lacks fields the checks now read (login form, broken images): render again.
     return cached && 'password_inputs' in cached && 'broken_images' in cached ? { ...cached, url: pageUrl(page) } : null;
   }));
@@ -448,7 +448,7 @@ export async function renderPages({
           const { page, index } = missing[cursor++];
           try {
             records[index] = await renderOne(cdp, page, { scope: runScope, transport, resolve, timeoutMs, checkRobots });
-            if (cas && page.decoded_sha256) await cas.putRender(records[index]);
+            if (cas && page.decoded_sha256) await cas.putRender({ ...records[index], url: pageUrl(page) });
           } catch {
             records[index] ??= null;
           }

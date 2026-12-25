@@ -64,13 +64,34 @@ const LANG_EXAMPLE = {
   en: code => '<html lang="' + code + '"> (the code of the language this page is written in: en, ko, ja, zh-CN…)',
 };
 
-export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language } = {}) {
+// A site whose every page is one HTML file that scripts fill (a single-page app) has one place to paste into: a line
+// naming one address there names it on every page, so every page would point at that one page. The owner is told to
+// have each page carry its own address instead.
+const SHARED_SHELL = {
+  ko: '이 사이트는 모든 쪽이 HTML 한 장을 함께 씁니다. 주소가 든 줄을 그 HTML에 붙이면 모든 쪽이 한 주소를 가리킵니다. 쪽마다 자기 주소가 들어가도록 제작 도구의 쪽별 설정이나 쪽을 그리는 스크립트에서 넣으세요 (이 쪽의 주소: {page})',
+  en: 'Every page of this site shares one HTML file. A line with an address pasted there names that address on every page. Have each page carry its own address, in the builder\'s per-page settings or the script that draws the page (this page: {page})',
+};
+const ADDRESS_TAGS = { 'canonical-consistent': true, 'naver-og-complete': 'og:url' };
+
+export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell } = {}) {
   if (checkId === 'html-lang-declared' && language) return LANG_EXAMPLE[lang === 'ko' ? 'ko' : 'en'](language === 'zh' ? 'zh-CN' : language);
+  const shell = sharedShell && ADDRESS_TAGS[checkId] ? SHARED_SHELL[lang === 'ko' ? 'ko' : 'en'] : null;
+  if (shell && checkId === 'canonical-consistent') return fillAddress(shell, page, lang);
+  if (shell) {
+    const own = OG_TAGS[lang === 'ko' ? 'ko' : 'en'];
+    const keys = (missing?.length ? missing : ['og:title', 'og:description', 'og:url', 'og:image']).filter(key => own[key]);
+    const rest = keys.filter(key => key !== 'og:url').map(key => own[key]).join(' ');
+    return fillAddress((rest ? rest + ' · ' : '') + (keys.includes('og:url') ? 'og:url — ' + shell : ''), page, lang).replace(/ · $/, '');
+  }
   const tags = checkId === 'naver-og-complete' && missing?.length ? OG_TAGS[lang === 'ko' ? 'ko' : 'en'] : null;
   const text = tags && missing.every(key => tags[key]) ? missing.map(key => tags[key]).join(' ')
     : checkId === 'robots-has-sitemap' && noSitemap ? NO_SITEMAP[lang === 'ko' ? 'ko' : 'en']
     : (lang === 'ko' ? EXAMPLES[checkId] : EXAMPLES_EN[checkId] ?? EXAMPLES[checkId]) ?? null;
   if (!text) return null;
+  return fillAddress(text, page, lang);
+}
+
+function fillAddress(text, page, lang) {
   let url = null;
   try { url = page ? new URL(page) : null; } catch {}
   const local = !url || !/^https?:$/.test(url.protocol) || LOCAL.test(url.hostname);

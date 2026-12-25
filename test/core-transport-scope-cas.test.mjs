@@ -360,6 +360,11 @@ test('CAS records exact paths, key escaping, TTL, integrity, separate modes, and
   const render = { decoded_sha256, rendered_text: 'rendered' };
   await cas.putRender(render);
   assert.deepEqual(await cas.getRender(decoded_sha256), render);
+  // Two addresses that serve one script shell draw different pages: each keeps its own drawn page.
+  await cas.putRender({ decoded_sha256, url: url + 'a', rendered_text: 'page a' });
+  await cas.putRender({ decoded_sha256, url: url + 'b', rendered_text: 'page b' });
+  assert.equal((await cas.getRender(decoded_sha256, undefined, url + 'a')).rendered_text, 'page a');
+  assert.equal((await cas.getRender(decoded_sha256, undefined, url + 'b')).rendered_text, 'page b');
   const judgment = { decoded_sha256, family_id: 'a|b', eval_version: '1.0.0', model_id: 'c',
     prompt_hash: 'p', site_chrome_hash: 'q', slice_hash: 'r' };
   const judgeKey = await cas.putJudgment(judgment);

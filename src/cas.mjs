@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export const renderKey = (hash, url) => url ? sha256(hash + '|' + url) : hash;
 const hex = /^[a-f0-9]{64}$/;
 const safeId = /^[A-Za-z0-9_-]{1,128}$/;
 const escPipe = value => String(value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
@@ -108,8 +109,10 @@ export function createCas({ cacheDir = '.optbrew', fresh = false } = {}) {
         decoded_sha256, decoded_encoding, capability, fetched_at, ttl_sec,
       });
     },
-    getRender: (hash, options) => read(pathFor('render', hash), options),
-    putRender: record => put('render', record.decoded_sha256, record),
+    // Pages that share one delivered HTML (a script-built site serves the same shell at every address) draw
+    // differently per address, so a drawn page is kept under its address as well as its HTML.
+    getRender: (hash, options, url) => read(pathFor('render', renderKey(hash, url)), options),
+    putRender: record => put('render', renderKey(record.decoded_sha256, record.url), record),
     getJudgment: (key, options) => read(pathFor('judge', typeof key === 'string' ? key : judgmentKey(key)), options),
     putJudgment: record => put('judge', judgmentKey(record), record),
     getRun: (id, options) => read(pathFor('runs', id), options),
