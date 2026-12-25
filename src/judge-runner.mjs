@@ -73,12 +73,13 @@ const CMD_META = /[()\][%!^"`<>&|;, *?]/g;
 
 // Quote one argument for cmd.exe running a .cmd/.bat shim (the cross-spawn rules): backslashes before a quote
 // are doubled, the quote is escaped for the C runtime, the whole is quoted, and every cmd.exe metacharacter is
-// escaped with ^ so that no part of it can start another command.
+// escaped with ^ so that no part of it can start another command. The escaping is done twice: cmd.exe reads the
+// line once, then reads the arguments again when the shim's %* hands them on.
 export function cmdQuote(arg) {
   const text = String(arg);
   if (/[\r\n\0]/.test(text)) throw new Error('An argument for the Windows command shell cannot contain a line break.');
   const quoted = '"' + text.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1') + '"';
-  return quoted.replace(CMD_META, '^$&');
+  return quoted.replace(CMD_META, '^$&').replace(CMD_META, '^$&');
 }
 
 // How to start a command without handing arguments to a shell: an .exe starts directly; a .cmd/.bat shim

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { endProfileProcesses } from './chrome-cleanup.mjs';
 import { accessSync, constants, statSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -385,6 +386,7 @@ export async function renderPages({
         child?.stderr?.destroy?.();
         cdp?.close();
         if (proxy?.listening) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
+        await endProfileProcesses(profile);
         await removeProfile(profile);
       }
     }

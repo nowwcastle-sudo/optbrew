@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { endProfileProcesses } from '../chrome-cleanup.mjs';
 import { findChromePath } from '../render.mjs';
 
 // Prints the finished report.html to report.pdf with the local Chrome. The page is a local file and Chrome gets no
@@ -29,6 +30,7 @@ export async function writeReportPdf(outDir, { env = process.env, timeoutMs = 60
     const size = await stat(target).then(info => info.size, () => 0);
     return size > 0 ? { path: target, reason: null } : { path: null, reason: code === 0 ? 'pdf_empty' : 'pdf_failed' };
   } finally {
+    await endProfileProcesses(profile);
     await rm(profile, { recursive: true, force: true }).catch(() => {});
   }
 }
