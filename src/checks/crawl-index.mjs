@@ -248,10 +248,11 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   if (robots?.status === 200) {
     const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
     const observed = sitemaps.filter(sitemap => directives.includes(safeUrl(sitemap.url)?.href));
-    const failed = !directives.length || observed.some(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    const broken = observed.filter(sitemap => sitemap.status >= 400 || sitemap.valid === false);
+    const failed = !directives.length || broken.length > 0;
     add('robots-has-sitemap', pages[0], failed ? 'fail' : observed.length ? 'pass' : 'unknown',
       !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
-      { directives });
+      { directives, broken: broken.slice(0, 5).map(({ url, status, error }) => ({ url, status, ...(error && { error }) })) });
   }
   return checks;
 }

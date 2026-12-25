@@ -89,8 +89,15 @@ function buildPrivateBrokenLinks(pages, checks) {
 // Some checks fail for different reasons that need different advice: a sitemap with almost no dates
 // must not be told to stop stamping one build time on every address.
 export function reasonSummary(checks = [], check_id, lang) {
-  if (check_id !== 'sitemap-lastmod') return null;
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
+  // robots.txt already lists sitemaps: name the one that does not open instead of asking to publish one.
+  if (check_id === 'robots-has-sitemap' && row?.reason === 'sitemap_invalid' && row.evidence?.broken?.length) {
+    const list = row.evidence.broken.map(item => item.url + ' (' + (item.status ?? (lang === 'ko' ? '다른 사이트로 이동하거나 열리지 않음' : 'moved off-site or did not open')) + ')').join(', ');
+    return lang === 'ko'
+      ? 'robots.txt에 적힌 사이트맵 중 열리지 않는 주소가 있습니다: ' + list + '. 그 줄을 실제 사이트맵 주소로 고치거나 지우세요.'
+      : 'A sitemap listed in robots.txt does not open: ' + list + '. Point that line at the real sitemap or remove it.';
+  }
+  if (check_id !== 'sitemap-lastmod') return null;
   const { urls, dated } = row?.evidence ?? {};
   if (row?.reason === 'sitemap_lastmod_missing') return lang === 'ko'
     ? '사이트맵 주소 ' + (urls ?? '?') + '개 중 ' + (dated ?? '?') + '개에만 수정일(lastmod)이 있습니다. 나머지 주소에도 실제 내용이 바뀐 날짜를 넣으세요. 사이트 제작 도구가 사이트맵을 만든다면 수정일 넣기 설정을 켜세요.'

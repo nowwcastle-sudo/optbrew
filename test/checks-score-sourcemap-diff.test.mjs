@@ -1,3 +1,4 @@
+import { reasonSummary } from '../src/report/json.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -149,6 +150,8 @@ test('crawl checks use collection records, both indexing channels, resource robo
   assert.equal(find(audit, 'robots-allow-naver', '/indexed').severity, 'P2');
   assert.deepEqual(find(audit, 'robots-allow-ai-search', '/indexed').evidence.blocked_agents, ['claude-searchbot']);
   assert.equal(find(audit, 'robots-has-sitemap').reason, 'sitemap_invalid');
+  // The advice names the listed sitemap that does not open instead of asking for a new one.
+  assert.match(reasonSummary(audit.checks, 'robots-has-sitemap', 'ko'), /robots\.txt에 적힌 사이트맵 중 열리지 않는 주소.*sitemap/);
   assert.equal(find(audit, 'index-meta-noindex', '/noindex').evidence.source, 'header');
   assert.equal(find(audit, 'index-meta-noindex', '/offsite').status, 'fail');
   assert.equal(find(audit, 'index-meta-noindex', '/indexed').status, 'pass');
