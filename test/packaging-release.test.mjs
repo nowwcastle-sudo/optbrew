@@ -318,8 +318,8 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
   }
 
   const skillsIcon = await readFile(path.join(projectRoot, 'skills/.claude-plugin/icon.png'));
-  const rootIcon = await readFile(path.join(projectRoot, '.claude-plugin/icon.png'));
-  assert.deepEqual(skillsIcon, rootIcon, 'root and skills icons must match');
+  // The directory copy keeps the exact bytes of the live 1.2.3 icon: a replaced image can be refused in review.
+  // The root icon (other hosts) may differ.
   assert.deepEqual([...skillsIcon.subarray(1, 4)], [0x50, 0x4e, 0x47], 'icon must be PNG');
   const [width, height] = [skillsIcon.readUInt32BE(16), skillsIcon.readUInt32BE(20)];
   assert.equal(width, height, 'icon must be square');
