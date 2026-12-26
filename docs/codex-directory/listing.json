@@ -9,7 +9,7 @@
     "capabilities": ["Audit websites you own", "Check visitor journeys", "Show evidence and propose fixes", "Recheck after approved changes"],
     "websiteURL": "https://optbrew.abrdns.com/",
     "supportURL": "https://github.com/nowwcastle-sudo/optbrew/issues",
-    "privacyPolicyURL": "https://optbrew.abrdns.com/privacy.html",
+    "privacyPolicyURL": "https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md",
     "termsOfServiceURL": "https://optbrew.abrdns.com/terms.html",
     "defaultPrompt": [
       "Check whether customers can find my website and what to fix first.",
