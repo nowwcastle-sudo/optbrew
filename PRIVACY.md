@@ -1,6 +1,6 @@
 # Privacy Policy — optbrew
 
-Last updated: 2026-12-21 (expanded-product development candidate; public authorization is subject to review)
+Last updated: 2026-12-26
 
 Optbrew is an open-source, local-first website audit, customer journey and performance tool. Audits and manual imports require no accounts. The maintainers do not operate a centralized database of customer metrics or sell user data.
 
