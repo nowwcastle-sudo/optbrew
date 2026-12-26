@@ -6,15 +6,13 @@
 
 Optbrew is a free, open-source website check for small business and service sites. Give it a web address; in about a minute it checks every page it can reach, and tells you in plain words what blocks search engines and AI assistants, which pages to fix first, and how to confirm a fix worked. It runs on your own computer. No sign-up, no Google login and no paid account.
 
-What you see in the terminal after a check:
+What you see in the terminal after a check (the start of a run without the AI check):
 
 ```text
-Technical risk in audited scope: Urgent finding or insufficient evidence · 50 pages checked
+Result: Needs work · 7 pages checked · Technical score 82.8/100
 Look at these first:
-  1. [P0] Indexing directives — Remove conflicting noindex rules from pages intended for indexing. (2 pages)
-  2. [P1] Page title — Give each page a unique title that describes its content. (5 pages)
-Content and AI-answer checks did not run. Run $optbrew in an agent to include them.
-Full report: ./audit/report.html
+  1. [P1] Meta descriptions — Set a concise page-specific description. (5 pages)
+  2. [P1] Page titles — Set a distinct, descriptive title for each page. (5 pages)
 ```
 
 Inside Claude Code, Codex or another agent, `$optbrew` also reads your key pages for out-of-date notices and unanswered visitor questions, explains each fix, and can apply the fixes you approve in your own site's source and check again.
@@ -23,11 +21,13 @@ Inside Claude Code, Codex or another agent, `$optbrew` also reads your key pages
 
 Use Node.js **22.4+**. Chrome or Edge enables rendering and lab performance measurements.
 
-1. Check a site once, with nothing to set up:
+1. Check a site with the AI content check on (recommended). It needs one of: the `claude` or `codex` command signed in on this computer, or the `ANTHROPIC_API_KEY` environment variable.
 
    ```sh
-   npx --yes --package optbrew@1.3.0 optbrew audit https://example.com --out audit
+   npx --yes --package optbrew@1.3.0 optbrew audit https://example.com --ai auto --out audit
    ```
+
+   `--ai auto` also reads for outdated notices and dates, unanswered visitor questions and content AI answers can use. The text of the pages read is sent to that AI service and counts against your account's usage. AI verdicts can differ between runs and can be wrong, so check the sentence quoted with each one. With none of the three, leave out `--ai auto`; the content check then does not run.
 
 2. Use it in your agent. This one line registers the skill **with the CLI inside it** for Claude Code and Codex, so `$optbrew` works in a new session:
 
