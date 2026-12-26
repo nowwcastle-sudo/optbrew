@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>optbrew</title>
+  <rect width="512" height="512" fill="#f3f2ef"/>
+  <g fill="none" stroke-linecap="square">
+    <g stroke="#b3140f"><circle cx="234" cy="234" r="132" stroke-width="56"/><path d="M336 336 420 420" stroke-width="68"/></g>
+    <g stroke="#0a0a0a" transform="translate(-16 -16)"><circle cx="234" cy="234" r="132" stroke-width="56"/><path d="M336 336 420 420" stroke-width="68"/></g>
+    <path d="M160 222 201 262 280 176" stroke="#b3140f" stroke-width="42"/>
+  </g>
+</svg>

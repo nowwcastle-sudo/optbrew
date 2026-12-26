@@ -48,6 +48,13 @@ with ZipFile(output, "x") as archive:
         archive.writestr(entry, (root / source).read_bytes())
 `;
 
+export function writeZip(root, sources, output, python) {
+  const result = spawnSync(python, ['-c', zipScript, path.resolve(root), output], {
+    input: JSON.stringify(sources), encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error('ZIP creation failed: ' + (result.stderr || result.error?.message));
+}
+
 export async function buildRelease({ root = projectRoot, outputDir = path.join(root, 'dist'), python = 'python' } = {}) {
   const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
@@ -58,10 +65,7 @@ export async function buildRelease({ root = projectRoot, outputDir = path.join(r
   const candidate = path.join(temporary, 'release.zip');
   const skill_zip = path.join(out, 'optbrew-' + version + '.zip');
   try {
-    const result = spawnSync(python, ['-c', zipScript, path.resolve(root), candidate], {
-      input: JSON.stringify(sources), encoding: 'utf8',
-    });
-    if (result.status !== 0) throw new Error('ZIP creation failed: ' + (result.stderr || result.error?.message));
+    writeZip(root, sources, candidate, python);
     const hash = sha256(await readFile(candidate));
     await rename(candidate, skill_zip);
     return { version, skill_zip, hashes: { skill_zip: hash }, file_count: sources.length };
