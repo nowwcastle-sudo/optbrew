@@ -28,10 +28,9 @@ Lead with one sentence: what most needs fixing, or that nothing in the checked s
 | `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
 | `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
 | `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
-| `cite` | Ask web-searching AI answers (signed-in `claude`/`codex` or `ANTHROPIC_API_KEY`) and saved Naver AI Briefing pages whether they cite the site | `--question`, `--naver-html`, `--baseline`, `--out` |
+| `cite` | Without any AI account or key: write Naver search addresses and read saved Naver AI Briefing pages | `--ai none` (always), `--question`, `--naver-html`, `--baseline`, `--out` |
 | `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
 | `draft` | Inspect one prepared change | `--plan` |
-| `monitor` | Inspect user-approved local watch | `status`, `--dir` |
 
 `audit` and `pulse` are for the operator's own site and also read pages its robots.txt disallows (a site that blocked itself by mistake is a finding). When the site is not the operator's own, or ownership is unclear, add `--obey-robots` so disallowed pages are not read, and say so in the answer.
 
@@ -51,8 +50,8 @@ Open report.html and the offline evidence report; check verified findings, actua
 
 - Ask which change the operator approves. If a repository is available, confirm its ownership, actual source and permitted review scope; isolate the change, verify and compare equivalent conditions. Present exact files and findings before opening the draft review. A draft review is not a deployment.
 - If the repository cannot be verified or connected, finish with diagnosis and visual evidence. Do not make a substitute copy or write unapproved changes.
-- To show the operator whether a fix changed AI answers, run `optbrew cite` into the before and after report folders (the recheck with `--baseline before/cite.json` asks the same questions); `compare` then adds the citation change. Naver forbids automated search requests, so ask the operator to save the Naver result page and pass it with `--naver-html`; never fetch Naver search yourself. cite.md also lists, for an uncited question, facts the page cited instead gives and the checked pages of the site (up to 10, counted in cite.md) do not, each with a quoted sentence optbrew checked on that page; tell the operator to add only facts true for their business, in their own words. Without the CLI, ask the same questions with your own web search tool and report the cited URLs.
-- After an approved deployment, recheck the same conditions independently. Periodic monitoring is separate, off by default and runs only when the operator chooses the target, checks, cadence and local destination. Report inability to observe, never assume the target is healthy.
+- To show the operator whether a fix changed AI answers, ask the same questions with your own web search tool before and after and report the cited URLs. Naver forbids automated search requests, so never fetch Naver search yourself: ask the operator to save the result page, then run `optbrew cite <url> --ai none --question "<question>" --naver-html <saved page> --out <report folder>` (the recheck adds `--baseline before/cite.json`). For a question the site is not cited for, tell the operator to add only facts true for their business, in their own words.
+- After an approved deployment, recheck the same conditions independently. Report inability to observe, never assume the target is healthy.
 
 ## Optional performance evidence
 
@@ -68,6 +67,7 @@ Account-specific client setup is not needed for public audits or local exports. 
 
 - Never fabricate metrics, quotes or citations. Never weaken security, robots or SSRF boundaries.
 - Never read personal browser profiles or stored sessions, solicit sensitive access details, or change reporting portal settings.
+- Do the content and citation review yourself. Never run optbrew with `--ai auto`, `claude`, `codex`, `agy` or `anthropic`, never start another AI tool, and never use an API key. `cite` is run only with `--ai none`.
 - Never contact customers, submit live forms, make a purchase or publish, deploy, or submit data without explicit scope approval.
 
 See [quick check](references/manual-audit.md), [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md) and [policy boundaries](references/policies.md).

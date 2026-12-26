@@ -39,4 +39,4 @@ Use this when the optbrew command-line tool is not on this computer. Do the chec
 
 ## Result
 
-Use the plain-words format of the skill: one sentence on what most needs fixing, at most three fixes with page, what a visitor or search engine sees now and why it matters. Then one line "Quick check: N pages, no score." and the list of what was not checked: rendered JavaScript content, speed, pages beyond the sample, before/after comparison. End with one sentence that the full optbrew command-line tool adds those, and that step 2 of "Get started" on the optbrew repository front page adds it in one line.
+Use the plain-words format of the skill: one sentence on what most needs fixing, at most three fixes with page, what a visitor or search engine sees now and why it matters. Then one line "Quick check: N pages, no score." and the list of what was not checked: rendered JavaScript content, speed, pages beyond the sample, before/after comparison. End with one sentence that the full optbrew command-line tool, described on the optbrew repository page, adds those.
