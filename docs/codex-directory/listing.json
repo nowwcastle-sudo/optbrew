@@ -1,0 +1,32 @@
+{
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "optbrew",
+    "shortDescription": "Check your site can be found",
+    "longDescription": "optbrew checks a website you own or are allowed to test: whether search engines and AI answers can read it, whether visitors can complete an inquiry, booking or checkout, and how the pages perform. It reads the pages, shows evidence for each finding, proposes fixes, applies only the ones you approve in your own source, and checks again.\n\nRuns on your computer. The bundled command-line tool needs Node.js 22.4 or newer, and Chrome for rendered checks. Without them the skill gives a smaller quick check with the assistant's own page-reading tools.\n\nThe optional AI content check sends text from the checked pages to the AI tool you choose (your signed-in claude or codex command, or the Anthropic API with your own key). Findings can be wrong: confirm them on the page before changing anything. optbrew does not promise rankings, citations or sales.",
+    "developerName": "nowwcastle-sudo",
+    "category": "Productivity",
+    "capabilities": ["Audit websites you own", "Check visitor journeys", "Show evidence and propose fixes", "Recheck after approved changes"],
+    "websiteURL": "https://optbrew.abrdns.com/",
+    "supportURL": "https://github.com/nowwcastle-sudo/optbrew/issues",
+    "privacyPolicyURL": "https://optbrew.abrdns.com/privacy.html",
+    "termsOfServiceURL": "https://optbrew.abrdns.com/terms.html",
+    "defaultPrompt": [
+      "Check whether customers can find my website and what to fix first.",
+      "Check that visitors can send an inquiry or book on my site.",
+      "Recheck my site after the fixes and compare with the last report."
+    ],
+    "brandColor": "#B3140F",
+    "brandColorDark": "#FF6B5E",
+    "composerIcon": "./assets/logo.png",
+    "logo": "./assets/logo.png"
+  },
+  "publication": {
+    "translations": {
+      "ko-KR": {
+        "subtitle": "홈페이지가 잘 보이는지 점검",
+        "description": "본인이 운영하거나 점검 권한이 있는 홈페이지를 검사합니다. 검색과 AI 답변이 읽을 수 있는지, 방문자가 문의·예약·결제를 끝까지 할 수 있는지, 속도는 어떤지 확인하고 근거와 함께 고칠 것을 알려 줍니다. 승인한 것만 고치고 다시 확인합니다.\n\n내 컴퓨터에서 실행합니다. 함께 들어 있는 명령줄 도구는 Node.js 22.4 이상이 필요하고, 화면을 그려 보는 검사에는 Chrome이 필요합니다.\n\nAI 내용 검사를 켜면 검사한 쪽의 글이 선택한 AI 도구로 전송됩니다. 결과는 틀릴 수 있으니 고치기 전에 해당 쪽에서 확인하세요. 검색 순위, AI 인용, 매출은 약속하지 않습니다."
+      }
+    }
+  }
+}

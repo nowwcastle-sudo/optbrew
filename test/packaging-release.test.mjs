@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { buildCodexDirectory, directoryManifest } from '../scripts/build-codex-directory.mjs';
 import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
 import { npmPack, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
@@ -41,6 +42,27 @@ test('portable manifests validate against the checked-in schema', () => {
     assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
     assert.equal(JSON.parse(result.stdout).status, 'valid', manifest);
   }
+});
+
+test('plugin directory ZIP stays inside the OpenAI listing limits and carries a runnable CLI', async t => {
+  const { extensions, description, version: manifestVersion } = await directoryManifest(projectRoot);
+  const { interface: listing, publication, requires_local_executor } = extensions['com.openai'];
+  assert.equal(manifestVersion, version);
+  assert.equal(requires_local_executor, true);
+  assert.ok(description.length <= 1024);
+  assert.ok(listing.displayName.length <= 30 && listing.shortDescription.length <= 30);
+  assert.ok(listing.longDescription.length <= 4000 && publication.translations['ko-KR'].subtitle.length <= 30);
+  assert.ok(listing.defaultPrompt.length <= 3 && listing.defaultPrompt.every(prompt => prompt.length <= 128));
+
+  const out = await mkdtemp(path.join(tmpdir(), 'optbrew-codex-directory-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const built = await buildCodexDirectory({ outputDir: out, python: schemaPython() });
+  const unzip = run(schemaPython(), ['-c', 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', built.zip, out]);
+  assert.equal(unzip.status, 0, unzip.stderr);
+  const skill = path.join(out, 'optbrew', 'skills', 'optbrew');
+  assert.ok(existsSync(path.join(skill, 'SKILL.md')) && existsSync(path.join(out, 'optbrew', listing.logo)));
+  const cli = run(process.execPath, [path.join(skill, 'bin', 'optbrew.mjs'), '--version']);
+  assert.match(cli.stdout, new RegExp(version.replaceAll('.', '\\.')), cli.stderr);
 });
 
 test('PowerShell installer uses the 1.3.0 JSON contract and rejects Windows project scope', async () => {

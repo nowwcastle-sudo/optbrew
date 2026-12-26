@@ -35,3 +35,7 @@
 [The renderer](../src/render.mjs) defines Chrome discovery and the DevTools
 connection. CI sets `OPTBREW_CHROME` to the runner's browser. Record deployed
 version and host discovery separately from archive checks.
+
+## OpenAI plugin directory (ChatGPT and Codex)
+
+Run `node scripts/build-codex-directory.mjs --out dist` from the release commit and upload `dist/optbrew-<version>-codex-directory.zip` in https://platform.openai.com/plugins (Create plugin > Skills only). Listing text and icon are in `docs/codex-directory/`. Every new version needs a new upload and review.

@@ -39,6 +39,8 @@ Node.js **22.4 이상**이 필요합니다. Chrome 또는 Edge가 있으면 화�
 
 Claude Code에서는 이 저장소를 플러그인으로 추가해도 됩니다: `/plugin marketplace add nowwcastle-sudo/optbrew` 뒤 `/plugin install optbrew@optbrew`. 스킬과 CLI가 함께 설치되고 에이전트가 `optbrew` 명령을 바로 씁니다. Claude 플러그인 디렉토리에서 받은 사본은 그 디렉토리 규칙 때문에 스킬만 담습니다. 그 경우에는 2단계도 실행하세요.
 
+Codex에서는 이 저장소를 플러그인 마켓플레이스로 추가할 수도 있습니다. `codex plugin marketplace add nowwcastle-sudo/optbrew` 다음에 `codex plugin add optbrew@optbrew`를 실행하면 스킬과 CLI가 함께 설치됩니다.
+
 `pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 
 `audit`와 `pulse`는 **내 사이트 점검용**입니다. 실수로 사이트를 막아 둔 것도 찾아야 하므로 robots.txt가 막은 페이지도 읽습니다. 남의 사이트를 볼 때는 `--obey-robots`를 붙이세요. 그러면 그 사이트의 robots.txt가 막은 페이지는 읽지 않습니다.
