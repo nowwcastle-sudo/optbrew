@@ -90,7 +90,9 @@ export const challengeBody = text => {
   const head = String(text ?? '').slice(0, 65536);
   if (WAIT_TITLE.test(titleText(head)) && BOT_CHECK.test(head)) return true;
   if (!COOKIE_CHECK.test(head)) return false;
-  const shown = visibleText(head).replace(/\s+/g, ' ').trim();
+  // The marker is looked for near the top, but the text is read from the whole page: a long inline style must not
+  // hide a real page's body.
+  const shown = visibleText(String(text)).replace(/\s+/g, ' ').trim();
   return shown.length < CHECK_SCREEN_TEXT && (!shown || WAIT_TEXT.test(shown));
 };
 

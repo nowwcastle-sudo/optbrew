@@ -96,7 +96,8 @@ function noindexExample(tag, lang) {
 
 export function fixExample(checkId, lang = 'en', { page, missing, noSitemap, language, sharedShell, robotsRules, robotsResourcesOnly, noindexTag, canonicalElsewhere } = {}) {
   // The canonical names another address the owner may have chosen on purpose: show both ways, not only "point it here".
-  if (checkId === 'canonical-consistent' && canonicalElsewhere) return fillAddress(lang === 'ko'
+  // A shared shell keeps its own per-page guidance: one literal address in shared HTML would point every route home.
+  if (checkId === 'canonical-consistent' && canonicalElsewhere && !sharedShell) return fillAddress(lang === 'ko'
     ? '그 주소가 대표면: 이 주소 → 그 주소 301 이동 · 이 주소가 대표면: <link rel="canonical" href="{page}">'
     : 'if that address is the main one: 301 this address to it · if this one is: <link rel="canonical" href="{page}">', page, lang);
   if (checkId === 'index-meta-noindex' && noindexTag && (noindexTag.header || noindexTag.name)) return noindexExample(noindexTag, lang);

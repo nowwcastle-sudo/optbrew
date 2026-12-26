@@ -224,3 +224,13 @@ test('25th batch: streamed React parts are page text, cookie-check screens are u
   assert.match(summary, /이 주소가 대표 주소라면/);
   assert.match(fixExample('canonical-consistent', 'ko', { page: 'https://xn--2j1by2kqrnvza.com/', canonicalElsewhere: true }), /301.*canonical/);
 });
+
+test('PR #126 review: a long inline style does not hide a page body; a shared shell keeps per-page canonical guidance', async () => {
+  const { challengeBody } = await import('../src/checks/page-context.mjs');
+  const { fixExample } = await import('../src/report/fix-examples.mjs');
+  const page = '<html><head><script src="/___verify"></script><style>' + 'a{color:red}'.repeat(6000) + '</style></head><body><p>' +
+    '상담 시간은 평일 9시부터 6시까지입니다. '.repeat(20) + '</p></body></html>';
+  assert.equal(challengeBody(page), false);
+  const shared = fixExample('canonical-consistent', 'ko', { page: 'https://shop.example/', canonicalElsewhere: true, sharedShell: true });
+  assert.doesNotMatch(shared, /href="https:\/\/shop\.example\/"/);
+});
