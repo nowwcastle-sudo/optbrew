@@ -22,7 +22,7 @@ export async function buildCodexDirectory({ root = projectRoot, outputDir = path
   await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
   const sources = [
     ['optbrew/plugin.json', path.relative(root, manifestFile)],
-    ['optbrew/assets/logo.png', listingDir + '/assets/logo.png'],
+    ['optbrew/assets/logo.png', '.claude-plugin/icon.png'],
     ...(await zipSources(root)).map(([name, source]) => ['optbrew/skills/' + name, source]),
   ];
   const zip = path.join(out, 'optbrew-' + manifest.version + '-codex-directory.zip');
