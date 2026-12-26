@@ -131,6 +131,14 @@ const softErrorOnly = checks => {
   return failed.length > 0 && failed.every(item => item.reason === 'soft_error_page');
 };
 
+// Every failing canonical row of these addresses names another site's address.
+const crossOriginOnly = (checks, urls = []) => {
+  const inCluster = new Set(urls);
+  const rows = checks.filter(item => item.check_id === 'canonical-consistent' && item.status === 'fail' &&
+    inCluster.has(normalizeUrl(item.normalized_url ?? item.url ?? '')));
+  return rows.length > 0 && rows.every(item => item.reason === 'canonical_cross_origin');
+};
+
 export function reasonSummary(checks = [], check_id, lang) {
   const row = checks.find(item => item.check_id === check_id && item.status === 'fail');
   if (check_id === 'http-status-ok' && softErrorOnly(checks)) return lang === 'ko'
@@ -203,6 +211,16 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '게시판 ' + spam.length + '개 페이지에 사이트의 것이 아닌 전화번호(' + phones + ')를 되풀이해 적은 광고 글이 있습니다. 이 글을 지우고 게시판에 광고 글 막기(가입한 사람만 쓰기, 자동 입력 방지)를 켜세요. 이 글들에는 AI 내용 검토를 하지 않았습니다.'
       : spam.length + ' board pages carry posts that repeat a phone number that is not the site\'s (' + phones + '). Delete those posts and turn on spam protection for the board (members-only posting, a CAPTCHA). The AI review skipped them.');
     if (parts.length) return parts.join(' ');
+  }
+  // The canonical names another site's address. That is right when the other address is the main one (a Korean-letter
+  // domain whose canonical names the English one, 다린 25th batch) and wrong when it was copied from a template. Only
+  // the owner knows which, so both ways are given; telling them to point it here would undo a deliberate main address.
+  if (check_id === 'canonical-consistent' && allFor('canonical_cross_origin')) {
+    const other = [...new Set(fails.map(item => { try { return new URL(item.evidence?.canonical).origin; } catch { return null; } })
+      .filter(Boolean))].slice(0, 2).join(', ');
+    return lang === 'ko'
+      ? '페이지의 「진짜 주소」 표시(canonical)가 다른 주소(' + other + ')를 가리킵니다. 그 주소가 대표 주소라면 canonical은 그대로 두고, 이 주소로 들어온 손님과 검색엔진을 그 주소로 301 이동시키세요(호스팅·도메인 관리 화면의 리다이렉트 설정). 이 주소가 대표 주소라면 canonical을 이 주소로 고치세요(다른 사이트에서 복사해 온 줄일 수 있습니다).'
+      : 'The canonical tag names another address (' + other + '). If that address is the main one, keep the canonical and redirect this address to it with a 301 (the hosting or domain redirect settings). If this address is the main one, change the canonical to this address (the line may have been copied from another site).';
   }
   // No canonical line at all: there is nothing to "point" elsewhere, a line has to be added.
   if (check_id === 'canonical-consistent' && allFor('canonical_missing')) return lang === 'ko'
@@ -366,6 +384,7 @@ export function buildReportJson({
       ...(check_id === 'index-meta-noindex' ? noindexExampleTag(checks, example_url ?? first, affected_urls) : {}),
       ...(/^robots-allow-/.test(check_id) ? robotsRules(checks, check_id, affected_urls) : {}),
       ...(['canonical-consistent', 'naver-og-complete'].includes(check_id) && sharedShell(pages, example_url) ? { shared_shell: true } : {}),
+      ...(check_id === 'canonical-consistent' && crossOriginOnly(checks, affected_urls) ? { canonical_elsewhere: true } : {}),
       ...(check_id === 'robots-has-sitemap' && checks.some(item => item.check_id === check_id && item.status === 'fail' &&
         item.evidence?.sitemap_found === false) ? { no_sitemap: true } : {}),
       ...(steps ? { platform_steps_ko: steps, platform_steps_en: platformSteps(site_platform, check_id, 'en') } : {}),

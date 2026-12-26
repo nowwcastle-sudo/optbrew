@@ -81,9 +81,17 @@ export function selfOrHome(arg, base) {
 // Cloudflare also adds its check script to ordinary pages, so the script alone is not enough.
 const WAIT_TITLE = /^(?:just a moment|one moment,? please|checking your browser|please wait|잠시만 기다려)/i;
 const BOT_CHECK = /challenge-platform|cf[-_]chl|sgcaptcha|captcha|location\.reload\(/i;
+// A cookie check (hosting "testcookie" screens, kgfc and jinjihan 25th batch) sends an empty or one-line page whose
+// script computes a cookie (slowAES) and reloads with ?ckattempt=: the page itself never reaches the reader.
+const COOKIE_CHECK = /slowAES\.decrypt|[?&]ckattempt=|\/___verify\b/;
+const WAIT_TEXT = /자동\s*등록\s*방지|보안\s*절차|prove that you are human|checking your browser|잠시만 기다려/i;
+const CHECK_SCREEN_TEXT = 200;
 export const challengeBody = text => {
   const head = String(text ?? '').slice(0, 65536);
-  return WAIT_TITLE.test(titleText(head)) && BOT_CHECK.test(head);
+  if (WAIT_TITLE.test(titleText(head)) && BOT_CHECK.test(head)) return true;
+  if (!COOKIE_CHECK.test(head)) return false;
+  const shown = visibleText(head).replace(/\s+/g, ' ').trim();
+  return shown.length < CHECK_SCREEN_TEXT && (!shown || WAIT_TEXT.test(shown));
 };
 
 // A login or admin page: a password field. Keeping it out of search is right, not a lost page.

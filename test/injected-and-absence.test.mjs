@@ -197,3 +197,30 @@ test('a title that repeats a word and a page with no canonical get advice that f
   const canonical = [{ check_id: 'canonical-consistent', status: 'fail', reason: 'canonical_missing' }];
   assert.match(reasonSummary(canonical, 'canonical-consistent', 'ko'), /canonical\)가 없습니다/);
 });
+
+test('25th batch: streamed React parts are page text, cookie-check screens are unread, a cross-site canonical gets both ways', async () => {
+  const { headingOutline } = await import('../src/html.mjs');
+  const { challengeBody } = await import('../src/checks/page-context.mjs');
+  const { fixExample } = await import('../src/report/fix-examples.mjs');
+  // lesfleurs: Next.js sends the body inside <div hidden id="S:0"> and moves it over <template id="B:0">.
+  const streamed = '<body><template id="B:0"></template><div hidden id="S:0"><h1>생화 꽃바구니</h1><h2>가격</h2></div>' +
+    '<script>$RC("B:0","S:0")</script></body>';
+  assert.deepEqual(headingOutline(streamed).map(h => h.level), [1, 2]);
+  // A hidden dialog stays hidden.
+  assert.deepEqual(headingOutline('<h1>본문</h1><div hidden id="popup"><h1>쿠폰</h1></div>').map(h => h.level), [1]);
+  // kgfc (wait text) and jinjihan (no text at all) send a cookie-check script in place of the page.
+  const cookie = '<script>document.cookie="CUPID="+toHex(slowAES.decrypt(c,2,a,b));location.href="http://x.kr/?ckattempt=1";</script>';
+  assert.equal(challengeBody('<html><body>' + cookie + '<h1>자동등록방지를 위해 보안절차를 거치고 있습니다.</h1></body></html>'), true);
+  assert.equal(challengeBody('<html><body>' + cookie + '</body></html>'), true);
+  // A real page that mentions spam protection on its form is a page.
+  assert.equal(challengeBody('<html><title>문의</title><body><p>' + '상담 내용을 남겨 주세요. '.repeat(20) +
+    '</p><p>자동등록방지 문자를 입력하세요.</p></body></html>'), false);
+  // 다린: the Korean-letter domain's canonical names darinjeju.com on purpose. The summary gives both ways.
+  const row = { check_id: 'canonical-consistent', status: 'fail', reason: 'canonical_cross_origin', url: 'https://xn--2j1by2kqrnvza.com/',
+    normalized_url: 'https://xn--2j1by2kqrnvza.com/', evidence: { canonical: 'https://darinjeju.com/' } };
+  const summary = reasonSummary([row], 'canonical-consistent', 'ko');
+  assert.match(summary, /https:\/\/darinjeju\.com/);
+  assert.match(summary, /301/);
+  assert.match(summary, /이 주소가 대표 주소라면/);
+  assert.match(fixExample('canonical-consistent', 'ko', { page: 'https://xn--2j1by2kqrnvza.com/', canonicalElsewhere: true }), /301.*canonical/);
+});

@@ -128,3 +128,22 @@ test('an EUC-KR page is read with the HTTP charset even when its meta tag says U
   const { pages } = await crawlSite({ startUrl, scope: createScope('preview', { startUrl }) });
   assert.match(pages[0].html, /<title>한국어<\/title>/);
 });
+
+test('an instant meta refresh is followed wherever the page sits in a fetch batch (slown logout links, 25th batch)', async t => {
+  // Six links fetched together: the refresh pages in the later slots were kept as empty pages before.
+  const links = ['/a', '/b', '/c', '/logout?back=a', '/logout?back=b', '/logout?back=c'];
+  const http = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/robots.txt') return res.end('');
+    if (req.url === '/') return res.end('<html><title>Home</title>' + links.map(href => '<a href="' + href + '">x</a>').join('') + '</html>');
+    if (req.url.startsWith('/logout')) return res.end('<meta http-equiv="refresh" content="0;url=/' + req.url.slice(-1) + '">');
+    if (['/a', '/b', '/c'].includes(req.url)) return res.end('<html><title>' + req.url + '</title></html>');
+    return res.writeHead(404).end();
+  });
+  http.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  await once(http, 'listening');
+  const startUrl = 'http://127.0.0.1:' + http.address().port + '/';
+  const { pages } = await crawlSite({ startUrl, scope: createScope('preview', { startUrl }) });
+  assert.deepEqual(pages.map(page => new URL(page.url).pathname).sort(), ['/', '/a', '/b', '/c']);
+});

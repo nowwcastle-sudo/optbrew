@@ -146,7 +146,10 @@ export function stripInert(html) {
 
 // A short inline note switched off by class (cafe24 displaynone) or marked hidden when the page was drawn is not shown.
 const INLINE = new Set(['span', 'em', 'strong', 'small', 'b', 'i', 'sup', 'sub', 'label', 'font']);
-const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || Object.hasOwn(attrs, 'hidden') ||
+// React streams a slow part of the page in a hidden <div id="S:n"> and its script moves it into place at once
+// (lesfleurs 25th batch): that part is the page, not hidden text.
+const streamedPart = ({ tag, attrs }) => tag === 'div' && /^S:\d+$/.test(attrs.id ?? '');
+const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || (Object.hasOwn(attrs, 'hidden') && !streamedPart({ tag, attrs })) ||
   Object.hasOwn(attrs, 'data-ob-hidden') ||
   (INLINE.has(tag) && /(?:^|\s)(?:displaynone|display-none)(?:\s|$)/i.test(attrs.class ?? '')) ||
   attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
