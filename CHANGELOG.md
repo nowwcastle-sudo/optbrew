@@ -82,6 +82,19 @@ First run
 - Claude Code: adding this repository as a plugin marketplace now installs the full plugin, so the CLI comes with the skill and `optbrew` is on the agent's command path (`bin/optbrew`, `bin/optbrew.cmd`). The directory bundle in `skills/` stays docs-only.
 - README: lead with what Optbrew is for and a sample result, then a one-line first audit and a one-line agent setup that bundles the CLI with the skill; the Claude plugin is listed after it because the plugin carries no CLI.
 
+False alarms, wording and the AI check (tests on sites not seen before)
+- Recommended way to run: `--ai auto`. README and `optbrew --help` now start with it.
+- Measured on fresh sites (22nd–25th batches, 20 sites each, every finding compared with the live page by hand or by script): 11 of 805 findings were wrong with `--ai` (1.4%) and 28 of 489 without it (5.7%). Each batch ran the code of that day; the fixes made after the 25th batch are not measured on fresh sites, and other sites can score differently.
+- Error, soft-404, bot-check, cookie-check, hacked/spam and pop-up notice pages are no longer judged as the owner's pages; a 200 error or notice page is one finding.
+- Pages are read the way a visitor sees them: the drawn page where script changes the text, EUC-KR and late-streamed text, pages without `</head>`, read-only terms boxes, immediate meta-refresh moves.
+- A "missing answer / missing source" or "conflicts with another sentence" AI finding is confirmed on the full drawn page before it is reported; if that cannot be done it goes to the check-by-eye list. With `--ai` the AI also takes a second look at each rule finding and moves doubtful ones to that list (urgent ones proven by the page's markup are never moved).
+- The same page under several addresses (`www`, `http`, `index.html`, sort and search parameters, redirect stubs) is counted once. Phone numbers, addresses, business names and JSON-LD are compared with fewer false mismatches.
+- Paste-ready examples (canonical, `og:url`, robots.txt lines, `lang`) use the address, the lines and the language of the page they are for.
+- Channel links (Naver), sitemap `lastmod` and skipped heading levels are fix items only when the drawn page proves them; otherwise they are in the check-by-eye list.
+- Sitemap indexes are read up to 25 children, RSS and Atom feeds count as sitemaps, and Shopby is recognised as a site builder.
+- A site that sends visitors abroad to another country's site stops with that explanation instead of auditing leftover pages.
+- `--obey-robots` is documented: `audit` and `pulse` read your own site's disallowed pages unless you add it.
+
 Audit and comparison (#58, #59)
 - Compare reports only on matching scope: a changed URL sample or measurement condition no longer counts as a score regression, and a raised severity on a known finding is reported without counting it as new. Adds a versioned comparison profile and per-URL severity.
 - Trace sitemap coverage: capped, failed or malformed XML can no longer prove a page is missing. Adds an offline `evidence.html` with page numbers instead of URLs, linked from the report's Evidence panel.
