@@ -623,7 +623,8 @@ export async function crawlSite({
     const window = Math.min(mode === 'competitor' ? 2 : 6, aimd.concurrency, pageLimit - pages.length, attemptLimit - cursor);
     const group = queue.slice(cursor, cursor + window);
     cursor += group.length;
-    for (const page of await Promise.all(group.map(visit))) {
+    // visit's second argument counts refresh hops: map's index must not fill it.
+    for (const page of await Promise.all(group.map(item => visit(item)))) {
       if (page && !finals.has(page.url)) {
         accept(page);
         follow(page);
