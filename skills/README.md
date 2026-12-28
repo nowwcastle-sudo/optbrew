@@ -1,8 +1,8 @@
 # optbrew
 
-**optbrew** diagnoses discovery, customer journeys and measured performance for service sites and stores. It retains the Google, Naver and AI answer engine audits, maps evidence to approved changes and compares before/after snapshots.
+**optbrew** audits how a website is crawled, read, and rendered for **Google (SEO)**, **Naver (NEO)**, and **AI answer engines (AEO, GEO, LLMO)**, maps findings back to candidate local source files, and compares before/after snapshots after you approve edits.
 
-It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node 22.4+; available from [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew)) with zero accounts, zero API keys, and zero bundled scripts or executables inside the plugin.
+It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node 22.4+, available from [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew)) with zero accounts, zero API keys, and zero bundled scripts or executables inside the plugin.
 
 ## Example prompts
 
@@ -16,9 +16,8 @@ It ships as Markdown skill instructions and reference guides that direct Claude 
 ## What it runs, reads, writes, and sends
 
 - **CLI usage:** Uses only Markdown skill instructions and reference guides inside this plugin that direct Claude to run the local `optbrew` CLI (Node 22.4+). The plugin defines no hooks, no MCP servers, no background tasks, no bundled scripts or executables, and no remote instruction fetching.
-- **Scoped requests:** In `audit`, `pulse`, or `ci` mode, fetches only the public target origin (and an optional isolated `--vs` competitor origin) specified by the user. Requests are bounded by default to 50 pages and 5 MiB per response, blocking private, loopback, and link-local network ranges on public targets. The skill obeys robots.txt (`--obey-robots`) unless the operator confirms the site is theirs. `preview` mode accepts only local build directories (`--dir`) or loopback URLs.
+- **Scoped requests:** In `audit`, `pulse`, or `ci` mode, fetches only the public target origin (and an optional isolated `--vs` competitor origin) specified by the user. Requests are bounded by default to 50 pages and 5 MiB per response, blocking private, loopback, and link-local network ranges on public targets. `preview` mode accepts only local build directories (`--dir`) or loopback URLs.
 - **Optional local headless browser:** When Chrome or Edge is available locally, optbrew opens a temporary isolated browser profile (up to 10 representative pages, component updates and real-time socket APIs disabled) to measure JavaScript-rendered text and Lab Core Web Vitals, then closes it on exit without touching personal browser profiles. Without a local browser, audits still complete with render checks marked `unknown`.
-- **No other AI service or key:** The assistant does the content review and citation questions itself, with its own tools. The skill never runs the CLI's AI options, starts another AI tool or reads an API key; `optbrew cite` is run only with `--ai none`, which writes Naver search addresses and reads pages the user saved.
 - **Local files read & written:** When `--repo` is specified (or in `preview` inside a checkout), reads local source files to build Advisory Source Map leads while skipping sensitive environment, key, and credential files and redacting token patterns. Reads optional Sitebrew handoff metadata and Plane 3 search metrics supplied either via local `--gsc` / `--naver` export files or via summary numbers the user pastes or shares by screenshot (written locally as plain text, never uploaded). Writes audit reports (`report.html`, `report.md`, `fixes.md`, `report.json`) to `--out` (default `./optbrew-audit/`) and content-addressed cache under `.optbrew/`. Never modifies site files without explicit approval and never publishes or submits to search portals.
 
 ## Troubleshooting
@@ -30,9 +29,8 @@ It ships as Markdown skill instructions and reference guides that direct Claude 
 
 ## Support, Privacy, Terms, and License
 
-- **Website:** [https://optbrew.abrdns.com/](https://optbrew.abrdns.com/)
 - **Documentation:** [https://github.com/nowwcastle-sudo/optbrew#readme](https://github.com/nowwcastle-sudo/optbrew#readme)
 - **Support & Issues:** [https://github.com/nowwcastle-sudo/optbrew/issues](https://github.com/nowwcastle-sudo/optbrew/issues)
-- **Privacy Policy:** [https://optbrew.abrdns.com/privacy.html](https://optbrew.abrdns.com/privacy.html)
-- **Terms of Service:** [https://optbrew.abrdns.com/terms.html](https://optbrew.abrdns.com/terms.html)
+- **Privacy Policy:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md)
+- **Terms of Service:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md)
 - **License:** MIT License (`optbrew/LICENSE`). See [crawler tokens](optbrew/references/ai-crawlers.md) and [policy boundaries](optbrew/references/policies.md) for audit scope rules.
