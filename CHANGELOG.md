@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Claude directory copy: the skill honours robots.txt by default, takes performance numbers only from files the operator provides and no longer names paths outside its own folder. The CLI is unchanged.
+
 - Claude plugin directory copy (`skills/`): the skill no longer asks another AI tool or uses an API key to check citations. It asks the questions with the assistant's own web search, and runs `optbrew cite` only with `--ai none` (Naver search addresses and saved pages). It no longer offers the local monitor or a one-line install command, and its icon is the published 1.2.3 image. The command-line tool is unchanged.
 
 ## 1.3.0
