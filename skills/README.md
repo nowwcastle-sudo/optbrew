@@ -1,36 +1,17 @@
 # optbrew
 
-**optbrew** audits how a website is crawled, read, and rendered for **Google (SEO)**, **Naver (NEO)**, and **AI answer engines (AEO, GEO, LLMO)**, maps findings back to candidate local source files, and compares before/after snapshots after you approve edits.
-
-It ships as Markdown skill instructions and reference guides that direct Claude to run the local `optbrew` CLI (Node 22.4+, available from [https://github.com/nowwcastle-sudo/optbrew](https://github.com/nowwcastle-sudo/optbrew)) with zero accounts, zero API keys, and zero bundled scripts or executables inside the plugin.
+optbrew checks one web page that you name. The assistant reads the page with its own page-reading tool, reports whether the title, the description and the main heading are present, quotes what it saw, and suggests clearer wording.
 
 ## Example prompts
 
-1. **Public site readiness audit**
-   > "Run optbrew on my site in English and tell me the top P0/P1 blockers for Google and AI answer engines."
-2. **Local build preview, edit verification, and before/after diff**
-   > "Audit my local build directory with optbrew preview against this repo, apply the approved metadata fixes, and compare before vs after."
-3. **Sitebrew handoff & competitor benchmark**
-   > "Continue from our Sitebrew project handoff, run a Korean audit with competitor benchmarking, and summarize `fixes.md`."
+- Check the title and headings of my home page.
+- Is the description of this page clear?
+- Suggest a better main heading for my contact page.
 
-## What it runs, reads, writes, and sends
+## What it reads, writes and sends
 
-- **CLI usage:** Uses only Markdown skill instructions and reference guides inside this plugin that direct Claude to run the local `optbrew` CLI (Node 22.4+). The plugin defines no hooks, no MCP servers, no background tasks, no bundled scripts or executables, and no remote instruction fetching.
-- **Scoped requests:** In `audit`, `pulse`, or `ci` mode, fetches only the public target origin (and an optional isolated `--vs` competitor origin) specified by the user. Requests are bounded by default to 50 pages and 5 MiB per response, blocking private, loopback, and link-local network ranges on public targets. `preview` mode accepts only local build directories (`--dir`) or loopback URLs.
-- **Optional local headless browser:** When Chrome or Edge is available locally, optbrew opens a temporary isolated browser profile (up to 10 representative pages, component updates and real-time socket APIs disabled) to measure JavaScript-rendered text and Lab Core Web Vitals, then closes it on exit without touching personal browser profiles. Without a local browser, audits still complete with render checks marked `unknown`.
-- **Local files read & written:** When `--repo` is specified (or in `preview` inside a checkout), reads local source files to build Advisory Source Map leads while skipping sensitive environment, key, and credential files and redacting token patterns. Reads optional Sitebrew handoff metadata and Plane 3 search metrics supplied either via local `--gsc` / `--naver` export files or via summary numbers the user pastes or shares by screenshot (written locally as plain text, never uploaded). Writes audit reports (`report.html`, `report.md`, `fixes.md`, `report.json`) to `--out` (default `./optbrew-audit/`) and content-addressed cache under `.optbrew/`. Never modifies site files without explicit approval and never publishes or submits to search portals.
+It reads only the public page you name. It writes no files and sends nothing anywhere. It contains no scripts, hooks or servers.
 
-## Troubleshooting
+## License
 
-- **Node 22.4+ runtime requirement:** Ensure Node 22.4 or later is available in the local environment when running `optbrew`.
-- **Render checks show `unknown` (`chrome_not_found`):** Provide a local Chrome or Edge browser, or pass `--no-render` when only HTTP/HTML checks are needed.
-- **`Scope rejected` on a local/private URL:** Use `preview` mode (`--dir <build>` or a loopback target) for local sites; `audit`, `pulse`, and `ci` reject private IP ranges by design.
-- **Rate limits (`HTTP 429` / `timeout`):** Lower `--pages` (for example `--pages 15`) or increase `--timeout` (up to `30000` ms).
-
-## Support, Privacy, Terms, and License
-
-- **Documentation:** [https://github.com/nowwcastle-sudo/optbrew#readme](https://github.com/nowwcastle-sudo/optbrew#readme)
-- **Support & Issues:** [https://github.com/nowwcastle-sudo/optbrew/issues](https://github.com/nowwcastle-sudo/optbrew/issues)
-- **Privacy Policy:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/PRIVACY.md)
-- **Terms of Service:** [https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md](https://github.com/nowwcastle-sudo/optbrew/blob/main/TERMS.md)
-- **License:** MIT License (`optbrew/LICENSE`). See [crawler tokens](optbrew/references/ai-crawlers.md) and [policy boundaries](optbrew/references/policies.md) for audit scope rules.
+MIT (`optbrew/LICENSE`).
