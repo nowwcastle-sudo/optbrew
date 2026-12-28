@@ -4,7 +4,7 @@ Plane 3 records optional owner search export metrics (`owner-export-signal`: dat
 impressions, and CTR) alongside any available field CWV checks. In this plugin,
 Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require zero accounts or external tokens.
 
-## Local evidence and optional connected performance
+## Local evidence
 
 1. **Method 1 — Screenshot or pasted numbers (fastest, no file export needed):**
    Ask the user to share a screenshot or paste the visible date range, clicks, and impressions
@@ -19,7 +19,7 @@ Plane 1 and Plane 2 (including local headless Chrome Lab CWV) require zero accou
    for Lab LCP/CLS. Users who also want real-user CrUX/PSI field CWV can run their own local
    CLI configuration outside this plugin.
 
-For wider performance, use a verified user-approved reporting source when the host provides it, or a normalized aggregate file. Do not treat a file as a live API receipt, combine unmatched measures, or substitute search clicks for actual inquiries or orders. Optional standalone connection steps are separate from this directory skill.
+For wider performance, use a normalized aggregate file. Do not treat a file as a live API receipt, combine unmatched measures, or substitute search clicks for actual inquiries or orders.
 
 ## Safety Boundaries
 
