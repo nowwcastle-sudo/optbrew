@@ -77,21 +77,15 @@ test('audit report exports partial membership without publishing the XML invento
   t.after(() => rm(root, { recursive: true, force: true }));
   const receipt = await runAuditPipeline({ mode: 'preview', target: startUrl, cwd: root,
     noRepo: true, noRender: true, offline: true });
+  assert.equal(receipt.reports.evidence, undefined);
   const payload = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
+  assert.equal(payload.diagnostic_evidence, undefined);
   const notice = payload.pages.findIndex(page => new URL(page.url).pathname === '/notice');
   assert.ok(notice >= 0);
-  const finding = payload.diagnostic_evidence.observations.find(row =>
-    row.check_id === 'sitemap-url-coverage' && row.page_index === notice);
-  assert.equal(finding.status, 'unknown');
-  assert.ok(finding.gaps.includes('child_limit'));
-  assert.doesNotMatch(JSON.stringify(finding), /child0\.xml|127\.0\.0\.1/);
-  const evidenceHtml = await readFile(receipt.reports.evidence, 'utf8');
-  assert.match(evidenceHtml, /script-src 'none'/);
-  assert.match(evidenceHtml, /Child sitemap not checked/);
-  assert.match(evidenceHtml, /<main id="evidence"/);
-  assert.match(evidenceHtml, /<summary>/);
-  assert.doesNotMatch(evidenceHtml, /127\.0\.0\.1|<script|https?:\/\//);
-
+  assert.ok(Array.isArray(payload.comparison_observations));
+  assert.doesNotMatch(JSON.stringify(payload.comparison_observations), /child0\.xml/);
+  const html = await readFile(receipt.reports.html, 'utf8');
+  assert.doesNotMatch(html, /evidence\.html/);
 });
 
 test('an instant meta refresh is followed like a redirect; a slow auto-reload page is kept', async t => {

@@ -90,7 +90,7 @@ test('JSON-LD: a longer form of the same name matches, another business does not
   assert.equal(rows(other, 'jsonld-valid-truth').length, 1);
 });
 
-test('--obey-robots keeps the crawl out of disallowed pages; the default own-site audit reads them', async () => {
+test('obeyRobots keeps the crawl out of disallowed pages; --ignore-robots (obeyRobots=false) reads them', async () => {
   const startUrl = 'https://shop.example/';
   const crawl = async obeyRobots => {
     const seen = [];

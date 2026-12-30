@@ -82,7 +82,7 @@ export function verifyGaps(gaps, theirs, ours) {
 
 // Rows the site was not cited for, each with the pages cited instead. notes gets one reason for every question
 // that ends with no comparison, so the report can say why the section is empty instead of leaving it out.
-export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = readPublicPage, notes = [] }) {
+export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = readPublicPage, notes = [], concurrency = 3 }) {
   const answered = rows.filter(row => !row.error);
   if (!answered.length) { notes.push({ reason: 'none_answered' }); return []; }
   const uncited = answered.filter(row => !row.cited);
@@ -92,21 +92,32 @@ export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = re
   if (!open.length) return [];
   const ours = await readPage(siteUrl, { pages: 10 });
   if (!ours) { notes.push({ reason: 'own_unreadable' }); return []; }
-  const gaps = [];
-  for (const row of open) {
-    let theirs = null;
-    let why = 'unreadable';
-    for (const url of row.other_urls.filter(url => !isRedirectLink(url) && !belongsTo(url, host)).slice(0, 2)) {
-      theirs = await readPage(url, { onFail: reason => { why = reason; } });
-      if (theirs) break;
+  const slots = new Array(open.length);
+  let cursor = 0;
+  const width = Math.max(1, Math.min(Math.trunc(concurrency) || 1, open.length));
+  await Promise.all(Array.from({ length: width }, async () => {
+    while (cursor < open.length) {
+      const index = cursor++;
+      const row = open[index];
+      let theirs = null;
+      let why = 'unreadable';
+      for (const url of row.other_urls.filter(url => !isRedirectLink(url) && !belongsTo(url, host)).slice(0, 2)) {
+        theirs = await readPage(url, { onFail: reason => { why = reason; } });
+        if (theirs) break;
+      }
+      if (!theirs) { slots[index] = { note: { question: row.question, reason: 'cited_' + why } }; continue; }
+      try {
+        const items = verifyGaps(parseGaps(await ask(gapPrompt(row.question, theirs, ours))), theirs, ours);
+        if (items.length) slots[index] = { gap: { engine: row.engine, question: row.question, cited_url: theirs.url, cited_site: siteHost(theirs.url),
+          our_url: ours.url, ...(ours.pages ? { our_pages: ours.pages } : {}), items } };
+        else slots[index] = { note: { question: row.question, reason: 'no_verified_difference' } };
+      } catch { slots[index] = { note: { question: row.question, reason: 'compare_failed' } }; }
     }
-    if (!theirs) { notes.push({ question: row.question, reason: 'cited_' + why }); continue; }
-    try {
-      const items = verifyGaps(parseGaps(await ask(gapPrompt(row.question, theirs, ours))), theirs, ours);
-      if (items.length) gaps.push({ engine: row.engine, question: row.question, cited_url: theirs.url, cited_site: siteHost(theirs.url),
-        our_url: ours.url, ...(ours.pages ? { our_pages: ours.pages } : {}), items });
-      else notes.push({ question: row.question, reason: 'no_verified_difference' });
-    } catch { notes.push({ question: row.question, reason: 'compare_failed' }); }
+  }));
+  const gaps = [];
+  for (const slot of slots) {
+    if (slot?.gap) gaps.push(slot.gap);
+    else if (slot?.note) notes.push(slot.note);
   }
   return gaps;
 }

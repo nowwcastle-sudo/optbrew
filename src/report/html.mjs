@@ -15,32 +15,16 @@ function viewer() {
   const { report, translations, initialLang, version, howTo = {} } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
   // report.clusters here are problems, already in the order the terminal and fixes.md use.
   const fixes = [...report.clusters];
-  const dashboardLabels = {
-    en: {
-      eyebrow: 'Site diagnostic monograph', light: 'Light', dark: 'Dark', theme: 'Color theme',
-      crawled: 'Crawled pages', templates: 'Template clusters', rendered: 'Chrome rendered',
-      p0: 'P0 fails', p1: 'P1 fails', showing: 'Showing', more: ' more',
-      sourceMap: 'Source map · Candidate files',
-      url: 'URL', evidence: 'Evidence', title: 'Title', description: 'Desc',
-    },
-    ko: {
-      eyebrow: '사이트 정밀 진단', light: '라이트', dark: '다크', theme: '화면 테마',
-      crawled: '수집 페이지', templates: '같은 틀의 페이지 묶음', rendered: 'Chrome 렌더링',
-      p0: '매우 급함', p1: '급함', showing: '표시', more: '개 더 있음',
-      sourceMap: '소스 맵 · 후보 파일',
-      url: 'URL', evidence: '근거', title: '제목', description: '설명',
-    },
-  };
   const engineNames = { google: 'Google', naver: 'Naver', ai: 'AI' };
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert=[];
-  let m = translations[lang], ui = dashboardLabels[lang], refs = {};
+  let activeTerm = null, showPanel = null;
+  let m = translations[lang], ui = m.dashboard, refs = {};
 
   function el(tag, value, className) {
     const node = document.createElement(tag);
@@ -153,229 +137,6 @@ function viewer() {
       refs.termPop.removeAttribute?.('style');
     }
   }
-  function resolveTourTarget(step) {
-    if (!step) return refs.verdict;
-    const map = {
-      '.verdict-ledger': refs.verdict,
-      '.score-ledger': refs.scoreLedger,
-      '.fix-row': refs.firstFixRow ?? refs.panel,
-      '.panel': refs.panel,
-      '.preview-stage': refs.previewStage ?? refs.panel,
-      '.glossary-row': refs.firstGlossaryRow ?? refs.glossary,
-      '#glossary-section': refs.glossary,
-    };
-    return map[step.target] ?? refs.verdict;
-  }
-  function liveSummaryFor(stepId) {
-    const isKo = lang === 'ko';
-    if (stepId === 'verdict') {
-      const status = report.readiness_text?.[lang] ?? m[report.ship_readiness] ?? m.unknown;
-      const p0 = report.p0_fail_count ?? 0;
-      const p1 = (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
-      const lcp = report.render?.lab_cwv?.lcp_ms;
-      const lcpPart = lcp == null ? '' : ' · Lab LCP ' + Math.round(lcp) + 'ms';
-      return isKo ? '이 사이트 현황: ' + status + ' · 매우 급함 ' + p0 + '건 · 급함 ' + p1 + '건' + lcpPart :
-        'This site: ' + status + ' · P0 ' + p0 + ' · P1 ' + p1 + lcpPart;
-    }
-    if (stepId === 'planes') {
-      const p1s = report.planes?.plane1_technical?.score ?? m.unknown;
-      const p2s = report.planes?.plane2_semantic?.score ?? m.unknown;
-      const p3s = report.planes?.plane3_field?.score ?? m.unknown;
-      return isKo ? '현재 점수: 기술 ' + p1s + ' · 의미/AI ' + p2s + ' · 실사용 ' + p3s :
-        'Current scores: Tech ' + p1s + ' · Semantic/AI ' + p2s + ' · Field ' + p3s;
-    }
-    if (stepId === 'fix-row') {
-      const topFix = fixes[0];
-      if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
-      const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
-      return isKo ?
-        '1순위 항목: [' + (m.severities?.[topFix.severity] ?? topFix.severity) + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
-        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
-    }
-    if (stepId === 'preview') {
-      const activePage = report.pages?.[page] ?? report.pages?.[0];
-      const rawTitle = String(activePage?.previews?.google_serp?.title ??
-        activePage?.previews?.naver_serp?.title ?? activePage?.url ?? '—');
-      const title = rawTitle.length > 44 ? rawTitle.slice(0, 44) + '…' : rawTitle;
-      return isKo ? '보고 있는 페이지 (' + report.pages.length + '개 중 1개): ' + title :
-        'Previewing page (1 of ' + report.pages.length + '): ' + title;
-    }
-    if (stepId === 'glossary-row') {
-      const gCount = Object.keys(m.glossary ?? {}).length;
-      const eCount = report.semantic_judgments?.length ?? 0;
-      return isKo ? '수록 용어 ' + gCount + '개' + (eCount ? ' · 판정 근거 ' + eCount + '건 확인 가능' : '') :
-        gCount + ' metrics explained' + (eCount ? ' · ' + eCount + ' verified evidence quotes' : '');
-    }
-    return '';
-  }
-  function positionNudge() {
-    if (!refs.tourNudge || !refs.tourBtn || refs.tourNudge.hasAttribute('hidden')) return;
-    const rect = refs.tourBtn.getBoundingClientRect?.();
-    if (!rect || rect.width === 0) return;
-    const w = globalThis.innerWidth ?? 1360;
-    const boxW = Math.min(288, w - 24);
-    const idealLeft = rect.left + rect.width / 2 - boxW / 2;
-    const left = Math.max(12, Math.min(idealLeft, w - boxW - 12));
-    const top = Math.max(12, rect.bottom + 12);
-    const arrowX = Math.max(18, Math.min(boxW - 18, rect.left + rect.width / 2 - left));
-    refs.tourNudge.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
-      Math.round(boxW) + 'px;--arrow-x:' + Math.round(arrowX) + 'px');
-  }
-  function syncNudge() {
-    if (refs.tourBtn) refs.tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
-    if (!refs.tourNudge) return;
-    if (nudgeDismissed || tourStep >= 0) {
-      refs.tourNudge.setAttribute('hidden', '');
-      refs.tourNudge.replaceChildren?.();
-      return;
-    }
-    const nudgeHead = el('div', null, 'nudge-head');
-    const nudgeClose = button(m.close, () => { nudgeDismissed = true; syncNudge(); });
-    nudgeClose.className = 'popover-close';
-    nudgeHead.append(el('span', m.tourNudgeTitle, 'nudge-title'), nudgeClose);
-    const nudgeStart = button(m.tourNudgeStart, () => startGuidedTour());
-    nudgeStart.className = 'primary-button nudge-cta';
-    const nudgeActions = el('div', null, 'nudge-actions');
-    nudgeActions.append(nudgeStart);
-    refs.tourNudge.replaceChildren(nudgeHead, el('p', m.tourNudgeBody, 'nudge-body'), nudgeActions);
-    refs.tourNudge.removeAttribute?.('hidden');
-    positionNudge();
-  }
-  function startGuidedTour(stepIndex=0) {
-    tourReturnFocus = document.activeElement ?? refs.tourBtn;
-    nudgeDismissed = true;
-    tourStep = Math.max(0,Math.min(m.tourSteps.length-1,stepIndex));
-    syncNudge();
-    syncTour();
-  }
-  function syncTour() {
-    if (!refs.tourLayer) return;
-    if (tourStep < 0 || !m.tourSteps?.length) {
-      refs.tourLayer.setAttribute('hidden', '');
-      refs.tourPop?.replaceChildren?.();
-      for(const node of tourInert)node.removeAttribute?.('inert');
-      tourInert=[];
-      tourReturnFocus?.focus?.();
-      tourReturnFocus=null;
-      syncNudge();
-      return;
-    }
-    nudgeDismissed = true;
-    syncNudge();
-    closeTerm();
-    const step = m.tourSteps[tourStep];
-    if (step.tab && tabs.includes(step.tab) && tab !== step.tab) {
-      tab = step.tab;
-      const navButtons = refs.mainTabs?.querySelectorAll?.('button') ?? [];
-      navButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
-      showPanel?.();
-    }
-    if (step.openGlossary && refs.glossary) refs.glossary.open = true;
-    const targetNode = resolveTourTarget(step);
-    const w = globalThis.innerWidth ?? 1360;
-    const h = globalThis.innerHeight ?? 900;
-    if (w <= 820) {
-      targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
-    } else {
-      const preRect = targetNode?.getBoundingClientRect?.();
-      if (preRect && (preRect.top < 24 || preRect.bottom > h - 380)) {
-        targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
-        globalThis.window?.scrollBy?.(0, -28);
-      }
-    }
-    const count = el('span', m.tourStepLabel + ' ' + String(tourStep + 1) + ' / ' + String(m.tourSteps.length), 'section-index');
-    const closeBtn = button(m.close, () => { tourStep = -1; syncTour(); });
-    closeBtn.className = 'popover-close';
-    const top = el('div', null, 'term-head');
-    top.append(count, closeBtn);
-    const children = [top, el('h3', step.title)];
-    if (step.lead) children.push(el('p', step.lead, 'tour-lead'));
-    const live = liveSummaryFor(step.id);
-    if (live) children.push(el('p', live, 'tour-live'));
-    if (step.points?.length) {
-      const list = el('ul', null, 'tour-points');
-      for (const point of step.points) list.append(el('li', point));
-      children.push(list);
-    }
-    const dots = el('div', null, 'tour-dots');
-    m.tourSteps.forEach((item, index) => {
-      const dot = button('', () => { tourStep = index; syncTour(); });
-      dot.className = index === tourStep ? 'tour-dot active' : 'tour-dot';
-      dot.setAttribute('aria-label', m.tourStepLabel + ' ' + (index + 1) + ': ' + item.title);
-      if (index === tourStep) dot.setAttribute('aria-current', 'step');
-      dots.append(dot);
-    });
-    const nav = el('div', null, 'tour-nav');
-    const prevBtn = button(m.prev, () => { if (tourStep > 0) { tourStep--; syncTour(); } });
-    prevBtn.disabled = tourStep === 0;
-    const last = tourStep === m.tourSteps.length - 1;
-    const nextBtn = button(last ? m.finish : m.next, () => {
-      if (last) tourStep = -1;
-      else tourStep++;
-      syncTour();
-    });
-    nextBtn.className = 'primary-button';
-    nav.append(prevBtn, nextBtn);
-    const footer = el('div', null, 'tour-footer');
-    footer.append(dots, nav);
-    children.push(footer);
-    refs.tourPop.replaceChildren(...children);
-    refs.tourLayer.removeAttribute?.('hidden');
-    if(!tourInert.length){for(const node of root.children??[]){if(node!==refs.tourLayer&&!node.hasAttribute?.('inert')){node.setAttribute?.('inert','');tourInert.push(node);}}}
-    refs.tourPop.setAttribute('tabindex','-1');
-    refs.tourPop.focus?.();
-    positionTour(targetNode);
-    globalThis.requestAnimationFrame?.(() => {
-      if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
-    });
-  }
-  function positionTour(targetNode) {
-    if (!refs.tourSpot || !refs.tourPop) return;
-    const w = globalThis.innerWidth ?? 1360;
-    const h = globalThis.innerHeight ?? 900;
-    const rect = targetNode?.getBoundingClientRect?.();
-    if (!rect || rect.width === 0) {
-      refs.tourSpot.removeAttribute?.('style');
-      refs.tourPop.removeAttribute?.('style');
-      refs.tourPop.removeAttribute?.('data-side');
-      return;
-    }
-    const pad = 6;
-    const left = Math.max(8, Math.min(w - 24, rect.left - pad));
-    const top = Math.max(8, Math.min(h - 24, rect.top - pad));
-    const right = Math.max(left + 16, Math.min(w - 8, rect.right + pad));
-    const bottom = Math.max(top + 16, Math.min(h - 8, rect.bottom + pad));
-    const width = right - left;
-    const height = bottom - top;
-    refs.tourSpot.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
-      Math.round(width) + 'px;height:' + Math.round(height) + 'px');
-    if (w > 820) {
-      const popRect = refs.tourPop.getBoundingClientRect?.();
-      const pW = popRect && popRect.width > 0 ? Math.min(popRect.width, w - 32) : 384;
-      const pH = popRect && popRect.height > 0 ? popRect.height : 280;
-      const gap = 14;
-      const edge = 16;
-      const clampX = x => Math.max(edge, Math.min(x, w - pW - edge));
-      const clampY = y => Math.max(edge, Math.min(y, h - pH - edge));
-      let side = 'bottom', pLeft = clampX(left), pTop = clampY(h - pH - edge);
-      if (bottom + gap + pH <= h - edge) {
-        side = 'bottom'; pLeft = clampX(left); pTop = bottom + gap;
-      } else if (top - gap - pH >= edge) {
-        side = 'top'; pLeft = clampX(left); pTop = top - gap - pH;
-      } else if (right + gap + pW <= w - edge) {
-        side = 'right'; pLeft = right + gap; pTop = clampY(top);
-      } else if (left - gap - pW >= edge) {
-        side = 'left'; pLeft = left - gap - pW; pTop = clampY(top);
-      } else {
-        side = 'bottom'; pLeft = clampX(w - pW - edge); pTop = clampY(h - pH - edge);
-      }
-      refs.tourPop.setAttribute('data-side', side);
-      refs.tourPop.setAttribute('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
-    } else {
-      refs.tourPop.setAttribute('data-side', 'sheet');
-      refs.tourPop.removeAttribute?.('style');
-    }
-  }
   function metric(label, value, tone = '', unit = '', termKey = '', grade = null) {
     const cell = el('div', null, tone ? 'metric ' + tone : 'metric');
     const head = el('div', null, 'metric-head');
@@ -402,9 +163,6 @@ function viewer() {
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
-    const tourBtn = button(m.startTour, () => startGuidedTour());
-    tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
-    refs.tourBtn = tourBtn;
     const themeToggle = button('', () => {
       theme = theme === 'light' ? 'dark' : 'light';
       syncTheme();
@@ -418,7 +176,7 @@ function viewer() {
       themeToggle.setAttribute('aria-label', ui.theme + ' · ' + themeToggle.textContent);
     }
     syncTheme();
-    actions.append(tourBtn, themeToggle, languageToggle);
+    actions.append(themeToggle, languageToggle);
     frame.append(identity, actions);
     header.append(frame);
     return header;
@@ -431,16 +189,16 @@ function viewer() {
     heading.id='operator-start-title';
     box.append(heading,el('p',ko?'점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.':'Before reviewing the scores, distinguish what to fix from what still needs evidence.','guide-lead'));
     const list=el('ol',null,'operator-start-steps');
-    const confirmed=(report.diagnostic_evidence?.observations??[]).some(row=>row.status==='confirmed_issue');
-    const select=(target)=>{if(!tabs.includes(target))target='preview';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
+    const confirmed=(report.clusters??[]).length>0;
+    const select=(target)=>{if(!tabs.includes(target))target='clusters';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
     const items=ko?[
       [confirmed?'1. 먼저 고칠 문제':'1. 확인된 근거부터 보기',confirmed?'실제로 확인한 문제를 우선순위대로 검토합니다.':'문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.',()=>select(confirmed?'clusters':'evidence')],
       ['2. 결과가 나온 이유 확인','간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.',()=>select('evidence')],
-      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>startGuidedTour(m.tourSteps.length-1)],
+      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>select('clusters')],
     ]:[
       [confirmed?'1. Fix first':'1. Review evidence first',confirmed?'Review confirmed issues in priority order.':'No confirmed issue is not proof of a healthy site. Review unverified items.',()=>select(confirmed?'clusters':'evidence')],
       ['2. See why a result appears','Review the explanation, measured evidence and observed page. Not measured does not mean passed.',()=>select('evidence')],
-      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>startGuidedTour(m.tourSteps.length-1)],
+      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>select('clusters')],
     ];
     for(const [name,description,action] of items){
       const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
@@ -491,8 +249,8 @@ function viewer() {
     const details = el('details', null, 'sieve-panel page-number-map');
     details.id='page-number-map';
     details.append(el('summary',ko?'페이지 번호와 주소 대조표':'Page number and address map'),
-      el('p',ko?'같은 검사 폴더에 있는 공유용 evidence.html의 페이지 번호와 일치합니다. 비공개 주소가 포함될 수 있습니다.' :
-        'Match page numbers to evidence.html from this same audit folder. This private map may contain site addresses.'));
+      el('p',ko?'각 페이지 번호에 해당하는 주소입니다. 비공개 주소가 포함될 수 있습니다.' :
+        'Page numbers and their corresponding addresses. This private map may contain site addresses.'));
     const list = el('ol',null,'url-list');
     for(const [i,item] of report.pages.entries()){
       const li=el('li');
@@ -516,9 +274,7 @@ function viewer() {
       stamp.setAttribute('datetime', created);
       kicker.append(el('span', ' · '), stamp);
     }
-    const cta = button(m.tourCta, () => startGuidedTour());
-    cta.className = 'hero-tour-link';
-    intro.append(kicker, el('h1', m.report), target, cta);
+    intro.append(kicker, el('h1', m.report), target);
     intro.append(el('p',lang==='ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
       'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.', 'plane-description'));
     if (report.target.preview_source === 'static_files') intro.append(el('p', lang==='ko'
@@ -534,16 +290,15 @@ function viewer() {
     refs.verdict = overview;
     const customerPaths = customerPathCheck();
     if (customerPaths) intro.append(customerPaths);
-    if (report.diagnostic_evidence?.version === 1) {
+    if (!report.entry_gate && (report.clusters?.length || report.comparison_observations?.length)) {
       const ko = lang === 'ko';
       const section = el('section', null, 'action-brief');
-      const findings = report.diagnostic_evidence.observations ?? [];
-      const blocked = new Set(findings.filter(row => row.status === 'unknown' || row.status === 'partial')
+      const observations = report.comparison_observations ?? [];
+      const blocked = new Set(observations.filter(row => row.status === 'unknown' || row.status === 'partial')
         .map(row => row.check_id)).size;
       // report.clusters are problems in the terminal's order, so the first one here is the terminal's first.
       const known = [...(report.clusters ?? [])];
-      // A gated run checked a login or bot-check screen: its findings are not the site's priority.
-      const highest = report.entry_gate ? null : known[0];
+      const highest = known[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
         el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
@@ -562,9 +317,6 @@ function viewer() {
       }
       section.append(el('p', ko ? '아직 확인하지 못한 검사 ' + blocked + '종류 · 확인하지 못한 것은 통과로 치지 않습니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
-      const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
-      evidence.href = './evidence.html';
-      section.append(evidence);
       intro.append(section);
     }
     const readiness = report.ship_readiness;
@@ -996,11 +748,6 @@ function viewer() {
   }
   function evidencePanel(panel) {
     const stack = el('div', null, 'evidence-stack');
-    if (report.diagnostic_evidence?.version === 1) {
-      const portable = el('a', m.portableEvidence, 'inline-link');
-      portable.href = './evidence.html';
-      stack.append(portable);
-    }
     const field = report.field_telemetry;
     if (field) {
       const section = el('section');
@@ -1129,7 +876,7 @@ function viewer() {
   }
   function render() {
     m = translations[lang];
-    ui = dashboardLabels[lang];
+    ui = m.dashboard;
     activeTerm = null;
     document.documentElement.lang = lang;
     document.title = m.report;
@@ -1156,27 +903,9 @@ function viewer() {
     termPop.setAttribute('aria-label', m.glossaryTitle);
     termPop.setAttribute('hidden', '');
     refs.termPop = termPop;
-    const tourNudge = el('aside', null, 'tour-nudge');
-    tourNudge.setAttribute('role', 'region');
-    tourNudge.setAttribute('aria-label', m.startTour);
-    refs.tourNudge = tourNudge;
-    const tourLayer = el('div', null, 'tour-layer');
-    tourLayer.setAttribute('hidden', '');
-    const tourSpot = el('div', null, 'tour-spotlight');
-    const tourPop = el('aside', null, 'tour-popover');
-    tourPop.setAttribute('role', 'dialog');
-    tourPop.setAttribute('aria-modal','true');
-    tourPop.setAttribute('aria-label', m.startTour);
-    tourLayer.append(tourSpot, tourPop);
-    refs.tourLayer = tourLayer;
-    refs.tourSpot = tourSpot;
-    refs.tourPop = tourPop;
     // A gated run has no site score: the score columns would only describe the login or bot-check screen.
     workspace.append(...[masthead(), operatorStartGuide(), report.entry_gate ? null : scoreboard(), panel, glossarySection()].filter(Boolean));
-    root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
-    syncNudge();
-    globalThis.requestAnimationFrame?.(() => positionNudge());
-    if (tourStep >= 0) syncTour();
+    root.replaceChildren(utilityBar(toggle), workspace, termPop);
     return toggle;
   }
   globalThis.document?.addEventListener?.('click', event => {
@@ -1184,36 +913,8 @@ function viewer() {
     if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) closeTerm();
   });
   globalThis.document?.addEventListener?.('keydown', event => {
-    if (event.key === 'Escape') {
-      if (activeTerm) closeTerm();
-      else if (tourStep >= 0) { tourStep = -1; syncTour(); }
-      else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
-    } else if(tourStep>=0 && event.key==='Tab'){
-      const items=[...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]')??[])];
-      if(items.length){const i=items.indexOf(document.activeElement);event.preventDefault?.();items[event.shiftKey?(i<=0?items.length-1:i-1):(i<0||i===items.length-1?0:i+1)].focus?.();}
-    } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
-      tourStep++; syncTour();
-    } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
-      tourStep--; syncTour();
-    }
+    if (event.key === 'Escape' && activeTerm) closeTerm();
   });
-  let rafPending = false;
-  for (const eventName of ['resize', 'scroll']) {
-    globalThis.window?.addEventListener?.(eventName, () => {
-      if (rafPending) return;
-      if (tourStep < 0 && nudgeDismissed) return;
-      rafPending = true;
-      globalThis.requestAnimationFrame?.(() => {
-        rafPending = false;
-        if (tourStep >= 0) {
-          const step = m.tourSteps?.[tourStep];
-          if (step) positionTour(resolveTourTarget(step));
-        } else if (!nudgeDismissed) {
-          positionNudge();
-        }
-      });
-    }, { passive: true });
-  }
   render();
 }
 
@@ -1330,30 +1031,6 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .utility-actions { flex: none; gap: .45rem; }
 .utility-actions button { min-height: 2.15rem; padding: .25rem .7rem; background: var(--bg); }
 .utility-actions button:hover { background: var(--accent-soft); }
-.utility-actions .tour-button { position: relative; border-color: var(--primary); color: var(--primary); }
-.utility-actions .tour-button.has-beacon { padding-inline-end: 1.65rem; }
-.utility-actions .tour-button.has-beacon::after,
-.utility-actions .tour-button.has-beacon::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: .62rem;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 50%;
-  background: var(--primary);
-  pointer-events: none;
-}
-.utility-actions .tour-button.has-beacon::before {
-  opacity: .55;
-  animation: optbrew-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-@keyframes optbrew-pulse {
-  0% { transform: scale(1); opacity: .65; }
-  75% { transform: scale(2.7); opacity: 0; }
-  100% { transform: scale(2.7); opacity: 0; }
-}
 
 .hero {
   display: grid;
@@ -1388,8 +1065,6 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 @media print{.metric-grade.neutral{color:var(--muted)}
 .operator-start-guide{display:none}}
 
-.hero-tour-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; margin-top: .55rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 600; }
-.hero-tour-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .25em; }
 .verdict-ledger, .score-ledger { border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
 .readiness, .regression {
   display: flex;
@@ -1592,8 +1267,9 @@ summary::marker { color: var(--primary); }
 .glossary-item { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .4rem .8rem; font-size: .84rem; line-height: 1.55; }
 .glossary-item dt { color: var(--muted); font-size: .76rem; font-weight: 650; }
 .glossary-item dd { margin: 0; }
-.term-popover, .tour-popover {
+.term-popover {
   position: fixed;
+  z-index: 70;
   width: min(26rem, calc(100vw - 1.5rem));
   padding: .85rem 1rem;
   border: 1px solid var(--rule-strong);
@@ -1602,100 +1278,9 @@ summary::marker { color: var(--primary); }
   color: var(--fg);
   box-shadow: 0 12px 32px oklch(0.15 0.03 263 / 0.18);
 }
-.term-popover { z-index: 70; }
-.term-popover[hidden], .tour-layer[hidden], .tour-nudge[hidden] { display: none; }
-.tour-nudge {
-  position: fixed;
-  z-index: 55;
-  display: grid;
-  gap: .5rem;
-  padding: .85rem .95rem;
-  border: 1px solid var(--primary);
-  border-top: 2px solid var(--primary);
-  border-radius: 2px;
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: 0 12px 28px oklch(0.15 0.03 263 / 0.16);
-}
-.tour-nudge::before, .tour-nudge::after {
-  content: '';
-  position: absolute;
-  left: var(--arrow-x, 50%);
-  transform: translateX(-50%);
-  width: 0;
-  height: 0;
-  border-style: solid;
-}
-.tour-nudge::before {
-  top: -9px;
-  border-width: 0 8px 8px 8px;
-  border-color: transparent transparent var(--primary) transparent;
-}
-.tour-nudge::after {
-  top: -7px;
-  border-width: 0 7px 7px 7px;
-  border-color: transparent transparent var(--surface) transparent;
-}
-.nudge-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.nudge-title { color: var(--primary); font-size: .88rem; font-weight: 700; }
-.nudge-body { color: var(--muted); font-size: .82rem; line-height: 1.52; }
-.nudge-actions { display: flex; justify-content: flex-end; gap: .4rem; margin-top: .1rem; }
-.nudge-cta { min-height: 2rem; padding: .2rem .75rem; font-size: .8rem; }
+.term-popover[hidden] { display: none; }
 .term-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .45rem; padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
 .popover-close { min-height: 1.75rem; padding: .15rem .5rem; font-size: .75rem; }
-.tour-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
-.tour-spotlight {
-  position: fixed;
-  border: 2px solid var(--primary);
-  border-radius: 2px;
-  box-shadow: 0 0 0 4px oklch(0.55 0.16 263 / 0.24), 0 0 0 9999px oklch(0.14 0.03 263 / 0.62);
-  pointer-events: none;
-  transition: 160ms ease;
-  transition-property: left, top, width, height;
-}
-[data-theme="dark"] .tour-spotlight {
-  box-shadow: 0 0 0 4px oklch(0.72 0.14 263 / 0.28), 0 0 0 9999px oklch(0.04 0.02 270 / 0.78);
-}
-.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); max-height: min(90dvh, 42rem); overflow-y: auto; overscroll-behavior: contain; }
-.tour-popover h3 { font-size: 1rem; line-height: 1.3; }
-.tour-lead { color: var(--fg); font-size: .85rem; font-weight: 500; line-height: 1.55; }
-.tour-live {
-  padding: .45rem .65rem;
-  border-inline-start: 3px solid var(--primary);
-  background: var(--surface-2);
-  color: var(--fg);
-  font: .76rem/1.5 var(--font-mono);
-}
-.tour-points {
-  display: grid;
-  gap: .3rem;
-  margin: 0;
-  padding-inline-start: 1.1rem;
-  color: var(--muted);
-  font-size: .81rem;
-  line-height: 1.5;
-}
-.tour-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .6rem;
-  margin-top: .2rem;
-  padding-top: .55rem;
-  border-top: 1px solid var(--rule);
-}
-.tour-dots { display: flex; align-items: center; gap: .32rem; }
-.tour-dot {
-  width: 8px;
-  height: 8px;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid var(--rule-strong);
-  border-radius: 2px;
-  background: transparent;
-}
-.tour-dot.active { width: 18px; border-color: var(--primary); background: var(--primary); }
-.tour-nav { display: flex; justify-content: flex-end; gap: .45rem; }
 .fallback section + section { margin-top: 1.6rem; }
 .fallback h2 { margin-bottom: .6rem; }
 
@@ -1707,7 +1292,7 @@ summary::marker { color: var(--primary); }
   .fix-rail { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .7rem; }
   .roi { margin: 0 0 0 auto; }
   .glossary-item { grid-template-columns: minmax(0, 1fr); gap: .12rem; }
-  .term-popover, .tour-popover { left: .75rem; right: .75rem; bottom: .75rem; top: auto; width: auto; max-height: 70vh; overflow-y: auto; }
+  .term-popover { left: .75rem; right: .75rem; bottom: .75rem; top: auto; width: auto; max-height: 70vh; overflow-y: auto; }
   .benchmark-sites > * + *, .compare-grid > * + * { border-inline-start: 0; }
   .ruled-table :is(th, td) { padding-inline: .45rem; }
 }
@@ -1728,7 +1313,7 @@ summary::marker { color: var(--primary); }
   body, .preview-stage { background: var(--surface); }
   .frame { width: 100%; }
   .workspace { padding: 0; }
-  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .hero-tour-link, .inline-link, .term-popover, .tour-nudge, .tour-layer { display: none; }
+  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .inline-link, .term-popover { display: none; }
   .hero, .score-col, .fix-rail, .fix-actions, .glossary-row, .compare-group, .ruled-table tr { break-inside: avoid; }
   h2, h3, summary { break-after: avoid; }
   .command { border: 1px solid var(--rule); background: var(--surface); color: var(--fg); }

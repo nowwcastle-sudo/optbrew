@@ -5,7 +5,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -156,10 +155,6 @@ test('owner report groups observed broken destinations without changing technica
   const koMd=renderReportMarkdown(report,{lang:'ko'});
   assert.doesNotMatch(koMd,/Plane [123]|런타임 또는 CMS|static&#45;preview/);
   assert.match(koMd,/진단 점수 .*\/100/);
-
-  const {renderEvidenceHtml}=await import('../src/report/evidence-html.mjs');
-  assert.doesNotMatch(renderEvidenceHtml(report),/checkout\.html|Buy now|private-value/);
-  assert.match(renderEvidenceHtml(report),/same audit folder/);
 });
 
 test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and noscript', async () => {
@@ -316,41 +311,8 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(termPop.children[1].children.length === 4);
   dashboard.click(en.close);
   assert.equal(termPop.hasAttribute('hidden'), true);
-  const tourBtn = dashboard.nodes().find(node => node.tag === 'button' && node.textContent === en.startTour);
-  const tourNudge = dashboard.nodes().find(node => node.className === 'tour-nudge');
-  const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
-  assert.equal(tourBtn.className, 'tour-button');
-  assert.equal(tourNudge.hasAttribute('hidden'), true);
   assert.ok(dashboard.find('h2','Start here if this is your first report'));
   assert.equal(dashboard.nodes().filter(node=>node.className==='operator-start-action').length,3);
-  dashboard.click(en.startTour);
-  assert.equal(tourBtn.className, 'tour-button');
-  assert.equal(tourNudge.hasAttribute('hidden'), true);
-  assert.equal(tourLayer.hasAttribute('hidden'), false);
-  assert.ok(dashboard.find('h3', en.tourSteps[0].title));
-  assert.ok(dashboard.nodes().some(node => node.className === 'tour-lead'));
-  assert.ok(dashboard.nodes().some(node => node.className === 'tour-live'));
-  const tourPoints = dashboard.nodes().find(node => node.className === 'tour-points');
-  assert.equal(tourPoints.children.length, 3);
-  assert.equal(dashboard.nodes().filter(node => node.className === 'tour-dot' || node.className === 'tour-dot active').length, 6);
-  dashboard.click(en.next);
-  assert.ok(dashboard.find('h3', en.tourSteps[1].title));
-  dashboard.click(en.next);
-  assert.ok(dashboard.find('h3', en.tourSteps[2].title));
-  dashboard.click(en.next);
-  assert.ok(dashboard.find('h3', en.tourSteps[3].title));
-  dashboard.click(en.next);
-  assert.ok(dashboard.find('h3', en.tourSteps[4].title));
-  assert.equal(dashboard.nodes().find(node => node.id === 'glossary-section').open, true);
-  dashboard.click(en.next);
-  assert.ok(dashboard.find('h3',en.tourSteps[5].title));
-  dashboard.click(en.finish);
-  assert.equal(tourLayer.hasAttribute('hidden'), true);
-  dashboard.click(en.startTour);
-  assert.equal(tourLayer.hasAttribute('hidden'), false);
-  dashboard.click(en.close);
-  assert.equal(tourLayer.hasAttribute('hidden'), true);
-  dashboard.click(en.clusters);
   assert.equal(dashboard.nodes().filter(node => node.className === 'glossary-row').length, Object.keys(en.glossary).length);
   const drawer = dashboard.nodes().find(node => node.tag === 'details' && node.className === 'url-drawer');
   assert.ok(drawer);
@@ -490,7 +452,7 @@ test('preview CLI uses an explicit Sitebrew directory or file and discovers it f
   assert.ok(html.includes('Example &lt;Clinic&gt;'));
   const previous = join(cwd, 'legacy-report.json');
   await writeFile(previous, JSON.stringify({ ...report, schema_version: '1.0.0' }));
-  assert.equal((await readReportInput(previous)).schema_version, '1.0.0');
+  await assert.rejects(readReportInput(previous), /Invalid Optbrew report or baseline/);
   for (const [runCwd, flags] of [[cwd, ['--sitebrew', 'project']], [cwd, ['--repo', 'project']], [repo, []]]) {
     const run = await cli([...args, ...flags], { cwd: runCwd });
     assert.equal(run.code, 0, run.stderr);
@@ -630,26 +592,13 @@ test('proxy Hard Gate prompts once only for interactive untrusted production egr
   assert.equal(prompts, 1);
 });
 
-test('key set, status and remove use the 1.0 store without echoing the key', async t => {
-  const cwd = await fixture(t);
-  const secret = 'synthetic-key-for-test';
-  const options = { cwd, env: { HOME: cwd, USERPROFILE: cwd } };
-  const saved = await cli(['key', 'set', 'google'], { ...options, stdin: Readable.from([secret + '\n']) });
-  assert.equal(saved.code, 0, saved.stderr);
-  assert.ok(!saved.stdout.includes(secret));
-  assert.equal(JSON.parse(saved.stdout).sha256_8, createHash('sha256').update(secret).digest('hex').slice(0, 8));
-  assert.equal(JSON.parse((await cli(['key', 'status', 'google'], options)).stdout).present, true);
-  assert.equal(JSON.parse((await cli(['key', 'remove'], options)).stdout).present, false);
-});
-
-test('installer registers distinct paths, removes only owned targets, and preserves evidence and credentials', async t => {
+test('installer registers distinct paths, removes only owned targets, and preserves evidence', async t => {
   const home = await fixture(t);
   const bundleRoot = join(home, 'source');
   await mkdir(bundleRoot);
   await writeFile(join(bundleRoot, 'SKILL.md'), '# Optbrew');
   const opts = { home, scope: 'user', bundleRoot, agents: ['codex', 'antigravity'] };
   for (const file of ['runs', 'objects']) await mkdir(join(home, '.optbrew', file), { recursive: true });
-  await writeFile(join(home, '.optbrew', 'credentials.json'), 'keep');
   const result = await install(opts);
   const [codex, antigravity] = result.record.targets;
   assert.equal(codex.path, join(home, '.agents', 'skills', 'optbrew'));
@@ -661,7 +610,6 @@ test('installer registers distinct paths, removes only owned targets, and preser
     schema_version: VERSION, release_version: VERSION, scope: 'user', scope_root: home,
     targets: [codex, antigravity],
   });
-  await writeFile(recordPath, JSON.stringify({ ...record, schema_version: '1.0.0', release_version: '1.0.0' }));
   const diagnostics = await doctor(opts);
   assert.equal(diagnostics.ok, true);
   assert.ok(diagnostics.targets.every(row => row.file_present && row.registered && row.skill_readable));
@@ -674,7 +622,6 @@ test('installer registers distinct paths, removes only owned targets, and preser
   await uninstall({ home });
   assert.equal(existsSync(managed), false);
   assert.equal(existsSync(antigravity.path), false);
-  assert.equal(await readFile(join(home, '.optbrew', 'credentials.json'), 'utf8'), 'keep');
   for (const file of ['runs', 'objects']) assert.ok(existsSync(join(home, '.optbrew', file)));
   assert.equal((await cli(['doctor', '--agents', 'codex', '--home', home])).code, 1);
 
@@ -715,7 +662,7 @@ test('installer refuses linked ancestors and all Windows project-scope commands 
 
 test('command-specific help is safe and useful without starting a session', async () => {
   const options = { transport: { request() { throw new Error('help must not request a website'); } } };
-  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['cite','--help'], ['monitor','--help'], ['install','--help']]) {
+  for (const args of [['--help'], ['-h'], ['preview','--help'], ['audit','-h'], ['performance','--help'], ['cite','--help'], ['compare','--help'], ['install','--help']]) {
     const result = await cli(args, options);
     assert.equal(result.code, 0, args.join(' '));
     assert.equal(result.stderr, '');
@@ -727,6 +674,27 @@ test('command-specific help is safe and useful without starting a session', asyn
   assert.match(preview.stdout, /--only <check-group>/);
   assert.match(preview.stdout, /No Google login/);
   assert.notEqual((await cli(['unknown-command','--help'], options)).code, 0);
+});
+
+test('public commands obey robots.txt by default with --ignore-robots opt-out, while preview ignores by default with --obey-robots opt-in', async t => {
+  const cwd = await fixture(t);
+  const seen = [];
+  const transport = siteTransport('audit.example', pathname => {
+    seen.push(pathname);
+    if (pathname === '/robots.txt') return [200, 'User-agent: *\nDisallow: /secret'];
+    if (pathname === '/sitemap.xml') return [404, ''];
+    return [200, live.replace('<meta name="robots" content="noindex">', '') + '<a href="/secret">s</a>', 'text/html'];
+  });
+  const opts = { cwd, env: {}, resolve: resolvePublic, transport };
+  const obeyed = await cli(['audit', targetUrl, '--no-render', '--only', 'technical', '--fresh', '--json'], opts);
+  assert.equal(obeyed.code, 0, obeyed.stderr);
+  assert.ok(!seen.includes('/secret'));
+  seen.length = 0;
+  const ignored = await cli(['audit', targetUrl, '--ignore-robots', '--no-render', '--only', 'technical', '--fresh', '--json'], opts);
+  assert.equal(ignored.code, 0, ignored.stderr);
+  assert.ok(seen.includes('/secret'));
+  const conflict = await cli(['audit', targetUrl, '--obey-robots', '--ignore-robots'], opts);
+  assert.equal(conflict.code, 2);
 });
 
 test('blocked local preview explains safe recovery without leaking transport details', async t => {
@@ -779,4 +747,26 @@ test('a live audit fetches Google field data beside the crawl and records how lo
   const ko = renderTerminalSummary({ ...report, ai_review: { ...report.ai_review } }, { lang: 'ko' });
   assert.match(ko.split('\n')[1], /^※ AI 내용 검토를 하지 못해 내용 점수가 없습니다/);
   assert.doesNotMatch(ko, /--ai auto를 붙이세요/);
+});
+
+test('loopback preview exempts https-secure as not_applicable while public http audit still fails https-secure P1', async t => {
+  const cwd = await fixture(t);
+  const html = '<!doctype html><html lang="en"><head><title>Home</title><meta name="description" content="Helpful page description."><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Home</h1></body></html>';
+  const build = join(cwd, 'build');
+  await mkdir(build);
+  await writeFile(join(build, 'index.html'), html);
+
+  const previewRun = await runAuditPipeline({ cwd, mode: 'preview', dir: build, noRender: true, out: 'preview-out', lang: 'en' });
+  const previewReport = await json(previewRun.reports.json);
+  assert.equal(previewReport.p1_fail_count, 0);
+  assert.equal(previewReport.comparison_observations.find(row => row.check_id === 'https-secure')?.status, 'not_applicable');
+
+  const httpAuditTransport = siteTransport('plain.example', pathname =>
+    pathname === '/robots.txt' ? [200, 'User-agent: *\nAllow: /'] :
+    pathname === '/sitemap.xml' ? [404, ''] : [200, html, 'text/html']);
+  const auditRun = await runAuditPipeline({ cwd, mode: 'audit', target: 'http://plain.example/', noRender: true,
+    transport: httpAuditTransport, resolve: resolvePublic, out: 'audit-out', lang: 'en' });
+  const auditReport = await json(auditRun.reports.json);
+  assert.ok(auditReport.p1_fail_count >= 1);
+  assert.equal(auditReport.comparison_observations.find(row => row.check_id === 'https-secure')?.status, 'fail');
 });

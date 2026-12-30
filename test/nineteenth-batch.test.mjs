@@ -6,7 +6,6 @@ import { runAllChecks } from '../src/checks/index.mjs';
 import { scriptMovePage } from '../src/checks/same-document.mjs';
 import { fixExample, placeNote } from '../src/report/fix-examples.mjs';
 import { buildReportJson } from '../src/report/json.mjs';
-import { runSecondCheck } from '../src/second-check.mjs';
 
 const origin = 'https://shop.example';
 const page = (path, html, extra = {}) => ({ url: origin + path, normalized_url: origin + path, status: 200,
@@ -61,7 +60,7 @@ test('a missing page the site links to is fixed at the link; a server error stay
   assert.match(placeNote('http-status-ok', report([row(404), row(502)]), 'ko'), /호스팅·서버 설정에서/);
 });
 
-test('a noindex in a googlebot tag is named as written, and the AI second check cannot take it off the fix list', async () => {
+test('a noindex in a googlebot tag is named as written', async () => {
   const html = '<html><head><title>Area</title><meta name="robots" content="index, follow"><meta name="googlebot" content="noindex, follow"></head>' +
     '<body><h1>Area</h1><p>' + text + '</p></body></html>';
   const pages = [page('/', '<html><head><title>Shop</title></head><body><h1>Shop</h1><p>' + text + '</p></body></html>', { depth: 0 }),
@@ -72,13 +71,6 @@ test('a noindex in a googlebot tag is named as written, and the AI second check 
   assert.deepEqual([noindex[0].evidence.meta_name, noindex[0].evidence.meta_content], ['googlebot', 'noindex, follow']);
   assert.equal(fixExample('index-meta-noindex', 'ko', { noindexTag: { name: 'googlebot', content: 'noindex, follow' } }),
     '<meta name="googlebot" content="noindex, follow"> 줄을 지웁니다');
-  const urgent = { ...noindex[0], severity: 'P0' };
-  const minor = { check_id: 'heading-h1-structure', status: 'fail', reason: 'h1_count', severity: 'P2', url: origin + '/', normalized_url: origin + '/' };
-  const ask = async () => JSON.stringify({ entries: [0, 1].map(id => ({ id, fits_page: 'no', fix_safe: 'no', why: 'doubt' })) });
-  const out = await runSecondCheck({ checks: [urgent, minor], anomalies: [], pages, runner: 'claude', ask, site: origin + '/' });
-  // The urgent noindex stays; the AI's doubt still moves an ordinary finding to the check-by-eye list.
-  assert.deepEqual(out.checks.filter(row => row.status === 'fail').map(row => row.check_id), ['index-meta-noindex']);
-  assert.deepEqual(out.anomalies.map(row => row.check_id), ['heading-h1-structure']);
 });
 
 test('a site audited from its http address shows the https copy in examples and the recheck command when both answer', () => {

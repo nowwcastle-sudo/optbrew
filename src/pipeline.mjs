@@ -13,16 +13,13 @@ import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
 import { applyJudgeFile, buildJudgeQueue, fullBodies, pagesToDraw } from './judge.mjs';
 import { recheckAbsences, absent } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
-import { renderPages } from './render.mjs';
-import { runSecondCheck } from './second-check.mjs';
+import { createRenderBrowser, renderPages } from './render.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
 import { writeReportHtml } from './report/html.mjs';
 import { aiReviewFailureNote } from './report/terminal.mjs';
 import { networkFailureText } from './network-failure.mjs';
-import { writeEvidenceHtml } from './report/evidence-html.mjs';
-import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
 import { createScope } from './scope.mjs';
 import { scoreAudit } from './score.mjs';
@@ -60,7 +57,7 @@ export async function readReportInput(path) {
     (report.normalized_urls === undefined || list(report.normalized_urls)) &&
     (report.cluster_urls === undefined || (report.cluster_urls &&
       Object.values(report.cluster_urls).every(list)));
-  if (![VERSION, '1.2.2', '1.2.1', '1.2.0', '1.1.0', '1.0.0'].includes(report?.schema_version) || !(isReport || isBaseline)) {
+  if (report?.schema_version !== VERSION || !(isReport || isBaseline)) {
     throw new Error('Invalid Optbrew report or baseline');
   }
   return report;
@@ -178,7 +175,8 @@ export async function runAuditPipeline(options = {}) {
   const cwd = absolute(options.cwd ?? process.cwd());
   const env = options.env ?? process.env;
   const local = value => value ? absolute(cwd, value) : undefined;
-  const repoDir = local(options.repo ?? options.repoDir) ??
+  const explicitRepo = local(options.repo ?? options.repoDir);
+  const repoDir = explicitRepo ??
     (mode === 'preview' && !options.staticPreview && !options.noRepo && (parse(cwd).root !== cwd ||
       ['.git', 'package.json'].some(name => existsSync(join(cwd, name)))) ? cwd : null);
   const implicitConfig = join(repoDir ?? cwd, 'optbrew.config.json');
@@ -186,10 +184,10 @@ export async function runAuditPipeline(options = {}) {
   const baseline = local(options.baseline) || (mode === 'ci' && existsSync(baselinePath)) ?
     await readReportInput(baselinePath) : null;
   const configArgs = {
-    preset: mode, repoDir: repoDir ?? cwd, cwd, skipProjectConfig: Boolean(options.staticPreview), sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo && !options.staticPreview,
+    preset: mode, repoDir: explicitRepo, cwd, skipProjectConfig: Boolean(options.staticPreview), sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo && !options.staticPreview,
     configPath: local(options.config ?? options.configPath) ?? (!options.staticPreview && existsSync(implicitConfig) ? implicitConfig : undefined),
     cliOverrides: {
-      url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: options.noRepo || !repoDir,
+      url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: Boolean(options.noRepo || (options.staticPreview && !explicitRepo)),
       pages: options.pages ?? options.maxPages, timeoutMs: options.timeoutMs ?? options.timeout,
       failOn: options.failOn, baseline: baseline ? baselinePath : undefined,
     },
@@ -218,7 +216,7 @@ export async function runAuditPipeline(options = {}) {
   // A local preview is checked right after edits, so a cached copy would hide the change being verified.
   // An --only run is the "check this one problem again after fixing" command that fixes.md prints, so it reads the site anew too.
   const fresh = Boolean(options.fresh || staticPreview || mode === 'preview' || options.only);
-  const obeyRobots = Boolean(options.obeyRobots);
+  const obeyRobots = Boolean(options.obeyRobots ?? (config.targetClass !== 'preview'));
   const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();
@@ -261,6 +259,8 @@ export async function runAuditPipeline(options = {}) {
   const fieldDataFetcher = typeof options.fieldDataFetcher === 'function' ? (origin, context) =>
     prefetched.get(origin) ?? timedFieldFetch(origin, context) : options.fieldDataFetcher;
   let server;
+  let sharedBrowser;
+  const getSharedBrowser = () => (sharedBrowser ??= createRenderBrowser({ env, timeoutMs: config.timeoutMs }));
   try {
     if (config.dir && !staticPreview) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
     const url = normalizeUrl(staticPreview?.url ?? server?.url ?? config.url);
@@ -281,7 +281,8 @@ export async function runAuditPipeline(options = {}) {
     if (renderAllowed && crawled.pages.length === 1 && config.maxPages > 1 && isHtml(crawled.pages[0]) && crawled.pages[0].status < 400) {
       const startPage = crawled.pages[0];
       const probe = await renderPages({ pages: [startPage], maxRenderPages: 1, tabConcurrency: 1, scope, env,
-        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots }).catch(() => null);
+        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots,
+        browser: getSharedBrowser() }).catch(() => null);
       const origin = new URL(startPage.url).origin;
       const paths = [...new Set((probe?.rendered?.[0]?.rendered_links ?? []).flatMap(href => {
         try {
@@ -376,7 +377,8 @@ export async function runAuditPipeline(options = {}) {
       const aiReview = options.judge ? options.judge !== 'none' : Boolean(options.ai || options.emitJudgeQueue || options.judgeFile) || config.judge !== 'none';
       rendered = await renderPages({ pages: drawable, alsoDraw: aiReview ? pagesToDraw({ pages: drawable }) : [],
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
-        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots,
+        browser: getSharedBrowser() });
     }
     stage('render');
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
@@ -385,7 +387,8 @@ export async function runAuditPipeline(options = {}) {
     // one tab at a time.
     const drawLater = async list => {
       const draw = (pages, tabs) => renderPages({ pages, alsoDraw: pages, maxRenderPages: 0, tabConcurrency: tabs,
-        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots,
+        browser: getSharedBrowser() });
       const first = await draw(list, config.maxRenderTabs);
       const added = [...(first?.ai_rendered ?? [])];
       const missed = list.filter(page => !added.some(row => row?.url === pageUrl(page)));
@@ -417,7 +420,7 @@ export async function runAuditPipeline(options = {}) {
     if (staticPreview) {
       const httpChecks = new Set(['http-status-ok', 'redirect-chain-clean', 'robots-allow-google',
         'robots-allow-naver', 'robots-allow-ai-search', 'robots-has-sitemap', 'canonical-consistent',
-        'hreflang-valid', 'conversion-routes-present']);
+        'hreflang-valid', 'conversion-routes-present', 'https-secure']);
       evaluated.checks = evaluated.checks.map(row => {
         if (row.check_id === 'index-meta-noindex') {
           // The source markup is observable, but intentional staging exclusion
@@ -436,6 +439,12 @@ export async function runAuditPipeline(options = {}) {
         } else if (!httpChecks.has(row.check_id)) return row;
         const {evidence, ...rest} = row;
         return {...rest, status: 'unknown', reason: 'static_preview_no_live_evidence'};
+      });
+    } else if (config.targetClass === 'preview' && ['127.0.0.1', 'localhost', '[::1]'].includes(URL.parse(url)?.hostname)) {
+      evaluated.checks = evaluated.checks.map(row => {
+        if (row.check_id !== 'https-secure') return row;
+        const { evidence, ...rest } = row;
+        return { ...rest, status: 'unknown', reason: 'not_applicable', applicable: false };
       });
     }
     stage('checks');
@@ -513,18 +522,6 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     stage('judge_queue');
-    // With an AI review on, the same AI checks each rule finding against its page before the owner sees it.
-    if (options.ai && !staticPreview) {
-      const runner = pickRunner(options.ai, options.env ?? process.env);
-      if (runner) {
-        const second = await runSecondCheck({ checks: evaluated.checks, anomalies: evaluated.anomalies, pages, rendered,
-          lang, runner, env: options.env ?? process.env, ask: options.secondCheckAsk, site: url });
-        evaluated.checks = second.checks;
-        evaluated.anomalies = second.anomalies;
-        receipt.second_check = second.receipt;
-        stage('second_check');
-      }
-    }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
@@ -532,7 +529,6 @@ export async function runAuditPipeline(options = {}) {
     let report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines, ...(staticPreview && {preview_source: 'static_files'}) },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
       only: config.only, method: staticPreview ? 'static_file' : hasProxy ? 'proxy' : 'direct',
-      sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     // A login form or a bot check as the first screen: the score describes that screen, not the site.
@@ -554,7 +550,6 @@ export async function runAuditPipeline(options = {}) {
     }
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (receipt.ai_skipped) report.ai_skipped = receipt.ai_skipped;
-    if (receipt.second_check) report.second_check = receipt.second_check;
     if (receipt.screen_draw) report.screen_draw = receipt.screen_draw;
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
@@ -566,20 +561,18 @@ export async function runAuditPipeline(options = {}) {
       URL.parse(previous.target.url)?.hostname === '127.0.0.1' ? redactStaticOrigin(previous, new URL(previous.target.url).origin) :
       previous && previousPreviewOrigin(previous, server?.url);
     report.diff = previous ? compareReports(previousReport, report) : gate?.diff ?? null;
-    const [json, md, fixes, html, evidence] = await Promise.all([
+    const [json, md, fixes, html] = await Promise.all([
       writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
       writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
-      writeEvidenceHtml(outDir, report, { lang }),
     ]);
-    const pdf = options.pdf ? await writeReportPdf(outDir) : null;
     await manifest();
     stage('reports');
     timings.total = Object.entries(timings).reduce((sum, [name, ms]) => name === 'field_data' ? sum : sum + ms, 0);
     const timingsPath = await writeJsonFile(join(outDir, 'timings.json'), timings);
     if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
     return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
-      planes: report.planes, timings_ms: timings, timings: timingsPath, reports: { json, md, fixes, html, evidence, ...(pdf ? { pdf: pdf.path, ...(pdf.reason ? { pdf_reason: pdf.reason } : {}) } : {}) }, exit_code: gate?.exit_code ?? 0 };
+      planes: report.planes, timings_ms: timings, timings: timingsPath, reports: { json, md, fixes, html }, exit_code: gate?.exit_code ?? 0 };
   } finally {
-    await server?.close();
+    try { await sharedBrowser?.close(); } finally { await server?.close(); }
   }
 }

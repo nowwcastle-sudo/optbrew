@@ -45,13 +45,6 @@ jobs:
           # The floor of package.json "engines".
           node-version: '22.4'
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.11'
-
-      - name: Install Python test requirements
-        run: pip install -r requirements-dev.txt
-
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
@@ -87,6 +80,4 @@ jobs:
         run: npm run scan-secrets
 
       - name: Validate portable plugin manifests
-        run: |
-          python scripts/validate-plugin.py --schema docs/validation/plugin.schema.json --manifest plugin.json
-          python scripts/validate-plugin.py --schema docs/validation/plugin.schema.json --manifest .codex-plugin/plugin.json
+        run: node scripts/validate-plugin.mjs

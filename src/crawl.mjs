@@ -18,8 +18,6 @@ export function normalizeUrl(raw, base) {
   url.hash = '';
   // %ec and %EC are one byte: one case for escapes, so one address is not counted twice.
   url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
-  // %ec and %EC are one byte: write escapes in one case so one address is not counted twice.
-  url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
   }
@@ -557,7 +555,17 @@ export async function crawlSite({
   if (robots.status !== 200 && robots.status !== 404) sitemapGaps.add('robots_unavailable');
   if (robots.sitemaps.length > 5) sitemapGaps.add('root_limit');
 
-  async function discoverSitemap(raw, base, kind = 'declared') {
+  const sitemapQueue = [];
+  let sitemapCursor = 0;
+  let sitemapActive = 0;
+  let sitemapWake = null;
+  const notifySitemap = () => {
+    const fn = sitemapWake;
+    sitemapWake = null;
+    fn?.();
+  };
+
+  function enqueueSitemap(raw, base, kind = 'declared') {
     let url;
     try { url = inScope(raw, base); }
     catch { sitemapGaps.add('sitemap_out_of_scope'); return; }
@@ -569,6 +577,11 @@ export async function crawlSite({
     }
     seenSitemaps.add(url);
     if (child) children++;
+    sitemapQueue.push({ url, kind });
+    notifySitemap();
+  }
+
+  async function processSitemap({ url, kind }) {
     try {
       const record = await fetchRecord(url, checkPath);
       const parsed = record.status === 200 && record.decoded_encoding !== false ? sitemapLinks(record.body.toString('utf8')) : null;
@@ -589,7 +602,7 @@ export async function crawlSite({
         oldestObservation = record.fetched_at;
       }
       for (const link of parsed.links) {
-        if (parsed.index) await discoverSitemap(link, record.final_url, 'child');
+        if (parsed.index) enqueueSitemap(link, record.final_url, 'child');
         else {
           try { namedUrls.add(normalizeUrl(link.trim(), record.final_url)); } catch { /* not an address */ }
           try {
@@ -609,8 +622,33 @@ export async function crawlSite({
     }
   }
 
-  for (const url of robots.sitemaps.slice(0, 5)) await discoverSitemap(url, robots.url);
-  await discoverSitemap('/sitemap.xml', start, 'fallback');
+  async function drainSitemaps() {
+    const workers = Array.from({ length: 4 }, async () => {
+      for (;;) {
+        if (sitemapCursor < sitemapQueue.length) {
+          const item = sitemapQueue[sitemapCursor++];
+          sitemapActive++;
+          try { await processSitemap(item); }
+          finally {
+            sitemapActive--;
+            notifySitemap();
+          }
+          continue;
+        }
+        if (sitemapActive === 0) break;
+        await new Promise(resolve => {
+          const prev = sitemapWake;
+          sitemapWake = () => { prev?.(); resolve(); };
+        });
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  for (const url of robots.sitemaps.slice(0, 5)) enqueueSitemap(url, robots.url);
+  if (sitemapQueue.length) await drainSitemaps();
+  enqueueSitemap('/sitemap.xml', start, 'fallback');
+  if (sitemapCursor < sitemapQueue.length) await drainSitemaps();
   // Internal evidence only; reports consume allowed verdict fields, not these URL lists.
   const sitemapCoverage = {
     sources: [...observedSitemaps, ...observedFeeds], urls: [...listedUrls], named: [...namedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
@@ -618,18 +656,49 @@ export async function crawlSite({
   };
   follow(first);
   let cursor = 0;
+  let active = 0;
+  let wake = null;
+  const notify = () => {
+    const fn = wake;
+    wake = null;
+    fn?.();
+  };
   const attemptLimit = mode === 'competitor' ? pageLimit - 1 : Infinity;
-  while (cursor < queue.length && cursor < attemptLimit && pages.length < pageLimit) {
-    const window = Math.min(mode === 'competitor' ? 2 : 6, aimd.concurrency, pageLimit - pages.length, attemptLimit - cursor);
-    const group = queue.slice(cursor, cursor + window);
-    cursor += group.length;
-    // visit's second argument counts refresh hops: map's index must not fill it.
-    for (const page of await Promise.all(group.map(item => visit(item)))) {
-      if (page && !finals.has(page.url)) {
-        accept(page);
-        follow(page);
+  const maxWorkers = mode === 'competitor' ? 2 : 6;
+  const uniqueAccepted = new Set(finals);
+  const results = new Map();
+  await Promise.all(Array.from({ length: maxWorkers }, async () => {
+    for (;;) {
+      const cap = Math.min(maxWorkers, aimd.concurrency);
+      if (uniqueAccepted.size >= pageLimit || cursor >= attemptLimit || (cursor >= queue.length && active === 0)) break;
+      if (cursor < queue.length && active < cap) {
+        const index = cursor++;
+        const item = queue[index];
+        active++;
+        try {
+          const page = await visit(item);
+          if (page) {
+            results.set(index, page);
+            if (!uniqueAccepted.has(page.url)) {
+              uniqueAccepted.add(page.url);
+              follow(page);
+            }
+          }
+        } finally {
+          active--;
+          notify();
+        }
+        continue;
       }
+      await new Promise(resolve => {
+        const prev = wake;
+        wake = () => { prev?.(); resolve(); };
+      });
     }
+  }));
+  for (const index of [...results.keys()].sort((a, b) => a - b)) {
+    if (pages.length >= pageLimit) break;
+    accept(results.get(index));
   }
   return { pages, robots, sitemaps, sitemapCoverage, skipped, discoveredCount: discovered.size, seedCount: seedUrls.size, hostVariant };
 }

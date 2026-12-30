@@ -29,8 +29,11 @@ function attributes(raw) {
   return attrs;
 }
 
+const HTML_CACHE_MAX = 64;
+const htmlCache = new Map();
+
 // One tokenizer for the extractors. Raw-text elements consume their entire body.
-function* tokens(html) {
+function* tokenize(html) {
   const tags = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
   let cursor = 0;
   for (let m; (m = tags.exec(html));) {
@@ -52,14 +55,38 @@ function* tokens(html) {
   if (cursor < html.length) yield { raw: html.slice(cursor), text: true };
 }
 
+function getParsed(raw) {
+  const html = String(raw ?? '');
+  let entry = htmlCache.get(html);
+  if (entry) {
+    htmlCache.delete(html);
+    htmlCache.set(html, entry);
+    return entry;
+  }
+  entry = {
+    tokens: [...tokenize(html)],
+    live: null,
+    liveByTag: null,
+    metaTags: null,
+    titleText: null,
+    jsonLdBlocks: null,
+    visibleText: null,
+  };
+  if (htmlCache.size >= HTML_CACHE_MAX) htmlCache.delete(htmlCache.keys().next().value);
+  htmlCache.set(html, entry);
+  return entry;
+}
+
+const tokens = html => getParsed(html).tokens;
+
 const shownTextarea = ({ attrs, body }) => Boolean(attrs) && (attrs.readonly !== undefined || attrs.disabled !== undefined) &&
   Boolean(String(body ?? '').trim());
 
-function* without(html, drop, allowInert) {
+function* withoutTokens(allTokens, drop, allowInert) {
   const stack = [];
   const positions = new Map();
   let hidden = 0;
-  for (const token of tokens(String(html ?? ''))) {
+  for (const token of allTokens) {
     const { tag, close, body } = token;
     if (!tag) {
       if (!hidden && !token.comment) yield token;
@@ -99,11 +126,15 @@ function* without(html, drop, allowInert) {
   }
 }
 
+const getLive = entry => (entry.live ??= [...withoutTokens(entry.tokens, () => false)]);
+
+const without = (html, drop, allowInert) => withoutTokens(tokens(html), drop, allowInert);
+
 // Every tag, comment and text run in order, with its offset. Joined, the raw parts give back the HTML. For code that
 // rewrites the HTML in place; a tag written inside an attribute value stays part of that value (bgbrew, 23rd batch).
 export function* htmlTokens(html) {
   let start = 0;
-  for (const token of tokens(String(html ?? ''))) {
+  for (const token of tokens(html)) {
     yield { ...token, start };
     start += token.raw.length;
   }
@@ -111,14 +142,14 @@ export function* htmlTokens(html) {
 
 // The tags of the page outside comments and inert containers (script, style, template, textarea, noscript).
 export function* liveTags(html) {
-  for (const token of without(html, () => false)) if (token.tag) yield token;
+  for (const token of getLive(getParsed(html))) if (token.tag) yield token;
 }
 
 // Each script with its attributes and code. A script inside a template is not run.
 export function scriptElements(html) {
   const scripts = [];
   let templates = 0;
-  for (const { tag, close, attrs, body } of tokens(String(html ?? ''))) {
+  for (const { tag, close, attrs, body } of tokens(html)) {
     if (tag === 'template') templates = Math.max(0, templates + (close ? -1 : 1));
     if (!templates && tag === 'script' && !close) scripts.push({ attrs, body: body ?? '' });
   }
@@ -127,7 +158,7 @@ export function scriptElements(html) {
 
 // What each noscript element holds, as HTML.
 export function noscriptBodies(html) {
-  return [...tokens(String(html ?? ''))].filter(token => token.tag === 'noscript' && !token.close).map(token => token.body ?? '');
+  return tokens(html).filter(token => token.tag === 'noscript' && !token.close).map(token => token.body ?? '');
 }
 
 // The language the html element declares, or null.
@@ -141,7 +172,7 @@ export function linkHrefs(html) {
 }
 
 export function stripInert(html) {
-  return [...without(html, () => false)].map(token => token.raw).join('');
+  return getLive(getParsed(html)).map(token => token.raw).join('');
 }
 
 // A short inline note switched off by class (cafe24 displaynone) or marked hidden when the page was drawn is not shown.
@@ -194,7 +225,9 @@ export function sharedPartsText(html) {
 }
 
 export function visibleText(html) {
-  return [...without(html, hidden)].map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
+  const entry = getParsed(html);
+  return entry.visibleText ??= [...withoutTokens(entry.tokens, hidden)]
+    .map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
     .join('').replace(/\s+/gu, ' ').trim();
 }
 
@@ -203,9 +236,10 @@ const SITE_PARTS = new Set(['header', 'nav', 'footer', 'aside']);
 const textOf = parts => parts.map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
   .join('').replace(/\s+/gu, ' ').trim();
 export function ownContentText(html) {
-  const live = [...without(html, hidden)];
+  const entry = getParsed(html);
+  const live = [...withoutTokens(entry.tokens, hidden)];
   if (!live.some(token => token.tag === 'main' && !token.close)) {
-    return textOf([...without(html, token => hidden(token) || SITE_PARTS.has(token.tag))]);
+    return textOf([...withoutTokens(entry.tokens, token => hidden(token) || SITE_PARTS.has(token.tag))]);
   }
   let depth = 0;
   const inside = [];
@@ -217,8 +251,22 @@ export function ownContentText(html) {
 }
 
 export function htmlElements(html, tag, { includeInert = false } = {}) {
-  return [...without(html, () => false, includeInert ? tag : undefined)].filter(token => token.tag === tag && !token.close)
-    .map(token => token.attrs);
+  const entry = getParsed(html);
+  if (includeInert) {
+    return [...withoutTokens(entry.tokens, () => false, tag)]
+      .filter(token => token.tag === tag && !token.close).map(token => token.attrs);
+  }
+  if (!entry.liveByTag) {
+    const byTag = new Map();
+    for (const token of getLive(entry)) {
+      if (!token.tag || token.close) continue;
+      let list = byTag.get(token.tag);
+      if (!list) { list = []; byTag.set(token.tag, list); }
+      list.push(token.attrs);
+    }
+    entry.liveByTag = byTag;
+  }
+  return [...(entry.liveByTag.get(tag) ?? [])];
 }
 
 export function htmlForms(html) {
@@ -273,28 +321,40 @@ export function alternateLinks(html, base) {
 
 export function jsonLdBlocks(html) {
   // Keep the JSON-LD script itself, but exclude scripts inside other inert containers.
-  const blocks = [];
-  let templates = 0;
-  for (const { tag, close, attrs, body } of tokens(String(html ?? ''))) {
-    if (tag === 'template') templates = Math.max(0, templates + (close ? -1 : 1));
-    if (!templates && tag === 'script' && attrs?.type?.trim().toLowerCase() === 'application/ld+json') blocks.push(body);
+  const entry = getParsed(html);
+  if (!entry.jsonLdBlocks) {
+    const blocks = [];
+    let templates = 0;
+    for (const { tag, close, attrs, body } of entry.tokens) {
+      if (tag === 'template') templates = Math.max(0, templates + (close ? -1 : 1));
+      if (!templates && tag === 'script' && attrs?.type?.trim().toLowerCase() === 'application/ld+json') blocks.push(body);
+    }
+    entry.jsonLdBlocks = blocks;
   }
-  return blocks;
+  return [...entry.jsonLdBlocks];
 }
 
 export function metaTags(html) {
-  const meta = Object.create(null);
-  for (const attrs of htmlElements(html, 'meta')) {
-    for (const name of [attrs.name, attrs.property, attrs['http-equiv']]) {
-      if (name) (meta[name.trim().toLowerCase()] ??= []).push((attrs.content ?? '').trim());
+  const entry = getParsed(html);
+  if (!entry.metaTags) {
+    const meta = Object.create(null);
+    for (const attrs of htmlElements(html, 'meta')) {
+      for (const name of [attrs.name, attrs.property, attrs['http-equiv']]) {
+        if (name) (meta[name.trim().toLowerCase()] ??= []).push((attrs.content ?? '').trim());
+      }
     }
+    entry.metaTags = meta;
   }
-  return meta;
+  return entry.metaTags;
 }
 
 export function titleText(html) {
-  const title = [...without(html, () => false)].find(token => token.tag === 'title');
-  return normalize(decodeEntities(title?.body));
+  const entry = getParsed(html);
+  if (entry.titleText === null) {
+    const title = getLive(entry).find(token => token.tag === 'title');
+    entry.titleText = normalize(decodeEntities(title?.body));
+  }
+  return entry.titleText;
 }
 
 // An outline that goes down more than one level at once (H1, then H3).

@@ -1,16 +1,16 @@
 # optbrew 1.3.0 release checklist
 
 1. Review the intended source revision, version metadata, and changelog.
-   Use Node.js 22.4+ and Python 3.11 with `requirements-dev.txt` installed.
+   Use Node.js 22.4+.
 2. Run the full suite on Linux and Windows with Chrome available. Check both
-   test phases, scan for secrets, and validate the two portable manifests.
+   test phases, scan for secrets, and validate the plugin manifests (`plugin.json`,
+   `.claude-plugin/*`, `skills/.claude-plugin/plugin.json`, `.agents/plugins/marketplace.json`).
 
    ```sh
    npm test -- --test-reporter=spec > optbrew-test.log 2>&1
    node scripts/check-skips.mjs optbrew-test.log
    npm run scan-secrets
-   python scripts/validate-plugin.py --schema docs/validation/plugin.schema.json --manifest plugin.json
-   python scripts/validate-plugin.py --schema docs/validation/plugin.schema.json --manifest .codex-plugin/plugin.json
+   node scripts/validate-plugin.mjs
    ```
 
 3. Build and verify both local release artifacts from a fresh, clean checkout of the exact candidate SHA with `core.autocrlf=false` (or equivalent canonical Git blob bytes). Ordinary Windows development checkouts may convert LF to CRLF; successful builds from those checkouts are not interchangeable with the release artifacts. Verify archive identity against the canonical checkout and use the same exact artifact for operational evidence. The PR CI still deliberately tests Windows with `core.autocrlf=true` for compatibility.

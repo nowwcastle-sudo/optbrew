@@ -42,18 +42,12 @@ function pageMap(report,lang) {
   if (!report.pages?.length) return [];
   const ko = lang === 'ko';
   return ['## ' + (ko ? '페이지 번호와 주소 대조표' : 'Page number and address map'), '',
-    ko ? '같은 폴더의 공유용 evidence.html에 표시되는 페이지 번호와 일치합니다. 이 표에는 비공개 주소가 포함될 수 있습니다.' :
-    'These page numbers match evidence.html from this same audit folder. This private map can contain site addresses.', '',
+    ko ? '각 페이지 번호에 해당하는 주소입니다. 이 표에는 비공개 주소가 포함될 수 있습니다.' :
+    'Page numbers and their corresponding addresses. This private map can contain site addresses.', '',
     ...report.pages.map((page,i) => '- ' + (ko?'페이지 ':'Page ') + (i+1) + ' — ' + route(page.url,report)), ''];
 }
-function scoreExplanation(lang) {
-  return lang === 'ko'
-    ? '검사 점수는 확인한 규칙에 대한 100점 만점의 가중 점수입니다. 확인 범위는 검사 대상 중 평가한 항목의 비율입니다. 둘 다 고객 비율, 매출, 전환율이 아닙니다.'
-    : 'Scores describe measured checks, not sales, conversion rates or customer satisfaction. The diagnostic score is a weighted score out of 100; coverage is the percentage of applicable checks assessed, not a customer percentage.';
-}
-const ownerBusinessNote = lang => lang === 'ko'
-  ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.'
-  : 'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.';
+const scoreExplanation = m => m.md.scoreExplanation;
+const ownerBusinessNote = m => m.md.ownerBusinessNote;
 
 
 function citationLines(c, lang) {
@@ -120,28 +114,24 @@ function mdEvidence(row, report, lang) {
     route(row.url, report) + (row.reason ? (ko ? ' · 이유: ' : ' · Why: ') + literal(row.reason) : '');
 }
 
-function readinessLine(state, lang, problemCount = 0, urgentCount = 0) {
+function readinessLine(state, lang, m, problemCount = 0, urgentCount = 0) {
   if (state === 'ready' && urgentCount) return lang === 'ko' ? '기술 항목에는 급한 문제가 없지만, 기술 점수 밖 검사(AI 내용 검사 등)에서 급한 문제 ' + urgentCount + '가지를 찾았습니다. 아래 목록 위쪽부터 보세요.' :
     'The technical checks have no urgent problem, but checks outside the technical score (such as the AI content review) found ' + urgentCount + '. Start at the top of the list below.';
   if (state === 'ready' && problemCount) return lang === 'ko' ? '「매우 급함」·「급함」 문제는 없습니다. 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' :
     'No urgent or important problem. The improvements below are worth doing when there is time.';
-  const ko = { ready: '이번에 본 페이지는 기술 기준을 모두 충족했습니다.', needs_work: '고치면 좋은 항목이 있습니다. 아래 목록의 위쪽부터 보세요. 할 일 목록은 fixes.md에 있습니다.',
-    blocked: '검색 노출을 막을 수 있는 긴급 문제(P0)가 있거나, 확인하지 못한 항목이 많아 판단을 보류했습니다. 긴급 항목부터 보세요.' };
-  const en = { ready: 'The checked pages meet the technical criteria.', needs_work: 'Some items are worth fixing. Start at the top of the list below; the to-do list is fixes.md.',
-    blocked: 'An urgent problem (P0) can keep pages out of search, or too much was unchecked to judge. Start with the urgent items.' };
-  return (lang === 'ko' ? ko : en)[state] ?? '';
+  return m.md.readiness[state] ?? '';
 }
 
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const staticFiles = report.target.preview_source === 'static_files';
   const problems = problemsOf(report);
-  const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
+  const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(m), '',
     ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
       lang === 'ko' ? '그 첫 화면을 검사한 원자료(그 화면의 점수 포함)는 기록용으로 report.json에만 남겼습니다. 사이트 점수가 아니니 쓰지 마세요.' : 'The raw record of that first screen (its score included) is kept in report.json for the record only; it is not the site score.', ''] :
-      ['## ' + m.readiness + ' · ' + readinessText(report, lang, m), '', readinessLine(report.ship_readiness, lang, problems.length, problems.filter(isUrgent).length), ''])];
+      ['## ' + m.readiness + ' · ' + readinessText(report, lang, m), '', readinessLine(report.ship_readiness, lang, m, problems.length, problems.filter(isUrgent).length), ''])];
   if (report.entry_gate) return finish(lines);
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
@@ -159,7 +149,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     lines.push('- **' + checkTitle(problem,m) + '** — ' + m.severities[problem.severity] + ' (' + (lang==='ko' ? m.affected + ' ' + problem.affected_urls.length + '개' : problem.affected_urls.length + ' affected pages') + ')');
   }
   if (!problems.length) lines.push(m.noFindings);
-  lines.push('', '## ' + m.planes, '', scoreExplanation(lang), '');
+  lines.push('', '## ' + m.planes, '', scoreExplanation(m), '');
   if (report.render?.lab_cwv) {
     const { lcp_ms, cls } = report.render.lab_cwv;
     const lcpGrade = lcp_ms == null ? m.unknown : lcp_ms <= 2500 ? m.grades.lcpGood : lcp_ms <= 4000 ? m.grades.lcpWarn : m.grades.lcpPoor;

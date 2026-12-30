@@ -68,9 +68,8 @@ function fileLines(paths, lang, forAgency) {
     (lang === 'ko' ? '  브라우저로 열기: ' + openCommand(paths.html) + '  (안 되면 파일 탐색기에서 report.html을 두 번 누르세요)'
       : '  Open in a browser: ' + openCommand(paths.html) + '  (or double-click report.html in your file manager)'));
   if (paths.html && paths.fixes) lines.push(lang === 'ko'
-    ? '  업체에 줄 파일: ' + forAgency + ' · 나머지(report.md·report.json·evidence.html·timings.json)는 기록용입니다.'
-    : '  For whoever runs the site: ' + forAgency + ' · The rest (report.md, report.json, evidence.html, timings.json) are records.');
-  if (paths.pdf) lines.push('PDF: ' + paths.pdf);
+    ? '  업체에 줄 파일: ' + forAgency + ' · 나머지(report.md·report.json·timings.json)는 기록용입니다.'
+    : '  For whoever runs the site: ' + forAgency + ' · The rest (report.md, report.json, timings.json) are records.');
   return lines;
 }
 
@@ -118,26 +117,29 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   // Paths under the folder the command ran in are shown relative to it, so the printed commands stay short.
   const paths = cwd ? Object.fromEntries(Object.entries(given).map(([key, value]) => [key, shorten(value, cwd)])) : given;
   const m = lang === 'ko' ? ko : en;
-  const t = lang === 'ko' ? {
-    checked: n => '확인한 페이지 ' + n + '쪽', first: '먼저 볼 문제', none: '이번 검사 범위에서 고칠 항목이 없습니다.',
-    pages: n => '영향 ' + n + '쪽', open: '자세한 보고서', aiSkipped: n => 'AI 내용 검사를 요청했지만 하지 못했습니다. 읽은 ' + n + '쪽 모두 글이 없거나 너무 적었습니다. 글이 화면에서 스크립트로만 그려지거나 HTML 구조가 깨졌는지 확인하세요.', semantic: '내용 검사는 하지 않았습니다(0건 확인). 지난 공지·날짜, 방문자 질문에 답하는지, AI 답변에 쓰일 내용인지는 이 점수에 없습니다. 이 검사에는 로그인한 Claude Code·Codex 명령이나 Anthropic API 키(환경 변수 ANTHROPIC_API_KEY)가 있어야 합니다. 없으면 할 수 없으니 넘어가도 됩니다. 있으면 같은 명령 끝에 --ai auto를 붙이세요.',
-    recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
-    example: '예', more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
-    score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
-    cite: url => 'AI 답변이 이 사이트를 출처로 드는지 보려면(로그인한 claude·codex·agy 명령이나 API 키가 있을 때만): ' + cliCommand() + ' cite ' + url,
-    excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
-    coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
-    thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: ' + cliCommand() + ' audit <그 주소>).',
-  } : {
-    checked: n => n + ' pages checked', first: 'Look at these first', none: 'No fixes were found within this audit scope.',
-    pages: n => n + (n === 1 ? ' page' : ' pages'), open: 'Full report', aiSkipped: n => 'The AI content check was requested but did not run: none of the ' + n + ' pages read had enough text. Check whether text is drawn only by scripts or the HTML structure is broken.', semantic: 'Content was not checked (0 checks). Outdated notices and dates, whether pages answer visitor questions and whether content is usable in AI answers are not in this score. This check needs a signed-in Claude Code or Codex command or ANTHROPIC_API_KEY. Without one it cannot run, so you can skip it. With one, add --ai auto to the same command.',
-    recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
-    example: 'e.g.', more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
-    score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
-    cite: url => 'To see whether AI answers cite this site (needs a signed-in claude, codex or agy command, or an API key): ' + cliCommand() + ' cite ' + url,
-    excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
-    coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
-    thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example ' + cliCommand() + ' audit <that address>).',
+  const t = {
+    ...m.terminal,
+    ...(lang === 'ko' ? {
+      checked: n => '확인한 페이지 ' + n + '쪽',
+      pages: n => '영향 ' + n + '쪽', aiSkipped: n => 'AI 내용 검사를 요청했지만 하지 못했습니다. 읽은 ' + n + '쪽 모두 글이 없거나 너무 적었습니다. 글이 화면에서 스크립트로만 그려지거나 HTML 구조가 깨졌는지 확인하세요.',
+      recheck: (again, compare) => '고친 뒤 다시 검사: ' + again + '\n  나아졌는지 비교: ' + compare,
+      more: (n, file) => '  그 밖에 문제 ' + n + '가지가 더 있습니다(모두 ' + (n + 3) + '가지). 같은 순서의 전체 목록과 고칠 곳: ' + file,
+      score: (s, c) => '기술 점수 ' + s + '/100' + (c < 100 ? ' (확인한 비율 ' + c + '%)' : ''),
+      cite: url => 'AI 답변이 이 사이트를 출처로 드는지 보려면(로그인한 claude·codex 명령이나 API 키가 있을 때만): ' + cliCommand() + ' cite ' + url,
+      excluded: n => '검색에서 일부러 뺀 것으로 보이는 페이지 ' + n + '쪽은 검색 검사에서 제외했습니다.',
+      coverage: n => '긴급 문제는 없지만 확인하지 못한 항목이 많아(확인율 ' + n + '%) 판단을 보류했습니다. 보고서의 「확인 안 됨」 항목을 보세요.',
+      thin: '시작 페이지에서 따라갈 링크를 찾지 못해 1쪽만 봤습니다. 점수와 문제는 이 1쪽 기준입니다. 첫 화면이 대기 화면·로그인 창이거나 메뉴가 스크립트로만 움직이는 사이트일 수 있습니다. 브라우저로 사이트를 열어 손님이 보는 화면인지 확인하고, 메뉴를 눌렀을 때 주소창에 나오는 주소로 다시 검사하세요(예: ' + cliCommand() + ' audit <그 주소>).',
+    } : {
+      checked: n => n + ' pages checked',
+      pages: n => n + (n === 1 ? ' page' : ' pages'), aiSkipped: n => 'The AI content check was requested but did not run: none of the ' + n + ' pages read had enough text. Check whether text is drawn only by scripts or the HTML structure is broken.',
+      recheck: (again, compare) => 'After fixing, check again: ' + again + '\n  See what improved: ' + compare,
+      more: (n, file) => '  ' + n + ' more problems (' + (n + 3) + ' in all). The full list in the same order, with where to fix: ' + file,
+      score: (s, c) => 'Technical score ' + s + '/100' + (c < 100 ? ' (' + c + '% checked)' : ''),
+      cite: url => 'To see whether AI answers cite this site (needs a signed-in claude or codex command, or an API key): ' + cliCommand() + ' cite ' + url,
+      excluded: n => n + ' pages that appear deliberately kept out of search were skipped by search checks.',
+      coverage: n => 'No urgent problem was found, but too much could not be checked (' + n + '% checked) to give a verdict. See the unchecked items in the report.',
+      thin: 'No links to follow were found on the start page, so only 1 page was checked, and the score and problems cover that page only. The first screen may be a waiting room or a login form, or the menu may move only by script. Open the site in a browser, check that it is what customers see, and audit again with the address the address bar shows after you click a menu item (for example ' + cliCommand() + ' audit <that address>).',
+    }),
   };
   const technicalPlane = report.planes?.plane1_technical;
   const gateNote = entryGateNote(report.entry_gate, lang);
@@ -209,8 +211,6 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   }
   if (report.mode !== 'preview' && report.target?.url && !report.target.preview_source) lines.push(t.cite(report.target.url));
   lines.push(...fileLines(paths, lang, 'fixes.md'));
-  if (!paths.pdf && paths.pdf_reason) lines.push(lang === 'ko' ? 'PDF를 만들지 못했습니다(' + paths.pdf_reason + '). Chrome이나 Edge가 있는지 확인하세요.' :
-    'Could not make the PDF (' + paths.pdf_reason + '). Check that Chrome or Edge is installed.');
   return lines.join('\n') + '\n';
 }
 
@@ -219,21 +219,13 @@ export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = 
   const m = lang === 'ko' ? ko : en;
   const name = check => m.checks[check]?.[0] ?? check;
   const changes = problemChanges(comparison);
-  const t = lang === 'ko' ? {
-    fixed: '고쳐진 문제', added: '새로 생긴 문제', left: '남은 문제', none: '없음',
-    notComparable: '두 검사의 범위나 조건이 달라 점수는 비교하지 않았습니다. 같은 주소·같은 쪽수로 다시 검사하세요.',
-    worse: '나빠진 항목이 있습니다. 새로 생긴 것부터 확인하세요.', open: '자세한 비교',
-  } : {
-    fixed: 'Fixed problems', added: 'New problems', left: 'Problems still open', none: 'none',
-    notComparable: 'The two runs differ in scope or conditions, so scores were not compared. Rerun with the same address and page count.',
-    worse: 'Something got worse. Check the new items first.', open: 'Full comparison',
-  };
+  const t = m.terminal.compare;
   const line = (label, checks) => {
     const list = checks.map(name);
     return label + ' ' + list.length + (list.length ? ': ' + list.slice(0, 4).join(', ') + (list.length > 4 ? ' ...' : '') : '');
   };
   const gate = compareGateNote(comparison, lang);
-  const lines = [...(gate ? ['!! ' + gate] : []), line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
+  const lines = [...(gate ? ['※ ' + gate] : []), line(t.fixed, changes.fixed), line(t.added, changes.added), line(t.left, changes.left)];
   if (comparison.score_comparison && comparison.score_comparison !== 'comparable') lines.push(t.notComparable);
   if (comparison.varied_checks?.length) lines.push(lang === 'ko'
     ? '측정할 때마다 달라질 수 있는 항목(' + comparison.varied_checks.map(name).join(', ') + ')은 고쳐짐·새로 생김에 넣지 않았습니다. 점수 변화가 이 항목 때문일 수 있습니다.'

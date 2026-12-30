@@ -117,3 +117,16 @@ export function comparableMetricWindows(before, after) {
     return date(b.start) - date(a.end) === DAY && date(b.end) - date(b.start) === date(a.end) - date(a.start);
   } catch { return false; }
 }
+
+export function importAggregateMetrics(content) {
+  if (typeof content !== 'string' || Buffer.byteLength(content) > 1_000_000) throw new TypeError('Aggregate file exceeds limits');
+  const packet = JSON.parse(content.replace(/^\uFEFF/, ''));
+  if (packet?.version !== 1 || !Array.isArray(packet.rows) || packet.rows.length > 10_000 ||
+      Object.keys(packet).some(key => !['version', 'rows'].includes(key))) throw new TypeError('Invalid aggregate file schema');
+  return packet.rows.map(row => {
+    if (!row || typeof row !== 'object' || Object.hasOwn(row, 'source')) {
+      throw new TypeError('The file source is assigned at import');
+    }
+    return normalizeMetricRow({ ...row, source: 'operator_file' });
+  });
+}

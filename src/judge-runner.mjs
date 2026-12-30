@@ -6,7 +6,6 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { endProcessesWithArgument } from './chrome-cleanup.mjs';
 import { EVALUATION_UNITS } from './judge.mjs';
 import { classifyAiFailure, commandReason, isPermanentFailure, redact } from './ai-failure.mjs';
 
@@ -110,15 +109,14 @@ export function pickRunner(choice = 'auto', env = process.env) {
   return null;
 }
 
-// End a command and everything it started. On Windows a .cmd shim's cmd.exe has the real tool as a child, and an
-// npm-installed tool can hand the work to a native program that ending the tree misses: `match` names an argument
-// only that program's command line holds (our temp folder), so it is ended too.
-function endCommand(child, match) {
+// End a command and its child process tree.
+function endCommand(child) {
   if (!child.pid) return;
   if (win) {
     spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-    endProcessesWithArgument(match);
-  } else child.kill();
+  } else {
+    child.kill();
+  }
 }
 
 // OPTBREW_AI_TIMEOUT_S lets a slow machine or model wait longer per batch.
@@ -127,7 +125,7 @@ export function aiTimeoutMs(env = {}) {
   return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : TIMEOUT_MS;
 }
 
-export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(env), match = cwd }) {
+export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(env) }) {
   return new Promise((resolve, reject) => {
     // The prompt and any page text go through stdin. Arguments are fixed strings, the model name and temp paths.
     let launch = { file: command, args, options: {} };
@@ -150,7 +148,7 @@ export function run(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(en
     let grace;
     let timedOut = false;
     const timer = setTimeout(() => {
-      endCommand(child, match);
+      endCommand(child);
       // A process that the tree kill missed can keep the pipes open for minutes; the deadline holds regardless.
       grace = setTimeout(() => {
         for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
@@ -213,7 +211,7 @@ async function askCodex(prompt, { env, system = SYSTEM }) {
   const last = join(cwd, 'answer.txt');
   try {
     try {
-      await run('codex', codexArgs(last, env), system + '\n\n' + prompt, { env, cwd, match: last });
+      await run('codex', codexArgs(last, env), system + '\n\n' + prompt, { env, cwd });
     } catch (error) {
       // A complete answer written just as the deadline hit is still a good answer; the quote check applies as usual.
       const late = await readFile(last, 'utf8').catch(() => '');

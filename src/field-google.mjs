@@ -3,9 +3,16 @@ import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { metricValues } from './checks/render-perf.mjs';
 import { DEFAULT_LIMITS } from './config.mjs';
-import { resolveGoogleKey } from './keys.mjs';
 import { assertResolvedAddresses, createScope, unbracket } from './scope.mjs';
 import { createTransport, fetchScoped } from './transport.mjs';
+
+function resolveGoogleApiKey(env = process.env) {
+  for (const name of ['OPTBREW_GOOGLE_API_KEY', 'GOOGLE_API_KEY']) {
+    const value = typeof env?.[name] === 'string' ? env[name].trim() : '';
+    if (value) return value;
+  }
+  return null;
+}
 
 const cruxMetrics = ['largest_contentful_paint', 'interaction_to_next_paint', 'cumulative_layout_shift'];
 
@@ -44,8 +51,8 @@ function cruxTransport(origin, timeoutMs, apiKey) {
   };
 }
 
-export async function fetchGoogleFieldData(origin, { config = {} } = {}) {
-  const { apiKey } = await resolveGoogleKey();
+export async function fetchGoogleFieldData(origin, { config = {}, env = process.env } = {}) {
+  const apiKey = resolveGoogleApiKey(env);
   if (!apiKey) return null;
   const targetScope = createScope('production', { targetUrl: origin });
   const host = unbracket(new URL(origin).hostname);

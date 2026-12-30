@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createChromeProfile, endProfileProcesses, guardProfile, sweepLeftoverProfiles } from './chrome-cleanup.mjs';
+import { createChromeProfile, endProfileProcesses, guardProfile, recordChromePid, sweepLeftoverProfiles } from './chrome-cleanup.mjs';
 import { accessSync, constants, statSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -36,6 +36,8 @@ export function findChromePath(env = process.env) {
   }
   return null;
 }
+
+export const RENDER_CACHE_VERSION = 2;
 
 const unavailable = reason => ({ available: false, reason, rendered: [], lab_cwv: null });
 
@@ -327,7 +329,7 @@ async function renderOne(cdp, page, { scope, transport, resolve, timeoutMs, chec
         return { src: src.slice(0, 512), status, first_screen: Number.isFinite(top) && top < 768 };
       });
     }
-    return { ...record, broken_images, unloaded_styles: unloadedStyles, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
+    return { ...record, render_schema: RENDER_CACHE_VERSION, broken_images, unloaded_styles: unloadedStyles, url, decoded_sha256: page.decoded_sha256, console_errors, rendered_at: new Date().toISOString() };
   } finally {
     lifecycle.abort();
     if (sessionId) cdp.sessions.delete(sessionId);
@@ -370,13 +372,117 @@ const percentile = (rows, key) => {
   return values.length ? values[Math.ceil(values.length * 0.75) - 1] : null;
 };
 
+export function createRenderBrowser({ env = process.env, timeoutMs = DEFAULT_LIMITS.timeoutMs } = {}) {
+  const executable = findChromePath(env);
+  let root;
+  let profile;
+  let release;
+  let proxy;
+  let child;
+  let exited;
+  let cdp;
+  let stderrTail = '';
+  let launching = null;
+  let closing = null;
+  let closed = false;
+
+  async function cleanupInstance() {
+    const activeChild = child;
+    const activeExited = exited;
+    const activeCdp = cdp;
+    const activeProxy = proxy;
+    const activeProfile = profile;
+    const activeRoot = root;
+    const activeRelease = release;
+    child = undefined;
+    exited = undefined;
+    cdp = undefined;
+    proxy = undefined;
+    profile = undefined;
+    root = undefined;
+    release = undefined;
+    try { await stopChrome(activeChild, activeExited, activeCdp); }
+    finally {
+      activeChild?.stderr?.destroy?.();
+      activeCdp?.close();
+      if (activeProxy?.listening) await new Promise(resolve => { activeProxy.close(resolve); activeProxy.closeAllConnections(); });
+      await endProfileProcesses(activeProfile, { pid: activeChild?.pid, root: activeRoot });
+      activeRelease?.();
+      await removeProfile(activeRoot);
+    }
+  }
+
+  async function launch() {
+    if (!executable) throw new Error('chrome_not_found');
+    stderrTail = '';
+    try {
+      await sweepLeftoverProfiles();
+      ({ root, profile } = await createChromeProfile('optbrew-chrome-'));
+      release = guardProfile({ root, profile });
+      // Only the CDP handler can open a scoped connection. Unattached workers and popups get no network.
+      proxy = createServer((_, response) => response.writeHead(403).end());
+      proxy.on('connect', (_, socket) => socket.destroy());
+      await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
+      child = spawn(executable, [
+        '--headless=new', '--disable-gpu', '--no-first-run', '--disable-component-update', '--disable-background-networking',
+        '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions',
+        '--disable-sync', '--no-default-browser-check', '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+        // Chrome tries https first for an http address. A site served only over http (cleanhama, 22nd batch) then fails
+        // its robots check on the https origin that does not answer, and the page is never drawn: ask for the address given.
+        '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForTypicallySecureUsers',
+        '--proxy-server=http://127.0.0.1:' + proxy.address().port, '--proxy-bypass-list=<-loopback>',
+        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+        '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
+      ], { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe'] });
+      recordChromePid(root, child.pid);
+      child.stderr?.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-512); });
+      exited = new Promise(resolve => { child.once('error', resolve); child.once('close', resolve); });
+      const stopStartup = new AbortController();
+      exited.then(() => stopStartup.abort());
+      const launchTimeoutMs = Math.max(timeoutMs, 15_000);
+      const startup = AbortSignal.any([stopStartup.signal, AbortSignal.timeout(launchTimeoutMs)]);
+      cdp = cdpClient(await chromeEndpoint(profile, startup));
+      await withDeadline(cdp.ready, startup);
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' }, undefined, startup);
+      return { cdp, profile, root };
+    } catch (error) {
+      await cleanupInstance().catch(() => {});
+      throw error;
+    }
+  }
+
+  return {
+    available: Boolean(executable),
+    get stderrTail() { return stderrTail; },
+    async acquire() {
+      if (closed) throw new Error('Render browser closed');
+      if (cdp && child?.exitCode === null && child?.signalCode === null) return { cdp, profile, root };
+      if (cdp) await cleanupInstance().catch(() => {});
+      launching ??= launch().finally(() => { launching = null; });
+      return launching;
+    },
+    async close() {
+      if (closing) return closing;
+      closed = true;
+      closing = (async () => {
+        if (launching) await launching.catch(() => {});
+        await cleanupInstance();
+      })();
+      return closing;
+    },
+  };
+}
+
+export const openRenderBrowser = createRenderBrowser;
+
 export async function renderPages({
   pages = [], clusters, maxRenderPages = DEFAULT_LIMITS.maxRenderPages,
   tabConcurrency = DEFAULT_LIMITS.maxRenderTabs, env = process.env, timeoutMs = DEFAULT_LIMITS.timeoutMs,
-  scope, resolve, cas, fresh = false, alsoDraw = [], obeyRobots = false,
+  scope, resolve, cas, fresh = false, alsoDraw = [], obeyRobots = false, browser, browserPool,
 } = {}) {
-  const executable = findChromePath(env);
-  if (!executable) return unavailable('chrome_not_found');
+  const sharedBrowser = browser ?? browserPool;
+  if (sharedBrowser ? !sharedBrowser.available : !findChromePath(env)) return unavailable('chrome_not_found');
   const byUrl = new Map(pages.map(page => [pageUrl(page), page]));
   const ordered = new Set((clusters ?? clusterPages(pages)).map(cluster => byUrl.get(cluster.exemplar_url)).filter(Boolean));
   for (const page of pages) ordered.add(page);
@@ -405,47 +511,14 @@ export async function renderPages({
   const records = await Promise.all(selected.map(async page => {
     if (fresh || !cas || !page.decoded_sha256) return null;
     const cached = await cas.getRender(page.decoded_sha256, undefined, pageUrl(page));
-    // A record saved by an older version lacks fields the checks now read (login form, broken images): render again.
-    return cached && 'password_inputs' in cached && 'broken_images' in cached ? { ...cached, url: pageUrl(page) } : null;
+    return cached && cached.render_schema === RENDER_CACHE_VERSION ? { ...cached, url: pageUrl(page) } : null;
   }));
   const missing = selected.flatMap((page, index) => records[index] ? [] : [{ page, index }]);
   if (missing.length) {
-    let root;
-    let profile;
-    let release;
-    let proxy;
-    let child;
-    let exited;
-    let cdp;
-    let stderrTail = '';
+    const ownBrowser = !sharedBrowser;
+    const activeBrowser = sharedBrowser ?? createRenderBrowser({ env, timeoutMs });
     try {
-      await sweepLeftoverProfiles();
-      ({ root, profile } = await createChromeProfile('optbrew-chrome-'));
-      release = guardProfile({ root, profile });
-      // Only the CDP handler can open a scoped connection. Unattached workers and popups get no network.
-      proxy = createServer((_, response) => response.writeHead(403).end());
-      proxy.on('connect', (_, socket) => socket.destroy());
-      await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
-      child = spawn(executable, [
-        '--headless=new', '--disable-gpu', '--no-first-run', '--disable-component-update', '--disable-background-networking',
-        '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions',
-        '--disable-sync', '--no-default-browser-check', '--disable-background-timer-throttling',
-        '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-        // Chrome tries https first for an http address. A site served only over http (cleanhama, 22nd batch) then fails
-        // its robots check on the https origin that does not answer, and the page is never drawn: ask for the address given.
-        '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForTypicallySecureUsers',
-        '--proxy-server=http://127.0.0.1:' + proxy.address().port, '--proxy-bypass-list=<-loopback>',
-        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-        '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
-      ], { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe'] });
-      child.stderr?.on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-512); });
-      exited = new Promise(resolve => { child.once('error', resolve); child.once('close', resolve); });
-      const stopStartup = new AbortController();
-      exited.then(() => stopStartup.abort());
-      const startup = AbortSignal.any([stopStartup.signal, AbortSignal.timeout(timeoutMs)]);
-      cdp = cdpClient(await chromeEndpoint(profile, startup));
-      await withDeadline(cdp.ready, startup);
-      await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' }, undefined, startup);
+      const { cdp } = await activeBrowser.acquire();
       const limit = Math.max(1, Math.min(Math.trunc(tabConcurrency) || 1, targetClass === 'competitor' ? 2 : DEFAULT_LIMITS.maxRenderTabs));
       let cursor = 0;
       await Promise.all(Array.from({ length: Math.min(limit, missing.length) }, async () => {
@@ -453,7 +526,7 @@ export async function renderPages({
           const { page, index } = missing[cursor++];
           try {
             records[index] = await renderOne(cdp, page, { scope: runScope, transport, resolve, timeoutMs, checkRobots });
-            if (cas && page.decoded_sha256) await cas.putRender({ ...records[index], url: pageUrl(page) });
+            if (cas && page.decoded_sha256) await cas.putRender({ ...records[index], url: pageUrl(page), render_schema: RENDER_CACHE_VERSION });
           } catch {
             records[index] ??= null;
           }
@@ -462,20 +535,13 @@ export async function renderPages({
     } catch (error) {
       if (!records.some(Boolean)) {
         const failure = unavailable('chrome_launch_failed');
-        const note = (error?.message ?? String(error)) + (stderrTail ? ' | ' + stderrTail.replace(/\s+/g, ' ').trim() : '');
+        const tail = activeBrowser.stderrTail;
+        const note = (error?.message ?? String(error)) + (tail ? ' | ' + tail.replace(/\s+/g, ' ').trim() : '');
         Object.defineProperty(failure, 'detail', { value: redactSecrets(note), enumerable: false });
         return failure;
       }
     } finally {
-      try { await stopChrome(child, exited, cdp); }
-      finally {
-        child?.stderr?.destroy?.();
-        cdp?.close();
-        if (proxy?.listening) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
-        await endProfileProcesses(profile);
-        release?.();
-        await removeProfile(root);
-      }
+      if (ownBrowser) await activeBrowser.close();
     }
   }
   const drawnForAi = new Set([...forAi].map(pageUrl));

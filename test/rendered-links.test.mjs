@@ -25,4 +25,5 @@ test('a menu drawn by script is followed through the links the rendered page sho
   const report = JSON.parse(await readFile(join(base, 'out', 'report.json'), 'utf8'));
   // Only the same site's pages are added; the outside link is not followed.
   assert.deepEqual(report.pages.map(row => new URL(row.url).pathname).sort(), ['/', '/menu.html', '/visit.html']);
+  assert.equal(report.comparison_observations.find(row => row.check_id === 'https-secure')?.status, 'not_applicable');
 });

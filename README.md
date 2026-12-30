@@ -43,7 +43,7 @@ In Codex you can also add this repository as a plugin marketplace: `codex plugin
 
 `pulse` checks a small sample of pages in a few seconds; `audit --repo .` also maps findings to files in your checkout.
 
-`audit` and `pulse` are for checking **your own site**: they also read pages your robots.txt disallows, because a site that blocked itself by mistake is one of the problems they look for. To look at someone else's site, add `--obey-robots`; pages that site's robots.txt disallows are then not read.
+`audit`, `pulse`, and `ci` obey `robots.txt` by default. To also inspect pages your own `robots.txt` disallows (for example to spot accidental self-blocks), pass `--ignore-robots`. `preview` skips `robots.txt` by default unless `--obey-robots` is passed.
 
 Save repeated audit settings in `optbrew.config.json`. Use `report.json` for automation
 and `report.md` for the summary. Open the single-file `report.html` for the **KO/EN toggle**,
@@ -82,9 +82,8 @@ JSON-LD, and the `fixes.md` plan for local remediation and rechecks.
 - Use `--vs <url>` for a host-isolated competitor benchmark and `optbrew ci` for gates.
 - Sites built with imweb, Cafe24, Godomall, Wix, WordPress or Shopify are recognised, and fixes
   name the admin-screen menu of that builder.
-- `--pdf` also prints `report.pdf` with the installed Chrome or Edge.
 - `optbrew cite <url>` asks a web-searching AI the questions a customer would ask and checks
-  whether the answers cite this site. It uses the `claude`, `codex` or `agy` (Antigravity, Gemini)
+  whether the answers cite this site. It uses the `claude` or `codex`
   command you are signed in to, or `ANTHROPIC_API_KEY`; pick one with `--ai`. Give questions with `--question`, or leave them out and the AI writes
   three from the site. Naver forbids automated searches: save the Naver result page in your browser
   (Ctrl+S) and pass it with `--naver-html` to read the AI Briefing's sources. After a fix, rerun with
@@ -128,19 +127,8 @@ Plane 1 (technical checks + local headless Chrome Lab CWV) and Plane 2 (Semantic
    `gsc-summary.txt` / `naver-summary.txt` and passes `--gsc` / `--naver`.
 2. **Local export files:** Pass downloaded Search Console (`.zip`, `.csv`, `.txt`) or
    Naver Search Advisor (`.txt`, `.csv`) files directly via `--gsc <path>` and `--naver <path>`.
-3. **Real-user field CWV (standalone CLI only):** In the standalone npm CLI, run
-   `optbrew key set google` to store a Google API key locally in `~/.optbrew/credentials.json`
-   and query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from the zero-key
-   Claude Directory plugin).
-
-
-### Opt-in local monitor (development candidate)
-A local inbox runner can consume trusted observations or run a new report-bound audit when invoked by an operator-selected, separately approved scheduler. It never enrolls a scheduler itself and delivers only to the local inbox. See [local monitor setup](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md) and `optbrew --help`.
-
-### Google website property and stream selection (test client only)
-
-The experimental local operator flow accepts a website URL, asks for read-only authorization, lists only the verified properties matching the URL, and separately asks the operator to choose a property and approve its exact reporting period. Domain and URL-prefix totals are distinct scopes. A different trailing slash is not an exact match, and broader property totals require explicit selection and approval. The read-only consent link must be opened on the same computer within five minutes; discard expired links and rerun the command. GA4 selection (`--provider ga4`) uses read-only Admin metadata, restricts reports to an operator-selected matching website host and web stream, and excludes reference key-event totals from period comparisons. GA4 reporting requires the selected host and stream; unverified property-wide advanced binding is not supported. No token is saved. Until the dedicated public OAuth app is verified and its distribution path is available, this developer test command requires its locally supplied Desktop client configuration; this is not the intended public-user setup.
-
-```bash
-optbrew performance --site https://example.com/ --oauth-client <private-test-client.json> --start 2026-12-01 --end 2026-12-07 --out ./performance-report
-```
+3. **Real-user field CWV (optional):** Set `OPTBREW_GOOGLE_API_KEY` (or `GOOGLE_API_KEY`) in the
+   environment to query CrUX/PSI over the `X-Goog-Api-Key` header (intentionally omitted from
+   the zero-key Claude Directory plugin).
+4. **Aggregate performance report:** Run `optbrew performance --import <aggregate.json> --out <dir>`
+   to render a standalone `performance.html` summary from normalized operator-supplied metrics.

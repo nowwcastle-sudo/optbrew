@@ -1,3 +1,5 @@
+import { messages as en } from '../i18n/en.mjs';
+import { messages as ko } from '../i18n/ko.mjs';
 import { isUrgent, problemSource, problemsOf } from './problems.mjs';
 // One wording for a start page that is a login form or a bot check, used by the terminal, report.md and report.html.
 export function entryGateNote(gate, lang = 'en') {
@@ -44,12 +46,11 @@ export function gateNextSteps(gate, url, lang = 'en') {
 }
 
 // A run with --only checks part of the list; its score is not comparable with a full run's, so it is not shown.
-const LENS_KO = { technical: '기술', naver: '네이버', ai: 'AI 검색 준비(구조화 데이터·날짜)', schema: '구조화 데이터', cwv: '속도',
-  links: '링크', facts: '사실 정보', conversion: '문의 경로' };
 export function partialRunNote(report, lang = 'en') {
   const lens = report.comparison_profile?.lens;
   if (!lens) return null;
-  const names = lens.split(',').map(name => lang === 'ko' ? LENS_KO[name] ?? name : name).join(', ');
+  const lensMap = (lang === 'ko' ? ko : en).lenses;
+  const names = lens.split(',').map(name => lensMap[name] ?? name).join(', ');
   return lang === 'ko'
     ? '이번에는 일부 검사(' + names + ')만 했습니다. 전체 검사와 점수를 비교할 수 없어 점수는 보여 주지 않습니다.'
     : 'Only part of the checks ran (' + names + '). The score is not comparable with a full run, so it is not shown.';
@@ -66,8 +67,7 @@ export function compareGateNote(comparison, lang = 'en') {
 
 // What fixing the first problems is worth, said the same way in the terminal, report.md, fixes.md and report.html.
 // Nothing when the score is not shown (a partial run or a login/bot-check first screen) or the numbers are not plain.
-const sourceName = (source, lang) => ({ content: lang === 'ko' ? 'AI 내용 검사' : 'the AI content review',
-  field: lang === 'ko' ? '실제 방문자 속도 자료' : 'real-visitor speed data' })[source];
+const sourceName = (source, lang) => (lang === 'ko' ? ko : en).sourceNames[source];
 
 // The fixes that would raise the technical score are only the technical problems among the first three; a content
 // or field problem there is named as not counting, so the sentence never says it raises the score.

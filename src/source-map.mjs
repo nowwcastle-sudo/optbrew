@@ -7,11 +7,11 @@ import { pageUrl, safeUrl } from './checks/crawl-index.mjs';
 import { createScope } from './scope.mjs';
 import { isSensitiveRepoPath, redactSecrets } from './secrets.mjs';
 
-const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', '.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi', 'tests', 'test', '__tests__']);
+const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', '.sitebrew', '.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi', 'tests', 'test', '__tests__']);
 const maxFile = 512 * 1024;
 const edge = /(?:^|\/)(?:next\.config\.[^/]+|vercel\.json|netlify\.toml|_headers|_redirects|middleware\.[^/]+|nginx[^/]*\.conf)$/i;
-const global = /(?:^|\/)(?:(?:layout|_document|_app|next\.config|astro\.config|nuxt\.config|svelte\.config)\.[^/]+|app\.html|index\.html)$/i;
-const templates = /(?:^|\/)(?:pages|app|routes|components|templates)(?:\/|$)/i;
+const global = /(?:^|\/)(?:(?:layout|_document|_app|next\.config|astro\.config|nuxt\.config|svelte\.config)\.[^/]+|site-model\.json|app\.html|index\.html)$/i;
+const templates = /(?:^|\/)(?:pages|app|routes|components|templates|design)(?:\/|$)/i;
 const content = /(?:^|\/)content\/|\.(?:mdx?|html?)$/i;
 const stop = new Set(['home', 'index', 'default', 'true', 'false', 'undefined', 'description', 'canonical', 'javascript', 'localhost']);
 const usablePath = path => !/[\u0000-\u001f\u007f]/.test(path) &&

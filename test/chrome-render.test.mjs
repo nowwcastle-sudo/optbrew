@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import { jsonLdBlocks, metaTags } from '../src/html.mjs';
-import { removeProfile, renderPages } from '../src/render.mjs';
+import { createRenderBrowser, removeProfile, RENDER_CACHE_VERSION, renderPages } from '../src/render.mjs';
 import { createScope } from '../src/scope.mjs';
 
 const article = { '@context': 'https://schema.org', '@type': 'Article', headline: 'Rendered Title' };
@@ -146,5 +146,53 @@ test('a heading that fades in becomes the largest content; a lazy picture withou
     assert.equal(byUrl.get(urls[1])?.lcp_element?.tag, 'img');
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  }
+});
+
+test('createRenderBrowser shares one Chrome session across multiple renderPages calls and enforces RENDER_CACHE_VERSION', { timeout: 60_000 }, async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createCas, sha256 } = await import('../src/cas.mjs');
+  const pageHtml = '<!doctype html><html lang="en"><head><title>Shared</title></head><body><h1>Shared Browser</h1></body></html>';
+  let fetches = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/a' || request.url === '/b') fetches++;
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pageHtml);
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  await once(server, 'listening');
+
+  const cacheDir = await mkdtemp(join(tmpdir(), 'optbrew-render-cas-'));
+  t.after(() => rm(cacheDir, { recursive: true, force: true }));
+  const cas = createCas({ cacheDir });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const urlA = base + '/a';
+  const urlB = base + '/b';
+  const hash = sha256(pageHtml);
+  // Legacy record missing render_schema must be ignored and re-rendered.
+  await cas.putRender({ decoded_sha256: hash, url: urlA, password_inputs: 0, broken_images: [], rendered_text: 'Legacy' });
+
+  const scope = createScope('preview', { targetUrl: base + '/' });
+  const browser = createRenderBrowser({ timeoutMs: 15_000 });
+  try {
+    const first = await renderPages({ pages: [{ url: urlA, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(first.available, true);
+    assert.equal(first.rendered[0].render_schema, RENDER_CACHE_VERSION);
+    assert.equal(first.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 1);
+
+    const second = await renderPages({ pages: [{ url: urlB, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(second.available, true);
+    assert.equal(second.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 2);
+
+    const cached = await renderPages({ pages: [{ url: urlA, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(cached.available, true);
+    assert.equal(cached.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 2);
+  } finally {
+    await browser.close();
   }
 });
