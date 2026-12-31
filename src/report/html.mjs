@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { VERSION } from '../config.mjs';
+import { esc } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, placeNote } from './fix-examples.mjs';
@@ -23,7 +24,7 @@ function viewer() {
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
   let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, showPanel = null;
+  let activeTerm = null, lastTermTrigger = null, showPanel = null;
   let m = translations[lang], ui = m.dashboard, refs = {};
 
   function el(tag, value, className) {
@@ -99,21 +100,25 @@ function viewer() {
     dot.setAttribute('aria-expanded', String(activeTerm === termKey));
     return dot;
   }
-  function closeTerm() {
+  function closeTerm(restoreFocus = false) {
+    const trigger = lastTermTrigger;
+    lastTermTrigger = null;
     activeTerm = null;
     refs.termPop?.replaceChildren?.();
     refs.termPop?.setAttribute('hidden', '');
     for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger?.focus?.();
   }
   function openTerm(termKey, anchor) {
-    if (activeTerm === termKey) { closeTerm(); return; }
+    if (activeTerm === termKey) { closeTerm(true); return; }
     const info = m.glossary?.[termKey];
     if (!info || !refs.termPop) return;
     activeTerm = termKey;
+    lastTermTrigger = anchor ?? null;
     for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
     anchor?.setAttribute?.('aria-expanded', 'true');
     const head = el('div', null, 'term-head');
-    const closeBtn = button(m.close, () => { closeTerm(); anchor?.focus?.(); });
+    const closeBtn = button(m.close, () => closeTerm(true));
     closeBtn.className = 'popover-close';
     head.append(el('strong', info.term), closeBtn);
     const dl = el('dl', null, 'glossary-dl');
@@ -125,6 +130,7 @@ function viewer() {
     }
     refs.termPop.replaceChildren(head, dl);
     refs.termPop.removeAttribute?.('hidden');
+    closeBtn.focus?.();
     const w = globalThis.innerWidth ?? 1360;
     const h = globalThis.innerHeight ?? 900;
     if (w > 820 && anchor?.getBoundingClientRect) {
@@ -153,7 +159,7 @@ function viewer() {
     return cell;
   }
   function utilityBar(languageToggle) {
-    const header = el('div', null, 'utility');
+    const header = el('header', null, 'utility');
     const frame = el('div', null, 'frame utility-inner');
     const identity = el('div', null, 'identity');
     const engines = (report.target.engines ?? []).map(engine =>
@@ -171,6 +177,7 @@ function viewer() {
     function syncTheme() {
       const dark = theme === 'dark';
       document.documentElement.setAttribute?.('data-theme', theme);
+      refs.workspace?.setAttribute?.('data-theme', theme);
       if (!document.documentElement.setAttribute) root.setAttribute('data-theme', theme);
       themeToggle.textContent = dark ? ui.light : ui.dark;
       themeToggle.setAttribute('aria-label', ui.theme + ' · ' + themeToggle.textContent);
@@ -476,7 +483,7 @@ function viewer() {
   }
   function promptFor(fix) {
     const spec = fix.fix_spec;
-    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
+    const verifyPattern = /^(?:npx )?optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.)(?: --static-preview)?)|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
     if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) || !verifyPattern.test(spec.verify_cmd)) return '';
     const locations = spec.candidate_files.filter(file =>
       /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N} _./@()[\]-]+$/u.test(file.path) &&
@@ -878,6 +885,7 @@ function viewer() {
     m = translations[lang];
     ui = m.dashboard;
     activeTerm = null;
+    lastTermTrigger = null;
     document.documentElement.lang = lang;
     document.title = m.report;
     const toggle = button(lang === 'ko' ? 'KO / EN →' : '← KO / EN', () => {
@@ -885,7 +893,8 @@ function viewer() {
       render().focus();
     });
     toggle.setAttribute('aria-label', m.language + ' · KO / EN');
-    const workspace = el('div', null, 'frame workspace');
+    const workspace = el('main', null, 'frame workspace');
+    refs.workspace = workspace;
     const panel = el('div', null, 'panel');
     refs.panel = panel;
     const content = el('section', null, 'panel-content');
@@ -899,6 +908,7 @@ function viewer() {
     panel.append(navBar, content);
     showPanel();
     const termPop = el('aside', null, 'term-popover');
+    termPop.id = 'term-pop';
     termPop.setAttribute('role', 'dialog');
     termPop.setAttribute('aria-label', m.glossaryTitle);
     termPop.setAttribute('hidden', '');
@@ -910,10 +920,12 @@ function viewer() {
   }
   globalThis.document?.addEventListener?.('click', event => {
     if (!activeTerm || !refs.termPop || refs.termPop.hasAttribute('hidden')) return;
-    if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) closeTerm();
+    if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) {
+      closeTerm(Boolean(refs.termPop.contains?.(globalThis.document?.activeElement)));
+    }
   });
   globalThis.document?.addEventListener?.('keydown', event => {
-    if (event.key === 'Escape' && activeTerm) closeTerm();
+    if (event.key === 'Escape' && activeTerm) closeTerm(true);
   });
   render();
 }
@@ -926,8 +938,6 @@ export function cspHeaderForScript(script = VIEWER_SCRIPT) {
     "'; img-src data:; form-action 'none'; base-uri 'none'";
 }
 
-const htmlEscapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char => htmlEscapes[char]);
 const safeJson = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, char =>
   '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 
@@ -1369,7 +1379,7 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
     '</title><style>' + css + '</style></head><body>' + (partial[initialLang] ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + esc(partial[initialLang]) + '</aside>' : '') + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
       gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
-    '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
+    '<div id="optbrew-viewer"></div><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }
 

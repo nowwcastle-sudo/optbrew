@@ -1,6 +1,6 @@
 # Report packet and evidence contract (contract 2.0.0)
 
-`node skills/optbrew/scripts/cli.mjs report --input <packet.json> --output-dir <new-directory>` writes `report.json`, `report.md`, `fixes.md` and `report.html` (the page shows the full-steps runbooks, because a packet does not record the guidance level). It makes no network or paid calls. It refuses to replace an existing report. A report is a local audit artifact; a local passing verification does not establish deployment, indexing, traffic, ranking, citations, or business impact.
+`optbrew` (`src/report/json.mjs`, `src/report/md.mjs`, `src/report/html.mjs`) writes `report.json`, `report.md`, `fixes.md` and `report.html`. It makes no network or paid calls. A report is a local audit artifact; a local passing verification does not establish deployment, indexing, traffic, ranking, citations, or business impact.
 
 `ReportPacket` retains the approved `run_context`, raw `baseline.input`, optional `after.input`, their `score()` results, `compare()` result, metrics, findings, changes, costs, remaining work, and source identity. `evidence_root` points to the run directory. The CLI resolves a relative root against the packet's directory. Each `evidence_index` item has `{ref,sha256,kind,run_id,source_ref?,source_url?}`. A run writes every `ref` relative to the run directory with `/` separators (`evidence/<hash>.html`), so a folder that is moved or sent elsewhere replays from its new place; replay also accepts the absolute paths an earlier release wrote (they must still lie inside the root). The preflight index names its files relative to the `preflight` folder. Every indexed file is reopened, checked against its SHA-256, and contained by the resolved run directory. The context file at each phase's `run_context.evidence_ref` must contain exactly that run context.
 
@@ -69,7 +69,7 @@ A byte-hash receipt or an agent-written observation alone leaves the finding `mo
 For `verified_production` the finding carries `resolution` (observation ID, evaluator type, source) and the Status cell reads `resolved by <evaluator_type> observation from <source_ref>`, which names the observation that resolved the finding (only a `code` observation from `optbrew:collector` can, because a model judgment is bound to spans of the stored judge queue and never stands for a code-judged check); the production gating rules are unchanged.
 Native path mappings match whole path segments: the exported path starts with a single `/` (protocol-relative paths and absolute URLs on another host are refused) and equals the approved `path_prefix` or continues after a `/`.
 
-Collector verdicts for the families below come from one derivation, `scripts/core/derive.mjs`, which the audit runs on the live responses and the report runs again on the hashed raw evidence.
+Collector verdicts for the families below come from the shared check modules (`src/checks/`), which the audit runs on the live responses and records in the report.
 Every derived observation must be in the packet and in the saved observations, and each packet observation must match its derivation in state, credit and evidence reference; an extra or missing collector observation is an error.
 The families:
 `fetch-response`;
@@ -102,7 +102,7 @@ Index every `*.failure.json` file with `source_ref:"optbrew:collector"`, as for 
 The audit index also lists the modules that ran; every listed module must have its output in `modules.json`.
 All derived families above are computed from the collector evidence whether or not a module ran.
 
-**Composed once.** `core/report-compose.mjs` builds one `Composed` object from the checked report data, and `report.json`, `report.md` and `report.html` only render it:
+**Composed once.** `src/report/json.mjs` builds the checked report data, and `src/report/md.mjs` and `src/report/html.mjs` render it:
 `json.composed = { headline, fixes, completeness, remaining, conditions, follow_ups }` comes before the evidence it was built from, and no score field appears before `fixes`.
 `headline` is the one-line conclusion `{ open, blocking, already_fixed, text, not_indexed }`;
 `not_indexed` is `{ count, pages, message_key, message_values, text }` when the run treated pages as deliberately not indexed (noindex and absent from the sitemaps it read), else null, and `report.md` prints it under the result line (`색인 제외:`) and `report.html` in the top box, so an owner sees a noindex that was hidden by mistake without opening the run conditions; with no open fix and any latest-phase headline other than `sufficient` it says nothing failed in what was checked but the check is incomplete and points to the completeness section (얼마나 확인했나), where the cause is shown, never that nothing is left to fix.
@@ -125,7 +125,7 @@ A key with no entry, such as a model's finding, shows its own words.
 A remaining-work row that a host writes itself (a caller of `buildReport` outside the run path) has no key, so it must be written in the user's language: the report prints it as it is.
 Replay binds the key and values of a finding to the failed verdict that states the problem, as it does the English message.
 
-**HTML report.** `core/report-html.mjs` formats the composed report as one self-contained page (inline CSS and SVG, no script, no outside file, a policy line that refuses any outside request, light and dark by `prefers-color-scheme`, readable at phone width).
+**HTML report.** `src/report/html.mjs` formats the composed report as one self-contained page (inline CSS and SVG, hash-locked script CSP, no outside file, a policy line that refuses any outside request, light and dark theme toggle, readable at phone width).
 The top three sections are the fixes, the completeness and the blanks, in few words; every value from the site or the user is escaped.
 Each blank item opens its runbooks in `<details>` at the guidance level of the start answers as plain lists.
 A step has a small schematic drawing only where the runbook names the zone with a trailing tag such as `{화면: 주소창}` (zones: 주소창, 화면 위쪽, 왼쪽 메뉴, 화면 가운데, 새 창, 터미널); a zone is never guessed from the words of a step (R66), and no shipped runbook carries a tag today.
@@ -133,7 +133,7 @@ Every coverage the report shows is the floor to a tenth that the 80% threshold i
 Each profile card shows one verdict word, a meter and one plain sentence, with the long line folded; 남은 일 (`follow_ups`) and the run conditions are folded sections.
 The audit writes the page as `report.html` beside the other two and prints its path in `reports.html`.
 
-**Fix list.** `core/report-fixes.mjs` writes `fixes.md` beside `report.md`, built only from `composed.fixes`; it looks nothing up again, so a replay of an old packet gives the list the run gave.
+**Fix list.** `src/report/md.mjs` writes `fixes.md` beside `report.md`, built from the ranked problem clusters; it looks nothing up again.
 It lists the fixes that are still open (not `verified_production`), in the order of the report, one section per fix headed by its `finding_id`, with its problem sentence, every page it affects (the report table names the first five), the method (with the official source when the catalog chose one), how to check it, and where to fix it.
 A fix confirmed in production is counted in one line and left out.
 The text goes through the same escape as `report.md`, so a tag a sentence names reads as `&lt;title&gt;` in the raw file.

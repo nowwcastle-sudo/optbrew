@@ -94,7 +94,7 @@ function viewerHarness(data) {
     focus() {}
     select() {}
   }
-  const root = new Element('main');
+  const root = new Element('div');
   const copied = [];
   const document = {
     documentElement: {}, createElement: name => new Element(name),

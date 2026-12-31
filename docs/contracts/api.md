@@ -1,6 +1,6 @@
 # Collection and optional API boundary
 
-The optbrew audit command is `node skills/optbrew/scripts/audit.mjs --context <run-context.json> --modules naver-searchadvisor,magnus-seo --output-dir <run-dir>`.
+The optbrew audit command is `optbrew audit <url> --out <run-dir>` (executed via `bin/optbrew.mjs` and `src/pipeline.mjs`).
 It writes raw responses, one hashed `<sha256>.response.json` record per response (final URL, redirect chain and every collected header line, repeated lines kept separate), one hashed `<sha256>.failure.json` record per failed fetch (answered redirect hops and whether one more attempt got no response), `collection.json`, `modules.json`, `observations.json` and `evidence-index.json` under `<run-dir>/evidence/`.
 The evidence index binds the run ID, context reference, raw response hashes, response record hashes (`responses`), failure record hashes (`failures`) and module/observation paths for later scoring and reporting.
 Reusing an output directory with an existing collection index is rejected.

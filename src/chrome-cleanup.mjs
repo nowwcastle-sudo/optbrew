@@ -75,8 +75,23 @@ function endPosix(profile, listing, kill) {
   return ended;
 }
 
-async function killTreeAsync(pid, { platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000 } = {}) {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !alive(pid)) return false;
+const WIN_PROFILE_LIST_PS = 'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like \'*--user-data-dir=*\' } | ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }';
+
+function matchingWindowsProfilePids(profile, listing) {
+  const own = new RegExp('--user-data-dir="?' + escapeRegExp(profile) + '(?=[\\s"]|$)', 'i');
+  const pids = [];
+  for (const line of String(listing ?? '').split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !own.test(match[2])) continue;
+    pids.push(pid);
+  }
+  return pids;
+}
+
+async function killTreeAsync(pid, { platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000, isAlive = alive } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !isAlive(pid)) return false;
   if (platform === 'win32') {
     return new Promise(resolve => {
       let child;
@@ -84,8 +99,11 @@ async function killTreeAsync(pid, { platform = process.platform, spawnImpl = spa
         child = spawnImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
       } catch { resolve(false); return; }
       const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(false); }, timeoutMs);
-      child.once('error', () => { clearTimeout(timer); resolve(false); });
-      child.once('close', code => { clearTimeout(timer); resolve(code === 0 || !alive(pid)); });
+      child.once('error', () => {
+        clearTimeout(timer);
+        try { kill(pid, 'SIGKILL'); resolve(true); } catch { resolve(false); }
+      });
+      child.once('close', code => { clearTimeout(timer); resolve(code === 0 || !isAlive(pid)); });
     });
   }
   try { kill(-pid, 'SIGKILL'); return true; }
@@ -97,13 +115,14 @@ async function killTreeAsync(pid, { platform = process.platform, spawnImpl = spa
   }
 }
 
-function killTreeSync(pid, { platform = process.platform, kill = process.kill } = {}) {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !alive(pid)) return false;
+function killTreeSync(pid, { platform = process.platform, spawnSyncImpl = spawnSync, kill = process.kill, isAlive = alive } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !isAlive(pid)) return false;
   if (platform === 'win32') {
-    const result = spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+    const result = spawnSyncImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
       windowsHide: true, timeout: 8_000, stdio: 'ignore',
     });
-    return result.status === 0 || !alive(pid);
+    if (result.status === 0 || !isAlive(pid)) return true;
+    try { kill(pid, 'SIGKILL'); return true; } catch { return false; }
   }
   try { kill(-pid, 'SIGKILL'); return true; }
   catch (error) {
@@ -112,49 +131,86 @@ function killTreeSync(pid, { platform = process.platform, kill = process.kill } 
     }
     return false;
   }
+}
+
+async function sweepWindowsAsync(profile, { spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000, isAlive = alive } = {}) {
+  const listing = await new Promise(resolve => {
+    let out = '';
+    let child;
+    try {
+      child = spawnImpl('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_PROFILE_LIST_PS], {
+        windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch { resolve(''); return; }
+    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(out); }, Math.min(timeoutMs, 8_000));
+    child.stdout?.on('data', chunk => { out += chunk; });
+    child.once('error', () => { clearTimeout(timer); resolve(''); });
+    child.once('close', () => { clearTimeout(timer); resolve(out); });
+  });
+  const ended = [];
+  for (const pid of matchingWindowsProfilePids(profile, listing)) {
+    if (await killTreeAsync(pid, { platform: 'win32', spawnImpl, kill, timeoutMs, isAlive })) ended.push(pid);
+  }
+  return ended;
+}
+
+function sweepWindowsSync(profile, { spawnSyncImpl = spawnSync, kill = process.kill, isAlive = alive } = {}) {
+  const result = spawnSyncImpl('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_PROFILE_LIST_PS], {
+    encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const ended = [];
+  for (const pid of matchingWindowsProfilePids(profile, result?.stdout ?? '')) {
+    if (killTreeSync(pid, { platform: 'win32', spawnSyncImpl, kill, isAlive })) ended.push(pid);
+  }
+  return ended;
 }
 
 export async function endProfileProcesses(profile, {
   platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000,
-  pid, pids, root = profile ? dirname(profile) : undefined,
+  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive,
 } = {}) {
   if (!profile && !pid && !pids?.length) return [];
   const targets = await collectTrackedPids(profile, root, pid, pids);
   const ended = [];
   for (const targetPid of targets) {
-    if (await killTreeAsync(targetPid, { platform, spawnImpl, kill, timeoutMs })) ended.push(targetPid);
+    if (await killTreeAsync(targetPid, { platform, spawnImpl, kill, timeoutMs, isAlive })) ended.push(targetPid);
   }
   if (root) chromePids.delete(root);
-  if (platform === 'win32' || !profile) return ended;
-  const extra = await new Promise(resolve => {
-    let out = '';
-    let child;
-    try {
-      child = spawnImpl('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch { resolve([]); return; }
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.stdout.on('data', chunk => { out += chunk; });
-    child.once('error', () => { clearTimeout(timer); resolve([]); });
-    child.once('close', () => { clearTimeout(timer); resolve(endPosix(profile, out, kill)); });
-  });
+  if (!profile) return ended;
+  const extra = platform === 'win32'
+    ? await sweepWindowsAsync(profile, { spawnImpl, kill, timeoutMs, isAlive })
+    : await new Promise(resolve => {
+        let out = '';
+        let child;
+        try {
+          child = spawnImpl('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
+        } catch { resolve([]); return; }
+        const timer = setTimeout(() => child.kill(), timeoutMs);
+        child.stdout.on('data', chunk => { out += chunk; });
+        child.once('error', () => { clearTimeout(timer); resolve([]); });
+        child.once('close', () => { clearTimeout(timer); resolve(endPosix(profile, out, kill)); });
+      });
   for (const item of extra) if (!ended.includes(item)) ended.push(item);
   return ended;
 }
 
 // The same, blocking: for a signal handler, which has to finish before node exits.
 export function endProfileProcessesSync(profile, {
-  platform = process.platform, pid, pids, root = profile ? dirname(profile) : undefined,
+  platform = process.platform, spawnSyncImpl = spawnSync, kill = process.kill,
+  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive,
 } = {}) {
   if (!profile && !pid && !pids?.length) return [];
   const ended = [];
   try {
     for (const targetPid of collectTrackedPidsSync(profile, root, pid, pids)) {
-      if (killTreeSync(targetPid, { platform })) ended.push(targetPid);
+      if (killTreeSync(targetPid, { platform, spawnSyncImpl, kill, isAlive })) ended.push(targetPid);
     }
     if (root) chromePids.delete(root);
-    if (platform === 'win32' || !profile) return ended;
-    const result = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] });
-    for (const item of endPosix(profile, result.stdout ?? '', process.kill)) {
+    if (!profile) return ended;
+    const extra = platform === 'win32'
+      ? sweepWindowsSync(profile, { spawnSyncImpl, kill, isAlive })
+      : endPosix(profile, spawnSyncImpl('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? '', kill);
+    for (const item of extra) {
       if (!ended.includes(item)) ended.push(item);
     }
   } catch {}

@@ -44,7 +44,7 @@ export function linkedUrls(text) {
   return [...found];
 }
 
-// Answer engines that hand out their sources through a redirect (agy/Gemini: vertexaisearch.cloud.google.com).
+// Answer engines that hand out their sources through a redirect (e.g. Gemini grounding redirect: vertexaisearch.cloud.google.com).
 // Such a link names no site until it is resolved; cite-runner resolves it before judging.
 export function isRedirectLink(url) {
   try {
@@ -148,8 +148,8 @@ export function compareCitations(before, after) {
 }
 
 const ENGINE_NAME = {
-  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', agy: 'Antigravity(agy)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
-  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', agy: 'Antigravity (agy)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
+  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
+  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
 };
 
 export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {

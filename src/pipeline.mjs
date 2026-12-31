@@ -163,6 +163,27 @@ function previousPreviewOrigin(previous, currentOrigin) {
     }) };
 }
 
+async function serverPreviewHint(dir, ko) {
+  if (!dir) return null;
+  if (existsSync(join(dir, 'index.html')) || existsSync(join(dir, 'out', 'index.html')) ||
+      existsSync(join(dir, '.sitebrew', 'static-preview', 'index.html'))) return null;
+  let isServerProject = false;
+  try {
+    const project = JSON.parse((await readFile(join(dir, '.sitebrew', 'project.json'), 'utf8')).replace(/^\uFEFF/, ''));
+    if (project?.outputMode === 'server') isServerProject = true;
+  } catch {}
+  if (!isServerProject) {
+    try {
+      const pkg = JSON.parse((await readFile(join(dir, 'package.json'), 'utf8')).replace(/^\uFEFF/, ''));
+      if (pkg?.dependencies?.next || pkg?.devDependencies?.next) isServerProject = true;
+    } catch {}
+  }
+  if (!isServerProject) return null;
+  return ko
+    ? 'Next.js 서버 모드(outputMode: server) 프로젝트라 정적 미리보기(out/ 또는 .sitebrew/static-preview/)가 없습니다. 먼저 로컬 서버를 실행한 뒤 `optbrew preview http://127.0.0.1:3000`으로 검사하세요.'
+    : 'This Next.js server-mode project has no static entry HTML (out/ or .sitebrew/static-preview/). Start the Next.js server first and run `optbrew preview http://127.0.0.1:3000`.';
+}
+
 // The field check runs unless --only leaves out every lens it belongs to.
 function fieldCheckWanted(config) {
   const only = (Array.isArray(config.only) ? config.only : String(config.only ?? '').split(',')).map(lens => lens.trim()).filter(Boolean);
@@ -302,6 +323,10 @@ export async function runAuditPipeline(options = {}) {
     // through the sitemap are not what a visitor gets; auditing them alone misleads, so stop with the move message.
     const startMoved = !staticPreview && config.targetClass !== 'preview' &&
       crawled.skipped?.find(row => row.redirect_to && sameAddress(row.url, url))?.redirect_to;
+    if (config.targetClass === 'preview' && config.dir && (!pages.length || (pages[0]?.status === 404 && !pages[0]?.html))) {
+      const serverHint = await serverPreviewHint(config.dir, config.lang === 'ko');
+      if (serverHint) throw new Error(serverHint);
+    }
     if (!pages.length || startMoved || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';

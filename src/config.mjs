@@ -149,7 +149,10 @@ function summarizeHandoff(handoff) {
   const warnings = [];
   if (handoff.readyForAudit === false) warnings.push({ severity: 'warning', code: 'sitebrew_not_ready_for_audit' });
   if (handoff.truthGatePassed === false) warnings.push({ severity: 'warning', code: 'sitebrew_truth_gate_not_passed' });
+  const rawSiteUrl = nonemptyText(handoff.siteUrl);
+  const siteUrl = rawSiteUrl && validateUrl(rawSiteUrl, 'production') ? new URL(rawSiteUrl).href : undefined;
   return { brandEntity, verifiedFacts, locales, warnings,
+    ...(siteUrl && { siteUrl }),
     locale: validators.lang(handoff.locale) ? handoff.locale : undefined,
     readyForAudit: typeof handoff.readyForAudit === 'boolean' ? handoff.readyForAudit : undefined,
     truthGatePassed: typeof handoff.truthGatePassed === 'boolean' ? handoff.truthGatePassed : undefined };

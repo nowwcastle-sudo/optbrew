@@ -1,3 +1,4 @@
+import { esc } from '../html.mjs';
 import { reportThemeCss } from '../report/report-theme.mjs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -48,8 +49,6 @@ const providerNames={
  'service-owner':['서비스 운영자 확인','Service operator records'],
 };
 const rank = [...metrics.keys()];
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 const pageText = {
   ko: { title: '페이지별 조회수 (상위 {n}개)', path: '페이지 경로', views: '조회수',

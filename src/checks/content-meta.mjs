@@ -2,10 +2,9 @@ import { normalizeUrl } from '../crawl.mjs';
 import { alternateLinks, anchorTexts, headingOutline, headingSkip, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
-import { documentKeys } from './same-document.mjs';
+import { documentKeys, queryName } from './same-document.mjs';
 import { seenOf } from '../page-text.mjs';
 
-const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
 const bookingHost = /^(?:[\w-]+\.)*(?:calendly\.com|cal\.com|wa\.me|pf\.kakao\.com|open\.kakao\.com|talk\.kakao\.com|channel\.kakao\.com|booking\.naver\.com|talk\.naver\.com)$/i;
 
@@ -182,9 +181,10 @@ function landingPage(page, startUrl) {
     /(?:^|\/)(?:index|home|contact(?:-us)?|landing|pricing|book|booking|inquiry|문의|상담|예약)(?:\/|\.html?$|$)/i.test(path);
 }
 
-export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
+export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl, targetClass, intendedSiteUrl = null }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
+  const intendedOrigin = targetClass === 'preview' && intendedSiteUrl ? safeUrl(intendedSiteUrl)?.origin ?? null : null;
   // An error page (404, 500) or a page that could not be read is reported once by http-status-ok; its title, meta and
   // headings are the server's error template, not the owner's page.
   const htmlPages = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
@@ -243,16 +243,21 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
       if (alternates.length) {
         const issues = [];
         let self = false;
+        const previewOrigin = safeUrl(url)?.origin ?? null;
         for (const link of alternates) {
           const href = safeUrl(link.url);
           const valid = validLanguage(link.hreflang);
           if (!valid) issues.push({ reason: 'hreflang_invalid_tag', ...link });
           const key = href && normalizeUrl(href);
-          const target = key && index.get(key);
+          const localHref = href && intendedOrigin && previewOrigin && href.origin === intendedOrigin
+            ? safeUrl(href.pathname + href.search, previewOrigin) : null;
+          const localKey = localHref && normalizeUrl(localHref);
+          const target = key && (index.get(key) ?? (localKey ? index.get(localKey) : undefined));
           if (!key || (target && (target.status >= 400 || target.error || target.fetch_failed))) {
             issues.push({ reason: 'hreflang_broken_href', ...link });
           }
-          if (valid && link.hreflang.toLowerCase() !== 'x-default' && key === normalizeUrl(url)) self = true;
+          if (valid && link.hreflang.toLowerCase() !== 'x-default' &&
+              (key === normalizeUrl(url) || (localKey && localKey === normalizeUrl(url)))) self = true;
         }
         if (!self) issues.push({ reason: 'hreflang_self_reference_missing' });
         add('hreflang-valid', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);

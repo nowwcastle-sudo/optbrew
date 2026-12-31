@@ -1,3 +1,6 @@
+const htmlEscapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => htmlEscapes[char]);
+
 const named = { amp: '&', apos: "'", quot: '"', lt: '<', gt: '>', nbsp: '\u00a0',
   copy: '©', reg: '®', trade: '™', hellip: '…', ndash: '–', mdash: '—',
   lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', middot: '·', euro: '€', pound: '£', yen: '¥',

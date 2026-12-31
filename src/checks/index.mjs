@@ -89,10 +89,14 @@ export async function runAllChecks({
     enabled('field-cwv-vitals') ? fieldCwvCheck({ page: first, config, fieldDataFetcher }) : null,
     enabled('owner-export-signal') ? ownerExportChecks({ page: first, ownerExports }) : [],
   ]);
+  const isPreviewHandoff = config.targetClass === 'preview' && Boolean(config.sitebrewHandoff);
+  const intendedSiteUrl = isPreviewHandoff ? (config.sitebrewHandoff.siteUrl ?? null) : null;
   const checks = [
     ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, hostVariant, engines, startUrl, enabled,
-      crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length }),
-    ...contentMetaChecks({ pages: allPages.filter(page => !unread(page) && own(page)), engines, goals, enabled, only, startUrl }),
+      crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length,
+      targetClass: config.targetClass, intendedSiteUrl, sitebrewPreview: isPreviewHandoff }),
+    ...contentMetaChecks({ pages: allPages.filter(page => !unread(page) && own(page)), engines, goals, enabled, only, startUrl,
+      targetClass: config.targetClass, intendedSiteUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),
     ...render.checks.filter(row => enabled(row.check_id)),
     ...pageSignalChecks({ pages: readable.filter(page => !page.fetch_failed && (page.status ?? 200) < 400), sitemaps, enabled }),

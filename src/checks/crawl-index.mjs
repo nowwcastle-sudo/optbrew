@@ -134,12 +134,16 @@ export function hostDuplicate(hostVariant) {
   return variant.title === start.title && Math.abs(start.text_length - variant.text_length) / longer <= 0.05;
 }
 
-export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, hostVariant, engines, startUrl, enabled, crawlComplete = false }) {
+const canonicalPath = pathname => String(pathname ?? '/').replace(/\/index\.html?$/i, '/').replace(/\/+$/, '') || '/';
+
+export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage, hostVariant, engines, startUrl, enabled, crawlComplete = false, targetClass, intendedSiteUrl = null, sitebrewPreview = Boolean(intendedSiteUrl) }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
   const htmlPages = pages.filter(page => isHtml(page) && !unread(page));
   const index = pageIndex(pages);
   const start = startUrl ?? (pages[0] && pageUrl(pages[0]));
+  const intendedOrigin = targetClass === 'preview' && intendedSiteUrl ? safeUrl(intendedSiteUrl)?.origin ?? null : null;
+  const previewOrigin = targetClass === 'preview' ? safeUrl(start)?.origin ?? null : null;
   const robotsOrigin = safeUrl(robots?.url)?.origin;
   const doc = parseRobotsDoc(robots?.text ?? robots?.robotsText ?? (typeof robots === 'string' ? robots : ''));
   const incoming = new Set();
@@ -323,18 +327,30 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
 
     const canonical = canonicalLink(page.html);
     const target = safeUrl(canonical);
-    const canonicalPage = target && index.get(normalizeUrl(target));
-    const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
-      target.origin !== url.origin && !httpsUpgrade(url, target) && !wwwPair(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
-        canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' :
-          canonicalToHome(page, pageUrl(page), pages) ? 'canonical_to_home' : null;
-    // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
-    const isStart = page === pages[0];
-    const hostIssue = isStart && (!canonicalIssue || canonicalIssue === 'canonical_missing') && hostDuplicate(hostVariant);
-    const issue = hostIssue ? 'host_duplicate' : canonicalIssue;
-    add('canonical-consistent', page, issue ? 'fail' : 'pass', issue,
-      hostIssue ? { ...(canonical && { canonical }), duplicate_url: hostVariant.url } : canonical ? { canonical } : null,
-      issue === 'canonical_missing' || issue === 'host_duplicate' ? { severity: 'P2' } : undefined);
+    const isPreviewHandoff = targetClass === 'preview' && sitebrewPreview;
+    const relativeSelfCanonical = isPreviewHandoff && !intendedOrigin && canonical && !/^https?:\/\//i.test(canonical)
+      ? safeUrl(canonical, url) : null;
+    if (relativeSelfCanonical && relativeSelfCanonical.origin === url.origin &&
+        canonicalPath(relativeSelfCanonical.pathname) === canonicalPath(url.pathname) &&
+        relativeSelfCanonical.search === url.search) {
+      add('canonical-consistent', page, 'unknown', 'preview_site_url_unset', { canonical }, { applicable: false });
+    } else {
+      const intendedMatch = Boolean(intendedOrigin && target && target.origin === intendedOrigin &&
+        canonicalPath(target.pathname) === canonicalPath(url.pathname) && target.search === url.search);
+      const localTarget = intendedMatch ? safeUrl(target.pathname + target.search, url) : null;
+      const canonicalPage = (target && index.get(normalizeUrl(target))) ?? (localTarget && index.get(normalizeUrl(localTarget)));
+      const canonicalIssue = !canonical ? 'canonical_missing' : !target || !/^https?:\/\//i.test(canonical) ? 'canonical_relative' :
+        target.origin !== url.origin && !intendedMatch && !httpsUpgrade(url, target) && !wwwPair(url, target) ? 'canonical_cross_origin' : broken(canonicalPage) ? 'canonical_broken' :
+          canonicalPage && canonicalPage !== page && indexingDirectives(canonicalPage).noindex ? 'canonical_noindex' :
+            canonicalToHome(page, pageUrl(page), pages) ? 'canonical_to_home' : null;
+      // A missing canonical is a recommendation (search engines pick one themselves); a wrong one misdirects them.
+      const isStart = page === pages[0];
+      const hostIssue = isStart && (!canonicalIssue || canonicalIssue === 'canonical_missing') && hostDuplicate(hostVariant);
+      const issue = hostIssue ? 'host_duplicate' : canonicalIssue;
+      add('canonical-consistent', page, issue ? 'fail' : 'pass', issue,
+        hostIssue ? { ...(canonical && { canonical }), duplicate_url: hostVariant.url } : canonical ? { canonical } : null,
+        issue === 'canonical_missing' || issue === 'host_duplicate' ? { severity: 'P2' } : undefined);
+    }
 
     if (needLinks) {
       const key = normalizeUrl(url);
@@ -365,7 +381,22 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
   } else if (robots?.status === 200 && sharedRobots && !doc.sitemaps.length) {
     add('robots-has-sitemap', pages[0], 'pass', 'robots_shared_host', null, { severity: 'info', applicable: false });
   } else if (robots?.status === 200) {
-    const directives = doc.sitemaps.map(value => safeUrl(value)).filter(Boolean).map(url => url.href);
+    const isPreviewHandoff = targetClass === 'preview' && sitebrewPreview;
+    const mapPreviewSitemap = value => {
+      const trimmed = String(value ?? '').trim();
+      const parsed = safeUrl(trimmed);
+      if (parsed) {
+        if (intendedOrigin && previewOrigin && parsed.origin === intendedOrigin) {
+          return safeUrl(parsed.pathname + parsed.search, previewOrigin);
+        }
+        return parsed;
+      }
+      if (isPreviewHandoff && previewOrigin && /^\/(?!\/)/.test(trimmed)) return safeUrl(trimmed, previewOrigin);
+      return null;
+    };
+    const directives = (isPreviewHandoff && previewOrigin
+      ? doc.sitemaps.map(mapPreviewSitemap)
+      : doc.sitemaps.map(value => safeUrl(value))).filter(Boolean).map(url => url.href);
     const observed = sitemaps.filter(sitemap => directives.includes(safeUrl(sitemap.url)?.href));
     // A sitemap index is only as good as the sitemaps it lists: a child that moved to a login page or vanished hides
     // every page it listed. A child robots.txt keeps optbrew out of was not observed, so it is not counted.
@@ -375,13 +406,20 @@ export function crawlIndexChecks({ pages, robots, sitemaps = [], sitemapCoverage
     const broken = [...observed, ...children].filter(sitemap => !unseen(sitemap) && (sitemap.status >= 400 || sitemap.valid === false));
     const failed = !directives.length || broken.length > 0;
     const seen = observed.filter(sitemap => !unseen(sitemap));
-    add('robots-has-sitemap', pages[0], failed ? 'fail' : seen.length && seen.length === observed.length &&
-      !children.some(unseen) ? 'pass' : 'unknown',
-      !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
-      { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
-        ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })),
-        // No sitemap answered anywhere (not at /sitemap.xml either): a robots.txt line alone would point at nothing.
-        ...(!directives.length && !sitemaps.some(sitemap => sitemap.valid) ? { sitemap_found: false } : {}) });
+    const relativeOnly = isPreviewHandoff && !intendedOrigin && !failed && doc.sitemaps.length > 0 &&
+      doc.sitemaps.every(value => !safeUrl(value) && /^\/(?!\/)/.test(String(value ?? '').trim())) &&
+      seen.length > 0 && seen.length === observed.length && !children.some(unseen);
+    if (relativeOnly) {
+      add('robots-has-sitemap', pages[0], 'unknown', 'preview_site_url_unset', { directives: doc.sitemaps }, { applicable: false });
+    } else {
+      add('robots-has-sitemap', pages[0], failed ? 'fail' : seen.length && seen.length === observed.length &&
+        !children.some(unseen) ? 'pass' : 'unknown',
+        !directives.length ? 'sitemap_directive_missing' : failed ? 'sitemap_invalid' : observed.length ? null : 'sitemap_unobserved',
+        { directives, broken: broken.slice(0, 5).map(({ url, status, error, redirect_to }) =>
+          ({ url, status, ...(error && { error }), ...(redirect_to && { redirect_to }) })),
+          // No sitemap answered anywhere (not at /sitemap.xml either): a robots.txt line alone would point at nothing.
+          ...(!directives.length && !sitemaps.some(sitemap => sitemap.valid) ? { sitemap_found: false } : {}) });
+    }
   }
   return checks;
 }

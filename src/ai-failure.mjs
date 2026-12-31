@@ -1,20 +1,10 @@
-// Why an AI tool (claude, codex, agy or the Anthropic API) failed, in words a first-time user can act on.
+// Why an AI tool (claude, codex or the Anthropic API) failed, in words a first-time user can act on.
 // The tools explain a failure in different places: claude prints its reason in the JSON on standard output
-// (is_error, result) and exits 1; codex and agy write to standard error; the API answers with a status. The
+// (is_error, result) and exits 1; codex writes to standard error; the API answers with a status. The
 // reason is cut short and anything that looks like a key, token or e-mail address is hidden before it is shown.
+import { redact } from './secrets.mjs';
 
-const NAMED_SECRET = /\b(bearer|token|key|secret|password|api[-_]?key)(["'\s:=]+)[^\s"',]{6,}/gi; // name = value
-const SECRET = [
-  /\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, // e-mail address
-  /\b(sk|pk|rk|ghp|gho|ghs|xox[abpr]|AIza|ya29)[-_.][\w-]{8,}/gi, // known key and token prefixes
-  /\b[A-Za-z0-9+/_-]{32,}={0,2}/g, // long opaque strings
-];
-
-export function redact(text) {
-  let out = String(text ?? '').replace(NAMED_SECRET, (match, name, sep) => name + sep + '[가림]');
-  for (const pattern of SECRET) out = out.replace(pattern, '[가림]');
-  return out;
-}
+export { redact };
 
 // The reason a finished command gave: claude's JSON result on standard output, else the last lines of either stream.
 export function commandReason(out, err) {
@@ -57,7 +47,7 @@ export function otherTools(runner, tools = TOOLS) {
   return tools.filter(tool => tool !== runner);
 }
 
-const signIn = { claude: 'claude', codex: 'codex login', agy: 'agy' };
+const signIn = { claude: 'claude', codex: 'codex login' };
 
 export function aiFailureAdvice(kind, runner, lang = 'en', { tools = TOOLS } = {}) {
   const ko = lang === 'ko';
@@ -79,5 +69,5 @@ export function aiFailureAdvice(kind, runner, lang = 'en', { tools = TOOLS } = {
 
 // "claude: claude exited with 1: Authentication error" → "Authentication error": the tool is named next to it anyway.
 export function plainReason(message) {
-  return String(message ?? '').replace(/^(?:(?:claude|codex|agy|Anthropic API)(?::| exited with -?\d+:| timed out after \d+ s:?)\s*)+/i, '').trim() || String(message ?? '');
+  return String(message ?? '').replace(/^(?:(?:claude|codex|Anthropic API)(?::| exited with -?\d+:| timed out after \d+ s:?)\s*)+/i, '').trim() || String(message ?? '');
 }

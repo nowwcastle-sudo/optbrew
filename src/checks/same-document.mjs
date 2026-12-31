@@ -134,7 +134,7 @@ const spellingKey = key => key.replace(/^https?:\/\/(?:www\.)?/i, '//');
 // An entry form (a booking or write form) reached with a date in its address (?select=2026-12-27, ?date=…) is the same
 // form with that day filled in: the date does not make it another page.
 const PREFILL_VALUE = /^\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{8}$/;
-const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
+export const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 function entryForm(html) {
   return htmlForms(html ?? '').some(({ attrs, controls }) => !(attrs.role?.toLowerCase().split(/\s+/).includes('search') ||
     /(?:^|\/)(?:search|search-results)\/?(?:[?#]|$)/i.test(attrs.action ?? '')) &&

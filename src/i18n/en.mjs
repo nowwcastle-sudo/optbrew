@@ -40,17 +40,22 @@ export const messages = {
     sourceMap: 'Source map · Candidate files',
     url: 'URL', evidence: 'Evidence', title: 'Title', description: 'Desc',
   },
-  lenses: {},
+  lenses: {
+    technical: 'Technical', naver: 'Naver', ai: 'AI search readiness (structured data & dates)', schema: 'Structured data', cwv: 'Speed',
+    links: 'Links', facts: 'Facts', conversion: 'Conversion routes',
+  },
   sourceNames: {
     content: 'the AI content review',
     field: 'real-visitor speed data',
   },
   fixExamples: {
     examples: {
+      'mobile-viewport': '<meta name="viewport" content="width=device-width, initial-scale=1">',
       'meta-description-valid': '<meta name="description" content="Business name, area and what you do in one or two sentences">',
       'title-present-unique': '<title>Page topic | Business name</title>',
       'index-meta-noindex': 'delete the <meta name="robots" content="noindex"> line',
       'html-lang-declared': '<html lang="en"> (or the code of the language this page is written in: ko, ja, zh-CN…)',
+      'naver-channels-marked': '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Business name","url":"{origin}/","sameAs":["Channel URLs below"]}</script>',
       'images-alt-present': '<img src="..." alt="what the picture shows">',
       'robots-has-sitemap': 'add Sitemap: {origin}/sitemap.xml at the end of robots.txt',
       'canonical-consistent': '<link rel="canonical" href="{page}">',

@@ -22,7 +22,6 @@ optbrew/
 ├── src/
 │   ├── config.mjs                     # Defaults + optbrew.config.json loader
 │   ├── secrets.mjs                    # Secret redaction (API keys, DB URIs, JWT, PEM, RRN)
-│   ├── keys.mjs                       # Local API key store (~/.optbrew/credentials.json)
 │   ├── cas.mjs                        # .optbrew/objects/<sha256> Evidence CAS + runs manifests
 │   ├── scope.mjs                      # Physically isolated production | preview | competitor scopes
 │   ├── transport.mjs                  # Direct/proxy transport + dual-bounded gzip/deflate/br + AIMD
@@ -62,9 +61,8 @@ optbrew/
 │   ├── verify-release.mjs             # Release verifier (manifests, ZIP, npm tarball, openai.yaml)
 │   ├── scan-secrets.mjs               # Fast batched secret scanner (git cat-file --batch)
 │   ├── test.mjs                       # Unified test runner (unit + Chrome serial)
-│   └── validate-plugin.py             # Official plugin schema validator
-├── test/                              # Fast automated test suites
-└── install.ps1                        # Pure ASCII PowerShell user-scope installer (rejects Windows -Scope project)
+│   └── validate-plugin.mjs            # Official plugin schema validator
+└── test/                              # Fast automated test suites
 ```
 
 ---
@@ -76,14 +74,13 @@ optbrew/
 ```text
 optbrew [pulse|audit|preview|ci] [<target>] [options]
 optbrew compare --before <report.json> --after <report.json> [--out <dir>] [--lang ko|en] [--json]
-optbrew key <set|status|remove> [google]
 optbrew install --agents <csv> --scope <user|project> [--project <dir>] [--home <dir>] [--strategy link|copy] [--dry-run] [--json]
 optbrew uninstall --scope <user|project> [--agents <csv>] [--project <dir>] [--home <dir>] [--dry-run] [--json]
 optbrew doctor --agents <csv> --scope <user|project> [--project <dir>] [--home <dir>] [--json]
 ```
 
 **CLI Exit Codes:**
-- `0`: Command succeeded (`ci` gate passed, or audit/compare/key/installer completed cleanly).
+- `0`: Command succeeded (`ci` gate passed, or audit/compare/installer completed cleanly).
 - `1`: Runtime failure, failed `ci` gate, or failed `doctor` check.
 - `2`: Invalid CLI syntax, unknown option/preset, missing required target, invalid `Project Config`, or Windows `--scope project` refusal.
 
@@ -178,10 +175,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
   - **DOM Render Record:** `.optbrew/objects/render/<decoded_sha256>.json` `{ decoded_sha256, rendered_text, rendered_links, lcp_ms, cls, console_errors, rendered_at }`.
   - **Judgment Record:** `.optbrew/objects/judge/<composite_key>.json` where `composite_key = sha256([decoded_sha256, family_id, eval_version, model_id, prompt_hash, site_chrome_hash, slice_hash].map(escPipe).join('|'))`. (`eval_version = "1.0.0"`, `prompt_hash` = SHA-256 of judgment rubric prompt, `site_chrome_hash` = SHA-256 of sorted repeated boilerplate lines, `slice_hash` = SHA-256 of confirmed_facts + questions JSON slice).
   - **Run Manifest:** `.optbrew/runs/<run_id>.json` references `{ run_id, target_url, mode, created_at, fetch_keys[], render_hashes[], judgment_keys[] }` so `pulse` -> `audit` reuses every cached `fetch`/`render`/`judgment` hit with zero network work.
-- **API Key Store (`src/keys.mjs`):**
-  - Storage file: `~/.optbrew/credentials.json` (`0o600` POSIX permissions), `{ "google": { "api_key": "...", "updated_at": "..." } }`.
-  - Resolution order: `process.env.OPTBREW_GOOGLE_API_KEY` -> `process.env.GOOGLE_API_KEY` -> `~/.optbrew/credentials.json`.
-  - `optbrew key set google` reads from hidden TTY prompt (no echo) or piped stdin; prints ONLY sha256 8-char prefix (`status`/`set`), NEVER echoes the key.
+- **Google Field API Key Resolution:** `process.env.OPTBREW_GOOGLE_API_KEY` -> `process.env.GOOGLE_API_KEY` (optional environment-variable lookup only; never stored in `optbrew.config.json`).
 
 ### 3.3 Single-Browser Merged Renderer (`src/render.mjs`)
 
@@ -373,7 +367,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 - Safe 1-Click Agent Fix Prompt copies ONLY `Fix optbrew finding ${fix.id} (${fix.check_id}) at ${candidate_files.map(c => c.path + ':' + c.line).join(', ')}. Verify with: ${fix.verify_cmd}` where `verify_cmd` is restricted strictly to `optbrew preview --dir <safe-rel> --only <lens>`, `optbrew preview http://localhost|127.0.0.1|[::1]:<port> --only <lens>`, or `optbrew audit --only <lens>` — zero untrusted target-page text.
 - When `semantic_judgments` or `field_telemetry` are populated, `report.html` exposes a dedicated `Evidence` (`판정 근거`) tab (and Markdown sections) rendering verified quotes and search telemetry metrics via `.textContent`. When `suggested_config` is emitted, it renders in an expandable config panel inside `Clusters` and `report.md`.
 
-### 3.9 Slim Installer & Antigravity Target (`lib/paths.mjs`, `lib/installer.mjs`, `install.ps1`)
+### 3.9 Slim Installer & Antigravity Target (`lib/paths.mjs`, `lib/installer.mjs`)
 
 - `supportedAgents` in `lib/paths.mjs`:
   - `codex`: `[user: '.agents/skills/optbrew', project: '.agents/skills/optbrew']`
@@ -382,7 +376,7 @@ Three physically separate scope constructors (`createScope('production' | 'previ
   - `cursor`: `[user: '.cursor/skills/optbrew', project: '.cursor/skills/optbrew']`
   - `opencode`: `[user: '.config/opencode/skills/optbrew', project: '.opencode/skills/optbrew']`
   - `pi`: `[user: '.pi/agent/skills/optbrew', project: '.pi/skills/optbrew']`
-- Windows `--scope project` policy: `install`, `uninstall`, and `doctor` ALL fail fast on `win32` with exit `2` when `--scope project` is passed (consistent with Node Windows ACL limitations; use `--scope user` or host native project install). Same guard in `install.ps1` (`-Scope`, `-Agents`, `-Registry`, `-Package` ASCII-only, no BOM).
+- Windows `--scope project` policy: `install`, `uninstall`, and `doctor` ALL fail fast on `win32` with exit `2` when `--scope project` is passed (consistent with Node Windows ACL limitations; use `--scope user` or host native project install).
 - `.optbrew/installs/<scope>/install-record.json` stores `{ schema_version: "1.0.0", release_version: "1.0.0", scope, scope_root, targets: [{ agent, path, strategy }] }`.
 - `uninstall` removes ONLY recorded target paths (checking link/directory ownership safely) + `.optbrew/installs/<scope>`, NEVER touching `.optbrew/runs`, `.optbrew/objects`, or `.optbrew/credentials.json`.
 - `doctor` checks Node `>=22.4.0`, installed target link/directory presence (`SKILL.md` readable), Chrome availability (optional advisory), and returns `{ ok, node_version, targets: [...], chrome: {...} }`.
@@ -396,16 +390,16 @@ Three physically separate scope constructors (`createScope('production' | 'previ
 | `test/core-transport-scope-cas.test.mjs` | Isolated scopes (`production`/`preview`/`competitor`), DNS pinning & rebinding/private CIDR rejection, `cross_plane_redirect`, `config.json` loopback rejection, `gzip`/`deflate`/`br` + Zip-Bomb `maxOutputLength`, AIMD 429 throttle + increase, CAS hit reuse & `--fresh`, ephemeral static server routing/traversal block, 64-bit DOM SimHash clustering |
 | `test/checks-score-sourcemap-diff.test.mjs` | RFC 9309 bots (`Googlebot`/`Yeti`/`OAI-SearchBot`/`PerplexityBot`/`Claude-SearchBot`), Naver checks, `<form>` + conversion routes, Deterministic Sieve (`confirmed` vs `inferred`), micro-batch nonce & quote verification, 3-Plane `0/0` edge case + `ship_readiness` + ROI ranking, Advisory Source Map sandbox & topology, Ratchet CI `.optbrew/baseline.json`, Competitor `--vs` isolation & blocked fallback |
 | `test/report-cli-installer.test.mjs` | SHA-256 Hash-Locked CSP (no `'unsafe-inline'` script, no `innerHTML`), `</script>` Data Island XSS escape, `<noscript>` fallback, 4 Live Preview Inspector views + truncation, KO/EN toggle, safe fix prompt copy, unified CLI exit codes `0`/`1`/`2`, `install`/`uninstall`/`doctor` + `antigravity` non-collision, Windows project-scope fast fail |
-| `test/packaging-release.test.mjs` | `1.0.0` manifest consistency (`package.json`, `plugin.json`, `.claude-plugin/*`, `skills/.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `openai.yaml`), `validate-plugin.py` against all plugin manifests, `install.ps1` ASCII/BOM + Windows guard, `build-release.mjs` + `verify-release.mjs` (`"status": "valid"`), `scan-secrets.mjs --tracked-and-staged` (`findings=0`) |
+| `test/packaging-release.test.mjs` | Manifest consistency (`package.json`, `plugin.json`, `.claude-plugin/*`, `skills/.claude-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `openai.yaml`), `validate-plugin.mjs` against all plugin manifests, `build-release.mjs` + `verify-release.mjs` (`"status": "valid"`), `scan-secrets.mjs --tracked-and-staged` (`findings=0`) |
 | `test/chrome-render.test.mjs` | Real headless Chrome single-browser render + merged `PerformanceObserver` Lab LCP/CLS + graceful missing-Chrome fallback + 0 leftover Chrome processes |
 
 ---
 
 ## 5. Packaging & Release Contract (`1.0.0`)
 
-- `package.json`: `"version": "1.0.0"`, `"files"` MUST include `["bin/", "lib/", "src/", "skills/optbrew/", "skills/.claude-plugin/", "skills/README.md", "plugin.json", ".codex-plugin/", ".claude-plugin/", "README.md", "README.ko.md", "AGENT_INSTALL.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]`.
+- `package.json`: `"files"` includes `["bin/", "lib/", "src/", "skills/optbrew/", "skills/.claude-plugin/", "skills/README.md", "plugin.json", ".claude-plugin/", ".agents/", "README.md", "README.ko.md", "AGENT_INSTALL.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "PRIVACY.md", "TERMS.md"]`.
 - `package.json` `"scripts"`: `"test": "node scripts/test.mjs"`, `"build-release": "node scripts/build-release.mjs"`, `"verify-release": "node scripts/verify-release.mjs"`, `"scan-secrets": "node scripts/scan-secrets.mjs --tracked-and-staged"`.
-- Legacy files REMOVED in `1.0.0`: `skills/optbrew/modules/`, `source-lock.json`, `skills/optbrew/source-lock.json`, `scripts/vendor.mjs`, `scripts/vendor.config.json`, `scripts/patches/`, `skills/optbrew/licenses/`, `skills/optbrew/bundle-manifest.json`, legacy `skills/optbrew/scripts/`, legacy `skills/optbrew/references/runbooks/`, legacy `lib/{update,reinstall,records,transaction,evaluation-equivalence*}.*`, and legacy `tests/`.
+- Legacy files REMOVED: `skills/optbrew/modules/`, `source-lock.json`, `skills/optbrew/source-lock.json`, `scripts/vendor.mjs`, `scripts/vendor.config.json`, `scripts/patches/`, `skills/optbrew/licenses/`, `skills/optbrew/bundle-manifest.json`, legacy `lib/{update,reinstall,records,transaction,evaluation-equivalence*}.*`, and legacy `tests/`.
 - `THIRD_PARTY_NOTICES.md` (and `skills/optbrew/THIRD_PARTY_NOTICES.md` kept identical) retains explicit MIT copyright/attribution for the adapted RFC 9309 parser & Naver Search Advisor rules.
-- `scripts/build-release.mjs` packages `skills/optbrew/` into `dist/optbrew-<version>.zip` (`optbrew/SKILL.md` + `agents/openai.yaml` + `references/` + `LICENSE` + `THIRD_PARTY_NOTICES.md`, plus thin CLI instructions pointing to `npx optbrew@1.0.0` or bundled runtime — wait: standalone skill ZIP or `npm pack` includes `src/`, `bin/`, `lib/`).
-  - **CRITICAL CLARIFICATION:** To keep the standalone skill ZIP runnable offline/when extracted without `npm`, `skills/optbrew/` either stays strictly self-contained OR `scripts/build-release.mjs` copies `bin/`, `lib/`, `src/`, `package.json`, `LICENSE`, `THIRD_PARTY_NOTICES.md` into `optbrew/` inside `optbrew-<version>.zip`? **YES — better & cleaner:** Keep `skills/optbrew/` lightweight in git (`SKILL.md`, `agents/openai.yaml`, `references/{ai-crawlers,policies}.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`) so Claude/Codex plugin discovery stays tiny, AND `scripts/build-release.mjs` packages `skills/optbrew/*` + `src/`, `bin/optbrew.mjs`, `lib/`, `package.json` into `dist/optbrew-<version>.zip` AND `verify-release.mjs` verifies exact membership & SHA-256 of both `dist/optbrew-<version>.zip` and `dist/optbrew-<version>.tgz` against repo files + checks all 5 manifests + `openai.yaml` + `skills/.claude-plugin/plugin.json` (`validate-plugin.py` compatible)!
+- `scripts/build-release.mjs` packages `skills/optbrew/` into `dist/optbrew-<version>.zip` (`optbrew/SKILL.md` + `agents/openai.yaml` + `references/` + `LICENSE` + `THIRD_PARTY_NOTICES.md` + `src/`, `bin/optbrew.mjs`, `lib/`, `package.json`).
+  - Keep `skills/optbrew/` lightweight in git (`SKILL.md`, `agents/openai.yaml`, `references/{ai-crawlers,policies}.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`) so Claude/Codex plugin discovery stays tiny, AND `scripts/build-release.mjs` packages `skills/optbrew/*` + `src/`, `bin/optbrew.mjs`, `lib/`, `package.json` into `dist/optbrew-<version>.zip` AND `verify-release.mjs` verifies exact membership & SHA-256 of both `dist/optbrew-<version>.zip` and `dist/optbrew-<version>.tgz` against repo files + checks all 5 manifests + `openai.yaml` + `skills/.claude-plugin/plugin.json` (`validate-plugin.mjs` compatible).
