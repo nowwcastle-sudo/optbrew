@@ -36,6 +36,8 @@ test('portable manifests validate against the Node schema validator', () => {
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.status, 'valid');
   assert.ok(parsed.checked.includes('plugin.json'));
+  assert.ok(parsed.checked.includes('.codex-plugin/plugin.json'));
+  assert.equal(parsed.checked.length, 6);
 });
 
 test('plugin directory ZIP stays inside the OpenAI listing limits and carries a runnable CLI', async t => {

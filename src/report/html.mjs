@@ -10,21 +10,24 @@ import { fixExample, placeNote } from './fix-examples.mjs';
 import { problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
 import { aiEvidence, evidenceLine, verdictLabel } from './ai-findings.mjs';
+import { approvedVisualCrop } from './visual-crops.mjs';
 
 function viewer() {
   'use strict';
-  const { report, translations, initialLang, version, howTo = {} } = JSON.parse(document.getElementById('optbrew-data').textContent);
+  const { report, translations, initialLang, version, howTo = {}, visualCrops = [] } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry);
+  const pages = report.pages ?? [];
+  const target = report.target ?? {};
+  const planes = report.planes ?? {};
+  const fixes = [...(report.clusters ?? [])];
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1 || visualCrops.length);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
-  // report.clusters here are problems, already in the order the terminal and fixes.md use.
-  const fixes = [...report.clusters];
   const engineNames = { google: 'Google', naver: 'Naver', ai: 'AI' };
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
-  let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
+  let lang = initialLang, tab = fixes.length === 0 && hasEvidence ? 'evidence' : tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, lastTermTrigger = null, showPanel = null;
+  let activeTerm = null, lastTermTrigger = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert = [];
   let m = translations[lang], ui = m.dashboard, refs = {};
 
   function el(tag, value, className) {
@@ -40,7 +43,7 @@ function viewer() {
     return node;
   }
   function displayRoute(value) {
-    if (report.target.preview_source === 'static_files') {
+    if (target.preview_source === 'static_files') {
       try {
         const url = new URL(value);
         if (['static-preview.invalid', '127.0.0.1', 'localhost'].includes(url.hostname)) return url.pathname;
@@ -49,7 +52,7 @@ function viewer() {
     return value;
   }
   function link(value, label = value) {
-    if (report.target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
+    if (target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
     try {
       const url = new URL(value);
       if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) {
@@ -143,6 +146,236 @@ function viewer() {
       refs.termPop.removeAttribute?.('style');
     }
   }
+  function resolveTourTarget(step) {
+    if (!step) return refs.verdict;
+    const map = {
+      '.verdict-ledger': refs.verdict,
+      '.score-ledger': refs.scoreLedger,
+      '.fix-row': refs.firstFixRow ?? refs.panel,
+      '.panel': refs.panel,
+      '.preview-stage': refs.previewStage ?? refs.panel,
+      '.glossary-row': refs.firstGlossaryRow ?? refs.glossary,
+      '#glossary-section': refs.glossary,
+    };
+    return map[step.target] ?? refs.verdict;
+  }
+  function liveSummaryFor(stepId) {
+    const isKo = lang === 'ko';
+    if (stepId === 'verdict') {
+      const status = report.readiness_text?.[lang] ?? m[report.ship_readiness ?? 'unknown'] ?? m.unknown;
+      const p0 = report.p0_fail_count ?? 0;
+      const p1 = (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
+      const lcp = report.render?.lab_cwv?.lcp_ms;
+      const lcpPart = lcp == null ? '' : ' · Lab LCP ' + Math.round(lcp) + 'ms';
+      return isKo ? '이 사이트 현황: ' + status + ' · 매우 급함 ' + p0 + '건 · 급함 ' + p1 + '건' + lcpPart :
+        'This site: ' + status + ' · P0 ' + p0 + ' · P1 ' + p1 + lcpPart;
+    }
+    if (stepId === 'planes') {
+      const p1s = planes.plane1_technical?.score ?? m.unknown;
+      const p2s = planes.plane2_semantic?.score ?? m.unknown;
+      const p3s = planes.plane3_field?.score ?? m.unknown;
+      return isKo ? '현재 점수: 기술 ' + p1s + ' · 의미/AI ' + p2s + ' · 실사용 ' + p3s :
+        'Current scores: Tech ' + p1s + ' · Semantic/AI ' + p2s + ' · Field ' + p3s;
+    }
+    if (stepId === 'fix-row') {
+      const topFix = fixes[0];
+      if (!topFix) return isKo ? '현재 수정이 필요한 오류가 없습니다.' : 'No open fixes found in this report.';
+      const label = m.checks[topFix.check_id]?.[0] ?? topFix.check_id;
+      return isKo ?
+        '1순위 항목: [' + (m.severities?.[topFix.severity] ?? topFix.severity) + '] ' + label + ' (영향 ' + topFix.affected_urls.length + '페이지 · ' + m.roi + ' ' + topFix.roi_score + ')' :
+        'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
+    }
+    if (stepId === 'preview') {
+      const activePage = pages?.[page] ?? pages?.[0];
+      const rawTitle = String(activePage?.previews?.google_serp?.title ??
+        activePage?.previews?.naver_serp?.title ?? activePage?.url ?? '—');
+      const title = rawTitle.length > 44 ? rawTitle.slice(0, 44) + '…' : rawTitle;
+      return isKo ? '보고 있는 페이지 (' + pages.length + '개 중 1개): ' + title :
+        'Previewing page (1 of ' + pages.length + '): ' + title;
+    }
+    if (stepId === 'glossary-row') {
+      const gCount = Object.keys(m.glossary ?? {}).length;
+      const eCount = report.semantic_judgments?.length ?? 0;
+      return isKo ? '수록 용어 ' + gCount + '개' + (eCount ? ' · 판정 근거 ' + eCount + '건 확인 가능' : '') :
+        gCount + ' metrics explained' + (eCount ? ' · ' + eCount + ' verified evidence quotes' : '');
+    }
+    return '';
+  }
+  function positionNudge() {
+    if (!refs.tourNudge || !refs.tourBtn || refs.tourNudge.hasAttribute?.('hidden')) return;
+    const rect = refs.tourBtn.getBoundingClientRect?.();
+    if (!rect || rect.width === 0) return;
+    const w = globalThis.innerWidth ?? 1360;
+    const boxW = Math.min(288, w - 24);
+    const idealLeft = rect.left + rect.width / 2 - boxW / 2;
+    const left = Math.max(12, Math.min(idealLeft, w - boxW - 12));
+    const top = Math.max(12, rect.bottom + 12);
+    const arrowX = Math.max(18, Math.min(boxW - 18, rect.left + rect.width / 2 - left));
+    refs.tourNudge.setAttribute?.('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+      Math.round(boxW) + 'px;--arrow-x:' + Math.round(arrowX) + 'px');
+  }
+  function syncNudge() {
+    if (refs.tourBtn) refs.tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
+    if (!refs.tourNudge) return;
+    if (nudgeDismissed || tourStep >= 0) {
+      refs.tourNudge.setAttribute?.('hidden', '');
+      refs.tourNudge.replaceChildren?.();
+      return;
+    }
+    const nudgeHead = el('div', null, 'nudge-head');
+    const nudgeClose = button(m.close, () => { nudgeDismissed = true; syncNudge(); });
+    nudgeClose.className = 'popover-close';
+    nudgeHead.append(el('span', m.tourNudgeTitle, 'nudge-title'), nudgeClose);
+    const nudgeStart = button(m.tourNudgeStart, () => startGuidedTour());
+    nudgeStart.className = 'primary-button nudge-cta';
+    const nudgeActions = el('div', null, 'nudge-actions');
+    nudgeActions.append(nudgeStart);
+    refs.tourNudge.replaceChildren(nudgeHead, el('p', m.tourNudgeBody, 'nudge-body'), nudgeActions);
+    refs.tourNudge.removeAttribute?.('hidden');
+    positionNudge();
+  }
+  function startGuidedTour(stepIndex = 0) {
+    tourReturnFocus = globalThis.document?.activeElement ?? refs.tourBtn ?? null;
+    nudgeDismissed = true;
+    tourStep = Math.max(0, Math.min((m.tourSteps?.length ?? 1) - 1, stepIndex));
+    syncNudge();
+    syncTour();
+  }
+  function syncTour() {
+    if (!refs.tourLayer) return;
+    if (tourStep < 0 || !m.tourSteps?.length) {
+      refs.tourLayer.setAttribute?.('hidden', '');
+      refs.tourPop?.replaceChildren?.();
+      for (const node of tourInert) node.removeAttribute?.('inert');
+      tourInert = [];
+      tourReturnFocus?.focus?.();
+      tourReturnFocus = null;
+      syncNudge();
+      return;
+    }
+    nudgeDismissed = true;
+    syncNudge();
+    closeTerm();
+    const step = m.tourSteps[tourStep];
+    if (step.tab && tabs.includes(step.tab) && tab !== step.tab) {
+      tab = step.tab;
+      const navButtons = refs.mainTabs?.querySelectorAll?.('button') ?? [];
+      navButtons.forEach((btn, i) => btn.setAttribute?.('aria-pressed', String(tabs[i] === tab)));
+      showPanel?.();
+    }
+    if (step.openGlossary && refs.glossary) refs.glossary.open = true;
+    const targetNode = resolveTourTarget(step);
+    const w = globalThis.innerWidth ?? 1360;
+    const h = globalThis.innerHeight ?? 900;
+    if (w <= 820) {
+      targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+    } else {
+      const preRect = targetNode?.getBoundingClientRect?.();
+      if (preRect && (preRect.top < 24 || preRect.bottom > h - 380)) {
+        targetNode?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+        globalThis.window?.scrollBy?.(0, -28);
+      }
+    }
+    const count = el('span', m.tourStepLabel + ' ' + String(tourStep + 1) + ' / ' + String(m.tourSteps.length), 'section-index');
+    const closeBtn = button(m.close, () => { tourStep = -1; syncTour(); });
+    closeBtn.className = 'popover-close';
+    const top = el('div', null, 'term-head');
+    top.append(count, closeBtn);
+    const children = [top, el('h3', step.title)];
+    if (step.lead) children.push(el('p', step.lead, 'tour-lead'));
+    const live = liveSummaryFor(step.id);
+    if (live) children.push(el('p', live, 'tour-live'));
+    if (step.points?.length) {
+      const list = el('ul', null, 'tour-points');
+      for (const point of step.points) list.append(el('li', point));
+      children.push(list);
+    }
+    const dots = el('div', null, 'tour-dots');
+    m.tourSteps.forEach((item, index) => {
+      const dot = button('', () => { tourStep = index; syncTour(); });
+      dot.className = index === tourStep ? 'tour-dot active' : 'tour-dot';
+      dot.setAttribute('aria-label', m.tourStepLabel + ' ' + (index + 1) + ': ' + item.title);
+      if (index === tourStep) dot.setAttribute('aria-current', 'step');
+      dots.append(dot);
+    });
+    const nav = el('div', null, 'tour-nav');
+    const prevBtn = button(m.prev, () => { if (tourStep > 0) { tourStep--; syncTour(); } });
+    prevBtn.disabled = tourStep === 0;
+    const last = tourStep === m.tourSteps.length - 1;
+    const nextBtn = button(last ? m.finish : m.next, () => {
+      if (last) tourStep = -1;
+      else tourStep++;
+      syncTour();
+    });
+    nextBtn.className = 'primary-button';
+    nav.append(prevBtn, nextBtn);
+    const footer = el('div', null, 'tour-footer');
+    footer.append(dots, nav);
+    children.push(footer);
+    refs.tourPop?.replaceChildren?.(...children);
+    refs.tourLayer.removeAttribute?.('hidden');
+    if (!tourInert.length) {
+      for (const node of root.children ?? []) {
+        if (node !== refs.tourLayer && !node.hasAttribute?.('inert')) {
+          node.setAttribute?.('inert', '');
+          tourInert.push(node);
+        }
+      }
+    }
+    refs.tourPop?.setAttribute?.('tabindex', '-1');
+    refs.tourPop?.focus?.();
+    positionTour(targetNode);
+    globalThis.requestAnimationFrame?.(() => {
+      if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
+    });
+  }
+  function positionTour(targetNode) {
+    if (!refs.tourSpot || !refs.tourPop) return;
+    const w = globalThis.innerWidth ?? 1360;
+    const h = globalThis.innerHeight ?? 900;
+    const rect = targetNode?.getBoundingClientRect?.();
+    if (!rect || rect.width === 0) {
+      refs.tourSpot.removeAttribute?.('style');
+      refs.tourPop.removeAttribute?.('style');
+      refs.tourPop.removeAttribute?.('data-side');
+      return;
+    }
+    const pad = 6;
+    const left = Math.max(8, Math.min(w - 24, rect.left - pad));
+    const top = Math.max(8, Math.min(h - 24, rect.top - pad));
+    const right = Math.max(left + 16, Math.min(w - 8, rect.right + pad));
+    const bottom = Math.max(top + 16, Math.min(h - 8, rect.bottom + pad));
+    const width = right - left;
+    const height = bottom - top;
+    refs.tourSpot.setAttribute?.('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+      Math.round(width) + 'px;height:' + Math.round(height) + 'px');
+    if (w > 820) {
+      const popRect = refs.tourPop.getBoundingClientRect?.();
+      const pW = popRect && popRect.width > 0 ? Math.min(popRect.width, w - 32) : 384;
+      const pH = popRect && popRect.height > 0 ? popRect.height : 280;
+      const gap = 14;
+      const edge = 16;
+      const clampX = x => Math.max(edge, Math.min(x, w - pW - edge));
+      const clampY = y => Math.max(edge, Math.min(y, h - pH - edge));
+      let side = 'bottom', pLeft = clampX(left), pTop = clampY(h - pH - edge);
+      if (bottom + gap + pH <= h - edge) {
+        side = 'bottom'; pLeft = clampX(left); pTop = bottom + gap;
+      } else if (top - gap - pH >= edge) {
+        side = 'top'; pLeft = clampX(left); pTop = top - gap - pH;
+      } else if (right + gap + pW <= w - edge) {
+        side = 'right'; pLeft = right + gap; pTop = clampY(top);
+      } else if (left - gap - pW >= edge) {
+        side = 'left'; pLeft = left - gap - pW; pTop = clampY(top);
+      } else {
+        side = 'bottom'; pLeft = clampX(w - pW - edge); pTop = clampY(h - pH - edge);
+      }
+      refs.tourPop.setAttribute?.('data-side', side);
+      refs.tourPop.setAttribute?.('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
+    } else {
+      refs.tourPop.setAttribute?.('data-side', 'sheet');
+      refs.tourPop.removeAttribute?.('style');
+    }
+  }
   function metric(label, value, tone = '', unit = '', termKey = '', grade = null) {
     const cell = el('div', null, tone ? 'metric ' + tone : 'metric');
     const head = el('div', null, 'metric-head');
@@ -162,13 +395,16 @@ function viewer() {
     const header = el('header', null, 'utility');
     const frame = el('div', null, 'frame utility-inner');
     const identity = el('div', null, 'identity');
-    const engines = (report.target.engines ?? []).map(engine =>
+    const engines = (target.engines ?? []).map(engine =>
       Object.hasOwn(engineNames, engine) ? engineNames[engine] : engine);
     const spec = el('div', null, 'utility-spec');
-    spec.append(el('span', version), el('span', report.mode));
+    spec.append(el('span', version), el('span', report.mode ?? 'audit'));
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
+    const tourBtn = button(m.startTour, () => startGuidedTour());
+    tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
+    refs.tourBtn = tourBtn;
     const themeToggle = button('', () => {
       theme = theme === 'light' ? 'dark' : 'light';
       syncTheme();
@@ -183,36 +419,40 @@ function viewer() {
       themeToggle.setAttribute('aria-label', ui.theme + ' · ' + themeToggle.textContent);
     }
     syncTheme();
-    actions.append(themeToggle, languageToggle);
+    actions.append(tourBtn, themeToggle, languageToggle);
     frame.append(identity, actions);
     header.append(frame);
     return header;
   }
   function operatorStartGuide() {
-    const ko=lang==='ko';
-    const box=el('section',null,'operator-start-guide');
-    box.setAttribute('aria-labelledby','operator-start-title');
-    const heading=el('h2',ko?'처음 읽는다면, 여기부터':'Start here if this is your first report');
-    heading.id='operator-start-title';
-    box.append(heading,el('p',ko?'점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.':'Before reviewing the scores, distinguish what to fix from what still needs evidence.','guide-lead'));
-    const list=el('ol',null,'operator-start-steps');
-    const confirmed=(report.clusters??[]).length>0;
-    const select=(target)=>{if(!tabs.includes(target))target='clusters';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
-    const items=ko?[
-      [confirmed?'1. 먼저 고칠 문제':'1. 확인된 근거부터 보기',confirmed?'실제로 확인한 문제를 우선순위대로 검토합니다.':'문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.',()=>select(confirmed?'clusters':'evidence')],
-      ['2. 결과가 나온 이유 확인','간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.',()=>select('evidence')],
-      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>select('clusters')],
-    ]:[
-      [confirmed?'1. Fix first':'1. Review evidence first',confirmed?'Review confirmed issues in priority order.':'No confirmed issue is not proof of a healthy site. Review unverified items.',()=>select(confirmed?'clusters':'evidence')],
-      ['2. See why a result appears','Review the explanation, measured evidence and observed page. Not measured does not mean passed.',()=>select('evidence')],
-      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>select('clusters')],
+    const ko = lang === 'ko';
+    const box = el('section', null, 'operator-start-guide');
+    box.setAttribute('aria-labelledby', 'operator-start-title');
+    const heading = el('h2', ko ? '처음 읽는다면, 여기부터' : 'Start here if this is your first report');
+    heading.id = 'operator-start-title';
+    box.append(heading, el('p', ko ? '점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.' : 'Before reviewing the scores, distinguish what to fix from what still needs evidence.', 'guide-lead'));
+    const list = el('ol', null, 'operator-start-steps');
+    const confirmed = fixes.length > 0 || (report.diagnostic_evidence?.observations ?? []).some(row => row?.status === 'confirmed_issue');
+    const select = targetTab => { if (!tabs.includes(targetTab)) targetTab = 'clusters'; query = ''; severity = ''; if (tab === targetTab) showPanel(); else jumpToTab(targetTab); refs.panel?.setAttribute('tabindex', '-1'); refs.panel?.focus?.(); refs.panel?.scrollIntoView?.({ behavior: 'auto', block: 'start' }); };
+    const items = ko ? [
+      [confirmed ? '1. 먼저 고칠 문제' : '1. 확인된 근거부터 보기', confirmed ? '실제로 확인한 문제를 우선순위대로 검토합니다.' : '문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.', () => select(confirmed ? 'clusters' : 'evidence')],
+      ['2. 결과가 나온 이유 확인', '간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.', () => select('evidence')],
+      ['3. 조치 순서 보기', '수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.', () => startGuidedTour((m.tourSteps?.length ?? 1) - 1)],
+    ] : [
+      [confirmed ? '1. Fix first' : '1. Review evidence first', confirmed ? 'Review confirmed issues in priority order.' : 'No confirmed issue is not proof of a healthy site. Review unverified items.', () => select(confirmed ? 'clusters' : 'evidence')],
+      ['2. See why a result appears', 'Review the explanation, measured evidence and observed page. Not measured does not mean passed.', () => select('evidence')],
+      ['3. Review next steps', 'Approve the scope, validate changes, then recheck after deployment under the same conditions.', () => startGuidedTour((m.tourSteps?.length ?? 1) - 1)],
     ];
-    for(const [name,description,action] of items){
-      const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
+    for (const [name, description, action] of items) {
+      const item = el('li');
+      const btn = button(name, action);
+      btn.className = 'operator-start-action';
+      item.append(btn, el('p', description));
+      list.append(item);
     }
     box.append(list);
     const map = pageNumberMap();
-    if(map) box.append(map);
+    if (map) box.append(map);
     return box;
   }
 
@@ -220,7 +460,7 @@ function viewer() {
     const groups = report.private_broken_links ?? [];
     if (!groups.length) return null;
     const ko = lang === 'ko';
-    const staticFiles = report.target.preview_source === 'static_files';
+    const staticFiles = target.preview_source === 'static_files';
     const section = el('section', null, 'action-brief customer-path-check');
     section.append(el('span', ko ? '고객 행동 경로' : 'Customer action paths', 'action-brief-kicker'),
       el('h2', ko ? '문의·구매 버튼의 연결부터 확인하세요' : 'Check inquiry and purchase link destinations'),
@@ -251,17 +491,17 @@ function viewer() {
     return section;
   }
   function pageNumberMap() {
-    if (!report.pages.length) return null;
-    const ko = lang==='ko';
+    if (!pages.length) return null;
+    const ko = lang === 'ko';
     const details = el('details', null, 'sieve-panel page-number-map');
-    details.id='page-number-map';
-    details.append(el('summary',ko?'페이지 번호와 주소 대조표':'Page number and address map'),
-      el('p',ko?'각 페이지 번호에 해당하는 주소입니다. 비공개 주소가 포함될 수 있습니다.' :
+    details.id = 'page-number-map';
+    details.append(el('summary', ko ? '페이지 번호와 주소 대조표' : 'Page number and address map'),
+      el('p', ko ? '각 페이지 번호에 해당하는 주소입니다. 비공개 주소가 포함될 수 있습니다.' :
         'Page numbers and their corresponding addresses. This private map may contain site addresses.'));
-    const list = el('ol',null,'url-list');
-    for(const [i,item] of report.pages.entries()){
-      const li=el('li');
-      li.append(el('span',(ko?'페이지 ':'Page ')+(i+1)+' — '),link(item.url));
+    const list = el('ol', null, 'url-list');
+    for (const [i, item] of pages.entries()) {
+      const li = el('li');
+      li.append(el('span', (ko ? '페이지 ' : 'Page ') + (i + 1) + ' — '), link(item.url));
       list.append(li);
     }
     details.append(list);
@@ -270,8 +510,10 @@ function viewer() {
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
-    const target = link(report.target.url, report.target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(report.target.url) : report.target.url);
-    target.className = 'hero-target';
+    const targetEl = target.url
+      ? link(target.url, target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(target.url) : target.url)
+      : el('span', target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드' : 'Local static build') : '');
+    targetEl.className = 'hero-target';
     const created = String(report.created_at ?? '');
     const kicker = el('p', null, 'eyebrow');
     kicker.append(el('span', ui.eyebrow));
@@ -281,10 +523,12 @@ function viewer() {
       stamp.setAttribute('datetime', created);
       kicker.append(el('span', ' · '), stamp);
     }
-    intro.append(kicker, el('h1', m.report), target);
-    intro.append(el('p',lang==='ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
+    const cta = button(m.tourCta, () => startGuidedTour());
+    cta.className = 'hero-tour-link';
+    intro.append(kicker, el('h1', m.report), targetEl, cta);
+    intro.append(el('p', lang === 'ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
       'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.', 'plane-description'));
-    if (report.target.preview_source === 'static_files') intro.append(el('p', lang==='ko'
+    if (target.preview_source === 'static_files') intro.append(el('p', lang === 'ko'
       ? '로컬 파일만 확인했습니다. 내부 검사에 쓰인 static-preview.invalid는 실제 사이트 주소가 아니므로 접속하지 마세요.'
       : 'Only local files were inspected. The internal label static-preview.invalid is not a real website address; do not open it.', 'plane-description'));
     const handoff = report.sitebrew_handoff;
@@ -297,15 +541,13 @@ function viewer() {
     refs.verdict = overview;
     const customerPaths = customerPathCheck();
     if (customerPaths) intro.append(customerPaths);
-    if (!report.entry_gate && (report.clusters?.length || report.comparison_observations?.length)) {
+    if (!report.entry_gate && (fixes.length || report.comparison_observations?.length || report.diagnostic_evidence?.version === 1)) {
       const ko = lang === 'ko';
       const section = el('section', null, 'action-brief');
-      const observations = report.comparison_observations ?? [];
-      const blocked = new Set(observations.filter(row => row.status === 'unknown' || row.status === 'partial')
+      const observations = report.comparison_observations ?? report.diagnostic_evidence?.observations ?? [];
+      const blocked = new Set(observations.filter(row => row?.status === 'unknown' || row?.status === 'partial')
         .map(row => row.check_id)).size;
-      // report.clusters are problems in the terminal's order, so the first one here is the terminal's first.
-      const known = [...(report.clusters ?? [])];
-      const highest = known[0];
+      const highest = fixes[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
         el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
@@ -316,7 +558,7 @@ function viewer() {
           if (tab === 'clusters') showPanel();
           else jumpToTab('clusters');
           refs.firstFixRow?.setAttribute('tabindex', '-1');
-          refs.firstFixRow?.focus();
+          refs.firstFixRow?.focus?.();
         });
         action.className = 'action-brief-link';
         section.append(action);
@@ -326,7 +568,7 @@ function viewer() {
         blocked + ' unverified check types · Unknown is not a pass.'));
       intro.append(section);
     }
-    const readiness = report.ship_readiness;
+    const readiness = report.ship_readiness ?? 'unknown';
     const readyBar = el('p', null, 'readiness ' + readiness);
     readyBar.append(el('span', m.readiness + ' · ' + (report.entry_gate ? report.entry_gate.status[lang] : report.readiness_text?.[lang] ?? m[readiness] ?? m.unknown)));
     if (report.entry_gate) readyBar.className = 'readiness blocked';
@@ -342,13 +584,13 @@ function viewer() {
     const p0Count = report.entry_gate ? '—' : report.p0_fail_count ?? 0;
     const p1Count = report.entry_gate ? '—' : (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
     telemetry.append(
-      metric(ui.crawled, report.pages.length, '', '', 'crawled'),
+      metric(ui.crawled, pages.length, '', '', 'crawled'),
       metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
       metric(lang === 'ko' ? '큰 내용 표시(LCP)' : 'Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
       metric(lang === 'ko' ? '화면 밀림(CLS)' : 'Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
-      metric(ui.p0, p0Count, p0Count > 0 ?'sev-P0':'', '', 'p0', report.entry_gate ? null : [p0Count > 0 ? m.grades.blocker : m.grades.clean, p0Count > 0 ? 'failed' : 'neutral']),
-      metric(ui.p1, p1Count, p1Count > 0 ?'sev-P1':'', '', 'p1', report.entry_gate ? null : [p1Count > 0 ? m.grades.warn : m.grades.clean, p1Count > 0 ? 'partial' : 'neutral']),
+      metric(ui.p0, p0Count, p0Count > 0 ? 'sev-P0' : '', '', 'p0', report.entry_gate ? null : [p0Count > 0 ? m.grades.blocker : m.grades.clean, p0Count > 0 ? 'failed' : 'neutral']),
+      metric(ui.p1, p1Count, p1Count > 0 ? 'sev-P1' : '', '', 'p1', report.entry_gate ? null : [p1Count > 0 ? m.grades.warn : m.grades.clean, p1Count > 0 ? 'partial' : 'neutral']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
@@ -368,8 +610,8 @@ function viewer() {
     let jump = null;
     if (key === 'plane1_technical') {
       if (plane.failed > 0) {
-        text = lang === 'ko' ? '고칠 문제 ' + report.clusters.length + '가지 (페이지마다 세면 ' + plane.failed + '건)' :
-          report.clusters.length + ' problems to fix (' + plane.failed + ' when counted per page)';
+        text = lang === 'ko' ? '고칠 문제 ' + fixes.length + '가지 (페이지마다 세면 ' + plane.failed + '건)' :
+          fixes.length + ' problems to fix (' + plane.failed + ' when counted per page)';
         jump = ['clusters', m.viewFixes];
       } else {
         text = plane.unknown > 0 ? m.unknown + ' ' + plane.unknown + ' · ' + m.reasons.chrome_not_found :
@@ -418,8 +660,8 @@ function viewer() {
   function scoreboard() {
     const board = el('section', null, 'scoreboard');
     const heading = el('div', null, 'section-heading');
-    const planes = Object.entries(report.planes);
-    const index = el('span', '01–' + String(planes.length).padStart(2, '0'), 'section-index');
+    const planeEntries = Object.entries(planes);
+    const index = el('span', '01–' + String(planeEntries.length).padStart(2, '0'), 'section-index');
     index.setAttribute('aria-hidden', 'true');
     heading.append(index, el('h2', m.planes));
     board.append(heading, el('p', lang === 'ko'
@@ -428,7 +670,7 @@ function viewer() {
     const grid = el('div', null, 'score-ledger');
     refs.scoreLedger = grid;
     const planeTerms = { plane1_technical: 'plane1', plane2_semantic: 'plane2', plane3_field: 'plane3' };
-    for (const [i, [key, plane]] of planes.entries()) {
+    for (const [i, [key, plane]] of planeEntries.entries()) {
       const column = el('div', null, 'score-col');
       const meta = el('div', null, 'score-meta');
       const title = el('h3');
@@ -539,7 +781,7 @@ function viewer() {
         const observed = el('ul', null, 'customer-path-list');
         for (const item of evidence.slice(0, 12)) observed.append(el('li',
           item.page_path + (item.labels.length ? ' · ' + item.labels.join(' / ') : '') + ' → ' + item.destination +
-          ' (' + (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
+          ' (' + (target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
           item.status + ')'));
         content.append(observed);
       }
@@ -660,17 +902,17 @@ function viewer() {
     return frame;
   }
   function inspector(panel) {
-    if (!report.pages.length) { panel.append(el('p', m.noPages, 'empty')); return; }
+    if (!pages.length) { panel.append(el('p', m.noPages, 'empty')); return; }
     const controls = el('div', null, 'inspector-controls');
     const pageInfo = el('div', null, 'page-info');
     const stage = el('div', null, 'preview-stage');
     refs.previewStage = stage;
     function redraw() {
-      const audited = report.pages[page];
+      const audited = pages[page];
       const entry = audited.previews[previewTab];
       const http = Number(audited.status);
       const status = http >= 400 ? 'failed' : http >= 200 ? 'passed' : 'unknown';
-      pageInfo.replaceChildren(el('span', (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
+      pageInfo.replaceChildren(el('span', (target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
         el('span', ' · '), el('code', audited.cluster_id ?? m.unknown));
       if (previewTab === 'ai_markdown') {
         const card = el('article', null, 'mock-ai');
@@ -687,7 +929,7 @@ function viewer() {
         stage.replaceChildren(card);
         return;
       }
-      const address = report.target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
+      const address = target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
       const citation = el('cite');
       citation.append(link(address));
       const heading = el('h3', entry.title);
@@ -713,13 +955,13 @@ function viewer() {
         const card = el('article', null, 'mock-og');
         const text = el('div', null, 'og-text');
         let domain = address;
-        try { domain = report.target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
+        try { domain = target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
         text.append(link(address, domain), heading, description);
         card.append(previewMedia(image, 'og-media'), text);
         stage.replaceChildren(card);
       }
     }
-    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
+    controls.append(select(m.page, pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
       value => { page = Number(value); redraw(); }), pageInfo);
     panel.append(controls, tabBar(previewTabs, previewTab, m.preview, key => {
       previewTab = key;
@@ -797,6 +1039,87 @@ function viewer() {
       ));
       stack.append(section);
     }
+    const diag = report.diagnostic_evidence;
+    const observations = (Array.isArray(diag?.observations) ? diag.observations : [])
+      .filter(row => row && typeof row === 'object' && !Array.isArray(row) && typeof row.check_id === 'string');
+    if (diag?.version === 1 || observations.length || visualCrops.length) {
+      const section = el('section', null, 'evidence-diagnostics');
+      const heading = el('div', null, 'section-heading');
+      heading.append(el('span', 'DE', 'section-index'), el('h3', m.diagnosticEvidence));
+      section.append(heading);
+      const statusRank = status => status === 'confirmed_issue' ? 0 : status === 'partial' ? 1 : status === 'unknown' ? 2 :
+        status === 'pass' ? 3 : status === 'not_run' ? 4 : 5;
+      const statusLabel = status => m.diagnosticStatuses?.[status] ?? (status === 'confirmed_issue' ? m.confirmedIssue :
+        status === 'not_run' ? m.notRun : m[status] ?? status ?? m.unknown);
+      const checkLabel = id => m.checks?.[id]?.[0] ?? m.diagnosticChecks?.[id] ?? id;
+      const reasonLabel = id => m.reasons?.[id] ?? m.diagnosticReasons?.[id] ?? id;
+      const ordered = observations.slice().sort((a, b) => statusRank(a.status) - statusRank(b.status) ||
+        (a.page_index ?? -1) - (b.page_index ?? -1) || String(a.check_id).localeCompare(String(b.check_id)));
+      if (ordered.length) {
+        const list = el('ol', null, 'evidence-observations');
+        for (const row of ordered) {
+          const item = el('li', null, 'evidence-observation');
+          const pageObj = Number.isSafeInteger(row.page_index) ? pages[row.page_index] : null;
+          const pageUrlStr = pageObj?.url ?? null;
+          const pageText = pageUrlStr ? displayRoute(pageUrlStr) :
+            Number.isSafeInteger(row.page_index) ? (lang === 'ko' ? '페이지 ' : 'Page ') + (row.page_index + 1) : m.siteOrUnmatched;
+          const head = el('div', null, 'evidence-obs-head');
+          head.append(el('strong', checkLabel(row.check_id)));
+          const badge = el('span', statusLabel(row.status), 'evidence-status ' +
+            (row.status === 'confirmed_issue' ? 'failed' : row.status === 'pass' ? 'passed' :
+              row.status === 'partial' ? 'partial' : 'unknown'));
+          head.append(badge);
+          item.append(head);
+          const meta = el('p', null, 'evidence-obs-meta');
+          meta.append(pageUrlStr ? link(pageUrlStr, pageText) : el('span', pageText));
+          const why = [row.reason, ...(Array.isArray(row.gaps) ? row.gaps : [])].filter(Boolean).map(reasonLabel).join(' · ');
+          if (why) meta.append(el('span', ' · ' + why));
+          const measured = Object.entries(row.measured ?? {})
+            .filter(([key, value]) => /^[a-z_]{1,20}$/.test(key) && Number.isFinite(value))
+            .map(([key, value]) => key + ': ' + value).join(' · ');
+          if (measured) meta.append(el('span', ' · ' + m.measurement + ': ' + measured));
+          const stamp = row.observed_at ?? row.collected_at;
+          if (typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(stamp)) {
+            meta.append(el('span', ' · ' + m.observedAt + ': ' + stamp));
+          }
+          item.append(meta);
+          const matchedCrops = visualCrops.filter(crop =>
+            crop.check_id === row.check_id &&
+            crop.page_index === row.page_index &&
+            (crop.phase === 'before' ? row.status === 'confirmed_issue' : row.status === 'pass'));
+          if (matchedCrops.length) {
+            const gallery = el('div', null, 'evidence-crops');
+            for (const crop of matchedCrops) {
+              const figure = el('figure', null, 'evidence-crop');
+              const img = el('img', null, 'evidence-img');
+              img.src = 'data:image/png;base64,' + crop.png;
+              img.width = crop.width;
+              img.height = crop.height;
+              const label = crop.phase === 'before' ? m.beforeCrop : m.afterCrop;
+              img.alt = label + ' · ' + pageText;
+              figure.append(img, el('figcaption', label));
+              gallery.append(figure);
+            }
+            item.append(gallery);
+          }
+          list.append(item);
+        }
+        section.append(list);
+      }
+      const catalog = Array.isArray(diag?.catalog) ? diag.catalog.filter(row => row && typeof row.check_id === 'string') : [];
+      if (catalog.length) {
+        const covBox = el('details', null, 'sieve-panel');
+        covBox.append(
+          el('summary', m.checkCoverage + ' (' + catalog.length + ')'),
+          table(
+            [m.unit, m.source, m.evidenceStatus],
+            catalog.map(row => [checkLabel(row.check_id), row.source ?? m.unknown, statusLabel(row.coverage)]),
+          ),
+        );
+        section.append(covBox);
+      }
+      stack.append(section);
+    }
     panel.append(stack);
   }
   function benchmark(panel) {
@@ -809,7 +1132,7 @@ function viewer() {
       state.append(el('p', m.reason + ' · ' + (m.reasons[other.reason] ?? other.reason ?? m.unknown)));
     }
     const sites = el('div', null, 'benchmark-sites');
-    for (const [name, url] of [[m.primary, report.target.url], [m.competitor, other.url]]) {
+    for (const [name, url] of [[m.primary, target.url], [m.competitor, other.url]]) {
       const site = el('div', null, 'benchmark-site');
       site.append(el('h3', name));
       if (url) site.append(link(url));
@@ -820,8 +1143,8 @@ function viewer() {
     }
     ledger.append(state, sites);
     panel.append(ledger, table(['', m.primary, m.competitor], [
-      [m.page_count, report.pages.length, other.page_count ?? m.unknown],
-      [m.plane1_technical, report.planes.plane1_technical?.score ?? m.unknown, other.planes?.plane1_technical?.score ?? m.unknown],
+      [m.page_count, pages.length, other.page_count ?? m.unknown],
+      [m.plane1_technical, planes.plane1_technical?.score ?? m.unknown, other.planes?.plane1_technical?.score ?? m.unknown],
       ...(other.gaps?.checks ?? []).map(row => [m.checks[row.check_id]?.[0] ?? row.check_id, row.primary_affected, row.competitor_affected]),
     ]));
   }
@@ -913,9 +1236,27 @@ function viewer() {
     termPop.setAttribute('aria-label', m.glossaryTitle);
     termPop.setAttribute('hidden', '');
     refs.termPop = termPop;
+    const tourNudge = el('aside', null, 'tour-nudge');
+    tourNudge.setAttribute('role', 'region');
+    tourNudge.setAttribute('aria-label', m.startTour);
+    refs.tourNudge = tourNudge;
+    const tourLayer = el('div', null, 'tour-layer');
+    tourLayer.setAttribute('hidden', '');
+    const tourSpot = el('div', null, 'tour-spotlight');
+    const tourPop = el('aside', null, 'tour-popover');
+    tourPop.setAttribute('role', 'dialog');
+    tourPop.setAttribute('aria-modal', 'true');
+    tourPop.setAttribute('aria-label', m.startTour);
+    tourLayer.append(tourSpot, tourPop);
+    refs.tourLayer = tourLayer;
+    refs.tourSpot = tourSpot;
+    refs.tourPop = tourPop;
     // A gated run has no site score: the score columns would only describe the login or bot-check screen.
     workspace.append(...[masthead(), operatorStartGuide(), report.entry_gate ? null : scoreboard(), panel, glossarySection()].filter(Boolean));
-    root.replaceChildren(utilityBar(toggle), workspace, termPop);
+    root.replaceChildren(utilityBar(toggle), workspace, termPop, tourNudge, tourLayer);
+    syncNudge();
+    globalThis.requestAnimationFrame?.(() => positionNudge());
+    if (tourStep >= 0) syncTour();
     return toggle;
   }
   globalThis.document?.addEventListener?.('click', event => {
@@ -925,8 +1266,40 @@ function viewer() {
     }
   });
   globalThis.document?.addEventListener?.('keydown', event => {
-    if (event.key === 'Escape' && activeTerm) closeTerm(true);
+    if (event.key === 'Escape') {
+      if (activeTerm) closeTerm(true);
+      else if (tourStep >= 0) { tourStep = -1; syncTour(); }
+      else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
+    } else if (tourStep >= 0 && event.key === 'Tab') {
+      const items = [...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]') ?? [])];
+      if (items.length) {
+        const i = items.indexOf(globalThis.document?.activeElement);
+        event.preventDefault?.();
+        items[event.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i < 0 || i === items.length - 1 ? 0 : i + 1)].focus?.();
+      }
+    } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < (m.tourSteps?.length ?? 0) - 1) {
+      tourStep++; syncTour();
+    } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
+      tourStep--; syncTour();
+    }
   });
+  let rafPending = false;
+  for (const eventName of ['resize', 'scroll']) {
+    globalThis.window?.addEventListener?.(eventName, () => {
+      if (rafPending) return;
+      if (tourStep < 0 && nudgeDismissed) return;
+      rafPending = true;
+      globalThis.requestAnimationFrame?.(() => {
+        rafPending = false;
+        if (tourStep >= 0) {
+          const step = m.tourSteps?.[tourStep];
+          if (step) positionTour(resolveTourTarget(step));
+        } else if (!nudgeDismissed) {
+          positionNudge();
+        }
+      });
+    }, { passive: true });
+  }
   render();
 }
 
@@ -942,14 +1315,15 @@ const safeJson = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, ch
   '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 
 function fallback(report, m, lang) {
+  const target = report.target ?? {};
   const handoff = report.sitebrew_handoff;
   const handoffNotes = handoff ? '<p>' + esc([m.sitebrew.heading, handoff.brandEntity?.name,
     m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean).join(' · ')) + '</p>' +
     (handoff.warnings ?? []).map(warning => '<p>' + esc(m.sitebrew[warning.code]) + '</p>').join('') : '';
-  const planes = Object.entries(report.planes).map(([key, plane]) =>
+  const planes = Object.entries(report.planes ?? {}).map(([key, plane]) =>
     '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(report.entry_gate ? '—' : plane.score ?? '—') +
     '</td><td>' + esc(m.coverage) + ' ' + esc(plane.coverage) + '%</td></tr>').join('');
-  const clusters = [...report.clusters].map(fix =>
+  const clusters = [...(report.clusters ?? [])].map(fix =>
     '<article class="fix-row sev-' + esc(fix.severity) + '"><div class="fix-rail"><strong class="severity">' +
     esc(m.severities[fix.severity] ?? fix.severity) + '</strong><code>' + esc(fix.id) + '</code><code>' + esc(fix.check_id) +
     '</code><span class="roi">' + esc(m.roi) + ' ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
@@ -958,9 +1332,10 @@ function fallback(report, m, lang) {
     (fix.ai_evidence ?? []).map(row => '<p class="fix-meta">' + esc(row[lang]) + '</p>').join('') + '<p class="fix-meta">' + esc(m.affected) + ' · ' + fix.affected_urls.length +
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
+  const readiness = report.ship_readiness ?? 'unknown';
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
-    '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
-    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : report.readiness_text?.[lang] ?? m[report.ship_readiness]) +
+    '</h1><p class="hero-target">' + esc(target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : (target.url ?? '')) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
+    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : report.readiness_text?.[lang] ?? m[readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (report.if_fixed_note?.[lang] ? '<p>' + esc(report.if_fixed_note[lang]) + '</p>' : '') + (clusters ||
       '<p>' + esc(m.noFindings) + '</p>') + '</section></div></noscript>';
@@ -1041,6 +1416,30 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 .utility-actions { flex: none; gap: .45rem; }
 .utility-actions button { min-height: 2.15rem; padding: .25rem .7rem; background: var(--bg); }
 .utility-actions button:hover { background: var(--accent-soft); }
+.utility-actions .tour-button { position: relative; border-color: var(--primary); color: var(--primary); }
+.utility-actions .tour-button.has-beacon { padding-inline-end: 1.65rem; }
+.utility-actions .tour-button.has-beacon::after,
+.utility-actions .tour-button.has-beacon::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: .62rem;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--primary);
+  pointer-events: none;
+}
+.utility-actions .tour-button.has-beacon::before {
+  opacity: .55;
+  animation: optbrew-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes optbrew-pulse {
+  0% { transform: scale(1); opacity: .65; }
+  75% { transform: scale(2.7); opacity: 0; }
+  100% { transform: scale(2.7); opacity: 0; }
+}
 
 .hero {
   display: grid;
@@ -1075,6 +1474,8 @@ textarea { display: block; width: 100%; min-height: 5rem; font: .8rem/1.6 var(--
 @media print{.metric-grade.neutral{color:var(--muted)}
 .operator-start-guide{display:none}}
 
+.hero-tour-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; margin-top: .55rem; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 600; }
+.hero-tour-link:hover { background: transparent; text-decoration: underline; text-underline-offset: .25em; }
 .verdict-ledger, .score-ledger { border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
 .readiness, .regression {
   display: flex;
@@ -1208,6 +1609,15 @@ details { min-width: 0; }
 .config-preview { padding: .85rem 1rem; border-top: 1px solid var(--rule); background: var(--surface-2); font-size: .8rem; line-height: 1.6; overflow-x: auto; }
 .evidence-stack { display: grid; gap: 1.5rem; }
 .evidence-stack section { display: grid; gap: .6rem; min-width: 0; }
+.evidence-observations { list-style: none; margin: 0; padding: 0; display: grid; gap: .85rem; }
+.evidence-observation { display: grid; gap: .45rem; padding: .85rem 1rem; border: 1px solid var(--rule); background: var(--surface); }
+.evidence-obs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .8rem; }
+.evidence-status { font-size: .78rem; font-weight: 650; color: var(--tone, var(--muted)); }
+.evidence-obs-meta { color: var(--muted); font-size: .82rem; }
+.evidence-crops { display: flex; flex-wrap: wrap; gap: .85rem; margin-top: .35rem; }
+.evidence-crop { margin: 0; display: grid; gap: .3rem; padding: .5rem; border: 1px solid var(--rule); background: var(--surface-2); max-width: 100%; }
+.evidence-crop figcaption { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.evidence-img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); }
 .compare-group { border-bottom: 1px solid var(--rule); }
 summary { padding: .5rem 0; color: var(--fg); font-size: .85rem; font-weight: 650; }
 summary::marker { color: var(--primary); }
@@ -1277,9 +1687,8 @@ summary::marker { color: var(--primary); }
 .glossary-item { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .4rem .8rem; font-size: .84rem; line-height: 1.55; }
 .glossary-item dt { color: var(--muted); font-size: .76rem; font-weight: 650; }
 .glossary-item dd { margin: 0; }
-.term-popover {
+.term-popover, .tour-popover {
   position: fixed;
-  z-index: 70;
   width: min(26rem, calc(100vw - 1.5rem));
   padding: .85rem 1rem;
   border: 1px solid var(--rule-strong);
@@ -1288,9 +1697,100 @@ summary::marker { color: var(--primary); }
   color: var(--fg);
   box-shadow: 0 12px 32px oklch(0.15 0.03 263 / 0.18);
 }
-.term-popover[hidden] { display: none; }
+.term-popover { z-index: 70; }
+.term-popover[hidden], .tour-layer[hidden], .tour-nudge[hidden] { display: none; }
+.tour-nudge {
+  position: fixed;
+  z-index: 55;
+  display: grid;
+  gap: .5rem;
+  padding: .85rem .95rem;
+  border: 1px solid var(--primary);
+  border-top: 2px solid var(--primary);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 12px 28px oklch(0.15 0.03 263 / 0.16);
+}
+.tour-nudge::before, .tour-nudge::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-style: solid;
+}
+.tour-nudge::before {
+  top: -9px;
+  border-width: 0 8px 8px 8px;
+  border-color: transparent transparent var(--primary) transparent;
+}
+.tour-nudge::after {
+  top: -7px;
+  border-width: 0 7px 7px 7px;
+  border-color: transparent transparent var(--surface) transparent;
+}
+.nudge-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.nudge-title { color: var(--primary); font-size: .88rem; font-weight: 700; }
+.nudge-body { color: var(--muted); font-size: .82rem; line-height: 1.52; }
+.nudge-actions { display: flex; justify-content: flex-end; gap: .4rem; margin-top: .1rem; }
+.nudge-cta { min-height: 2rem; padding: .2rem .75rem; font-size: .8rem; }
 .term-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .45rem; padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
 .popover-close { min-height: 1.75rem; padding: .15rem .5rem; font-size: .75rem; }
+.tour-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.tour-spotlight {
+  position: fixed;
+  border: 2px solid var(--primary);
+  border-radius: 2px;
+  box-shadow: 0 0 0 4px oklch(0.55 0.16 263 / 0.24), 0 0 0 9999px oklch(0.14 0.03 263 / 0.62);
+  pointer-events: none;
+  transition: 160ms ease;
+  transition-property: left, top, width, height;
+}
+[data-theme="dark"] .tour-spotlight {
+  box-shadow: 0 0 0 4px oklch(0.72 0.14 263 / 0.28), 0 0 0 9999px oklch(0.04 0.02 270 / 0.78);
+}
+.tour-popover { z-index: 65; pointer-events: auto; display: grid; gap: .55rem; border-top: 3px solid var(--primary); max-height: min(90dvh, 42rem); overflow-y: auto; overscroll-behavior: contain; }
+.tour-popover h3 { font-size: 1rem; line-height: 1.3; }
+.tour-lead { color: var(--fg); font-size: .85rem; font-weight: 500; line-height: 1.55; }
+.tour-live {
+  padding: .45rem .65rem;
+  border-inline-start: 3px solid var(--primary);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: .76rem/1.5 var(--font-mono);
+}
+.tour-points {
+  display: grid;
+  gap: .3rem;
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  color: var(--muted);
+  font-size: .81rem;
+  line-height: 1.5;
+}
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  margin-top: .2rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--rule);
+}
+.tour-dots { display: flex; align-items: center; gap: .32rem; }
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: transparent;
+}
+.tour-dot.active { width: 18px; border-color: var(--primary); background: var(--primary); }
+.tour-nav { display: flex; justify-content: flex-end; gap: .45rem; }
 .fallback section + section { margin-top: 1.6rem; }
 .fallback h2 { margin-bottom: .6rem; }
 
@@ -1302,7 +1802,7 @@ summary::marker { color: var(--primary); }
   .fix-rail { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .7rem; }
   .roi { margin: 0 0 0 auto; }
   .glossary-item { grid-template-columns: minmax(0, 1fr); gap: .12rem; }
-  .term-popover { left: .75rem; right: .75rem; bottom: .75rem; top: auto; width: auto; max-height: 70vh; overflow-y: auto; }
+  .term-popover, .tour-popover { left: .75rem; right: .75rem; bottom: .75rem; top: auto; width: auto; max-height: 70vh; overflow-y: auto; }
   .benchmark-sites > * + *, .compare-grid > * + * { border-inline-start: 0; }
   .ruled-table :is(th, td) { padding-inline: .45rem; }
 }
@@ -1323,28 +1823,40 @@ summary::marker { color: var(--primary); }
   body, .preview-stage { background: var(--surface); }
   .frame { width: 100%; }
   .workspace { padding: 0; }
-  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .inline-link, .term-popover { display: none; }
+  .utility, .toolbar, .tabs, .copy-actions, .inspector-controls label, textarea, .help-dot, .hero-tour-link, .inline-link, .term-popover, .tour-nudge, .tour-layer { display: none; }
   .hero, .score-col, .fix-rail, .fix-actions, .glossary-row, .compare-group, .ruled-table tr { break-inside: avoid; }
   h2, h3, summary { break-after: avoid; }
   .command { border: 1px solid var(--rule); background: var(--surface); color: var(--fg); }
 }
 `;
 
-export function renderReportHtml(report, { lang = report.target.lang } = {}) {
+export function renderReportHtml(report, { lang = report.target?.lang, visuals = [] } = {}) {
+  const pages = report.pages ?? [];
+  const clusters = report.clusters ?? [];
+  const rawPlanes = report.planes ?? {};
+  const target = report.target ?? {};
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
+  const environment = ['preview', 'production', 'synthetic'].includes(target.class) ? target.class : 'synthetic';
+  const visualCrops = (Array.isArray(visuals) ? visuals : [])
+    .map(item => approvedVisualCrop(item, {
+      run_id: report.run_id,
+      environment,
+      observations: report.diagnostic_evidence?.observations ?? [],
+    }))
+    .filter(Boolean);
   // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
   const howFor = (id, l, page, missing, fix) => placeNote(id, fix, l) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + placeNote(id, fix, l)
     : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell, robotsRules: fix?.robots_rules, robotsResourcesOnly: fix?.robots_resources_only, noindexTag: fix?.noindex_tag, canonicalElsewhere: fix?.canonical_elsewhere }) : null;
   // The page shows one card per problem: fix records of one check (one per page template) are merged,
   // so the count and the order match the terminal and fixes.md. report.json keeps every record.
-  const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
+  const problems = problemsOf({ ...report, clusters }).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix), en: howFor(fix.check_id, 'en', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix) }]).filter(([, how]) => how.ko));
   // A run with --only checks part of the list: like the terminal and report.md, it shows no score.
   const partial = { ko: partialRunNote(report, 'ko'), en: partialRunNote(report, 'en') };
-  const planes = partial.en ? Object.fromEntries(Object.entries(report.planes ?? {}).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
+  const planes = partial.en ? Object.fromEntries(Object.entries(rawPlanes).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
   const varied = report.diff?.varied_checks?.length ? report.diff.varied_checks : null;
   const diff = report.diff ? { ...report.diff, problem_changes: problemChanges(report.diff), notes: Object.fromEntries(['ko', 'en'].map(l => [l, [
     compareGateNote(report.diff, l),
@@ -1367,18 +1879,18 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
   const readiness = { ko: readinessText(report, 'ko', ko), en: readinessText(report, 'en', en) };
   // Failing rows of urgent problems outside the technical score, added to the technical count in the 「급함」 tile.
   const contentP1 = shown.filter(problem => problem.score_note && problem.severity === 'P1').reduce((sum, problem) => sum + problem.affected_urls.length, 0);
-  const view = { ...report, planes, diff, clusters: shown,
+  const view = { ...report, ...(planes !== undefined && { planes }), diff, clusters: shown,
     ...(report.semantic_judgments?.length && { ai_view }),
     ...(readiness.en !== en[report.ship_readiness] && { readiness_text: readiness }),
     ...(contentP1 && { content_p1_count: contentP1 }),
     ...(worth.en && { if_fixed_note: worth }),
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
-  const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
+  const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo, visualCrops });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
     '</title><style>' + css + '</style></head><body>' + (partial[initialLang] ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + esc(partial[initialLang]) + '</aside>' : '') + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
-      gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
+      gateNextSteps(report.entry_gate, report.entry_gate.url ?? target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback({ ...view, pages }, m, initialLang) +
     '<div id="optbrew-viewer"></div><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }

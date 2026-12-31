@@ -311,6 +311,18 @@ test('report data, exact CSP bytes, interactive panels, safe copy, Markdown and 
   assert.ok(termPop.children[1].children.length === 4);
   dashboard.click(en.close);
   assert.equal(termPop.hasAttribute('hidden'), true);
+  const tourBtn = dashboard.find('button', en.startTour);
+  const tourNudge = dashboard.nodes().find(node => node.className === 'tour-nudge');
+  const tourLayer = dashboard.nodes().find(node => node.className === 'tour-layer');
+  assert.ok(tourBtn && tourNudge && tourLayer);
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
+  tourBtn.events.click();
+  assert.equal(tourLayer.hasAttribute('hidden'), false);
+  assert.ok(dashboard.find('h3', en.tourSteps[0].title));
+  dashboard.click(en.next);
+  assert.ok(dashboard.find('h3', en.tourSteps[1].title));
+  dashboard.click(en.close);
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
   assert.ok(dashboard.find('h2','Start here if this is your first report'));
   assert.equal(dashboard.nodes().filter(node=>node.className==='operator-start-action').length,3);
   assert.equal(dashboard.nodes().filter(node => node.className === 'glossary-row').length, Object.keys(en.glossary).length);

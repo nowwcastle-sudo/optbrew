@@ -36,6 +36,7 @@
     "skills/.claude-plugin/",
     "skills/README.md",
     "plugin.json",
+    ".codex-plugin/",
     ".claude-plugin/",
     ".agents/",
     "README.md",

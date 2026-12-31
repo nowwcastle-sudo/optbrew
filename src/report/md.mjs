@@ -218,7 +218,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       if (field != null && observed != null && expected != null) detail = field + ': ' + observed + ' != ' + expected;
       else if (rawChars != null && renderedChars != null) detail = rawChars + ' -> ' + renderedChars;
       const note = row.review_note && m.reviewNotes?.[row.review_note];
-      lines.push('- ' + knownText(m.reasons,row.reason) + ' · ' + route(row.url,report) + (detail ? ' · ' + literal(detail) : '') + (note ? ' · ' + note + (row.review_why ? ': ' + literal(row.review_why) : '') : ''));
+      const why = typeof row.review_why === 'string' ? row.review_why.trim() : '';
+      const label = row.reason ? knownText(m.reasons, row.reason) : checkTitle(row, m);
+      lines.push('- ' + label + ' · ' + route(row.url, report) + (detail ? ' · ' + literal(detail) : '') + (note ? ' · ' + note + (why ? ': ' + literal(why) : '') : why ? ' · ' + literal(why) : ''));
     }
   }
   if (report.competitor) {

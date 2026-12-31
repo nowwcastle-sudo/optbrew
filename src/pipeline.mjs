@@ -14,6 +14,7 @@ import { applyJudgeFile, buildJudgeQueue, fullBodies, pagesToDraw } from './judg
 import { recheckAbsences, absent } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
 import { createRenderBrowser, renderPages } from './render.mjs';
+import { runSecondCheck } from './second-check.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
 import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.mjs';
@@ -547,6 +548,20 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     stage('judge_queue');
+    // With an AI review on, the same AI checks each rule finding against its page before the owner sees it.
+    if (options.ai && !staticPreview) {
+      const runner = pickRunner(options.ai, options.env ?? process.env);
+      if (runner) {
+        const second = await runSecondCheck({
+          checks: evaluated.checks, anomalies: evaluated.anomalies, pages, rendered,
+          lang, runner, env: options.env ?? process.env, ask: options.secondCheckAsk, site: url,
+        });
+        evaluated.checks = second.checks;
+        evaluated.anomalies = second.anomalies;
+        receipt.second_check = second.receipt;
+        stage('second_check');
+      }
+    }
     const scores = scoreAudit({ checks: evaluated.checks, clusters: pageClusters, pages, judgeResults });
     if (staticPreview) scores.ship_readiness = 'blocked';
     const source = enrichSourceMap({ repoDir: config.repoDir, clusters: scores.clusters, pages,
@@ -554,6 +569,7 @@ export async function runAuditPipeline(options = {}) {
     let report = buildReportJson({ run_id, created_at, mode, target: { url, class: config.targetClass, lang, engines: config.engines, ...(staticPreview && {preview_source: 'static_files'}) },
       rendered, scores, pageClusters, pages, sieve_anomalies: evaluated.anomalies, judgeResults, checks: evaluated.checks,
       only: config.only, method: staticPreview ? 'static_file' : hasProxy ? 'proxy' : 'direct',
+      sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
     // A login form or a bot check as the first screen: the score describes that screen, not the site.
@@ -575,6 +591,7 @@ export async function runAuditPipeline(options = {}) {
     }
     if (receipt.ai_review) report.ai_review = { ...receipt.ai_review, note: aiReviewFailureNote(receipt.ai_review, lang) };
     if (receipt.ai_skipped) report.ai_skipped = receipt.ai_skipped;
+    if (receipt.second_check) report.second_check = receipt.second_check;
     if (receipt.screen_draw) report.screen_draw = receipt.screen_draw;
     if (options.vs) report.competitor = await runCompetitorBenchmark({ competitorUrl: options.vs,
       primaryReport: report, transport: options.competitorTransport, resolve: options.competitorResolve ?? options.resolve, cas,
@@ -588,7 +605,7 @@ export async function runAuditPipeline(options = {}) {
     report.diff = previous ? compareReports(previousReport, report) : gate?.diff ?? null;
     const [json, md, fixes, html] = await Promise.all([
       writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
-      writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
+      writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang, visuals: options.visuals }),
     ]);
     await manifest();
     stage('reports');

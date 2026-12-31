@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { CHECK_CATALOG } from '../checks/index.mjs';
 import { normalizeUrl } from '../crawl.mjs';
 import { VERSION } from '../config.mjs';
+import { buildDiagnosticEvidence } from './diagnostic-evidence.mjs';
 import { noindexTagOf } from './fix-examples.mjs';
 import { buildComparisonEvidence } from '../evidence.mjs';
 import { anchorTexts, buildPagePreviews } from '../html.mjs';
@@ -335,7 +336,7 @@ export function buildReportJson({
   run_id = randomUUID(), created_at = new Date().toISOString(), mode = 'audit', target,
   rendered, scores, pageClusters = [], clusters = scores.clusters, pages = [], sieve_anomalies = [],
   suggested_config = null, competitor = null, diff = null, judgeResults = [], checks = [],
-  dir, cwd, repoDir, sitebrew_handoff, only, method,
+  dir, cwd, repoDir, sitebrew_handoff, only, method, sitemapCoverage, seedPaths,
 }) {
   const membership = new Map(pageClusters.flatMap(group =>
     (group.pages ?? []).map(page => [typeof page === 'string' ? page : page.url ?? page.final_url ?? page.normalized_url, group.cluster_id])));
@@ -425,6 +426,7 @@ export function buildReportJson({
     search_exclusions: [...new Set(checks.filter(row => row.reason === INTENTIONAL_NOINDEX).map(row => row.url))].sort(),
     private_broken_links: buildPrivateBrokenLinks(pages, checks),
     private_broken_images: buildPrivateBrokenImages(checks),
+    diagnostic_evidence: buildDiagnosticEvidence({ pages, checks, judgeResults, sitemapCoverage, seedPaths, target }),
     ...buildComparisonEvidence({ checks, target, knownUrls, renderedPages: renderedByUrl.size, method, only }),
   };
 }

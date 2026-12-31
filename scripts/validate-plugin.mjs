@@ -81,6 +81,16 @@ export async function validateAllManifests(root = rootDir) {
   errors.push(...validateAgentPluginManifest(portable, 'plugin.json'));
   if (portable.version !== version) errors.push({ file: 'plugin.json', path: 'version', message: `Expected version ${version}` });
 
+  const codexManifest = await readJson('.codex-plugin/plugin.json');
+  checked.push('.codex-plugin/plugin.json');
+  errors.push(...validateAgentPluginManifest(codexManifest, '.codex-plugin/plugin.json'));
+  if (codexManifest.version !== version) {
+    errors.push({ file: '.codex-plugin/plugin.json', path: 'version', message: `Expected version ${version}` });
+  }
+  if (JSON.stringify(codexManifest) !== JSON.stringify(portable)) {
+    errors.push({ file: '.codex-plugin/plugin.json', path: '', message: 'Expected parity with plugin.json' });
+  }
+
   for (const [rel, expectedSkill] of [
     ['.claude-plugin/plugin.json', './skills/optbrew'],
     ['skills/.claude-plugin/plugin.json', './optbrew'],

@@ -16,7 +16,7 @@ const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers
   'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const requiredNpm = ['bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs', 'skills/optbrew/SKILL.md',
   'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'TERMS.md',
-  '.claude-plugin/plugin.json'];
+  '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'];
 
 export async function releaseMetadataErrors(root, version) {
   const errors = [];
@@ -29,11 +29,13 @@ export async function releaseMetadataErrors(root, version) {
   const lock = await json('package-lock.json');
   expect(lock.version === version && lock.packages?.['']?.version === version, 'package-lock.json');
 
-  const manifest = await json('plugin.json');
-  const openai = manifest.extensions?.['com.openai'];
-  expect(manifest.name === 'optbrew' && manifest.version === version && manifest.description === description &&
-    manifest.homepage === productHome && manifest.repository === repositoryHome &&
-    openai?.release_version === version && JSON.stringify(openai?.skills) === '["./skills/optbrew"]', 'plugin.json');
+  for (const file of ['plugin.json', '.codex-plugin/plugin.json']) {
+    const manifest = await json(file);
+    const openai = manifest.extensions?.['com.openai'];
+    expect(manifest.name === 'optbrew' && manifest.version === version && manifest.description === description &&
+      manifest.homepage === productHome && manifest.repository === repositoryHome &&
+      openai?.release_version === version && JSON.stringify(openai?.skills) === '["./skills/optbrew"]', file);
+  }
 
   for (const [file, skill] of [['.claude-plugin/plugin.json', './skills/optbrew'],
     ['skills/.claude-plugin/plugin.json', './optbrew']]) {

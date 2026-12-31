@@ -113,13 +113,16 @@ test('verifyPattern accepts npx optbrew and --static-preview while still rejecti
   assert.ok(html.includes('content="' + cspHeaderForScript() + '"'));
 
   const view = interactiveViewerHarness(scripts[0][2]);
-  // Verify landmark hierarchy under #optbrew-viewer: header, main, aside#term-pop as siblings.
-  assert.deepEqual(view.root.children.map(node => [node.tag, node.id ?? node.className]), [
+  // Verify landmark hierarchy under #optbrew-viewer: header, main, aside#term-pop, aside.tour-nudge, div.tour-layer as siblings.
+  assert.deepEqual(view.root.children.map(node => [node.tag, node.id || node.className]), [
     ['header', 'utility'],
     ['main', 'frame workspace'],
     ['aside', 'term-pop'],
+    ['aside', 'tour-nudge'],
+    ['div', 'tour-layer'],
   ]);
   assert.equal(view.root.children[2].attributes.role, 'dialog');
+  assert.equal(view.root.children[3].attributes.role, 'region');
   assert.equal(view.document.documentElement.attributes['data-theme'], 'light');
   assert.equal(view.root.children[1].attributes['data-theme'], 'light');
 
@@ -141,6 +144,21 @@ test('verifyPattern accepts npx optbrew and --static-preview while still rejecti
   view.document.dispatch('keydown', { key: 'Escape' });
   assert.equal(termPop.hasAttribute('hidden'), true);
   assert.equal(view.document.activeElement, trigger);
+
+  // Verify guided tour opens, applies inert to siblings, traps/closes on Escape, and restores focus.
+  const tourBtn = view.nodes().find(node => node.tag === 'button' && node.textContent === en.startTour);
+  assert.ok(tourBtn);
+  tourBtn.focus();
+  tourBtn.events.click();
+  const tourLayer = view.root.children[4];
+  assert.equal(tourLayer.hasAttribute('hidden'), false);
+  assert.equal(view.root.children[0].hasAttribute('inert'), true);
+  assert.equal(view.root.children[1].hasAttribute('inert'), true);
+  view.document.dispatch('keydown', { key: 'Escape' });
+  assert.equal(tourLayer.hasAttribute('hidden'), true);
+  assert.equal(view.root.children[0].hasAttribute('inert'), false);
+  assert.equal(view.root.children[1].hasAttribute('inert'), false);
+  assert.equal(view.document.activeElement, tourBtn);
 });
 
 test('preview --dir synergy handles siteUrl set, siteUrl omitted, hreflang multilingual, and server-mode hint', async t => {

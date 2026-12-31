@@ -1,4 +1,5 @@
 import { esc } from '../html.mjs';
+import { onboardingCss, renderStartGuide } from '../report/report-onboarding.mjs';
 import { reportThemeCss } from '../report/report-theme.mjs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -72,35 +73,6 @@ export function renderTopPagesHtml(pages, lang = 'en') {
     pages.pages.map(page => '<tr><td>' + esc(page.path) + '</td><td>' + esc(number.format(page.views)) + '</td></tr>').join('') + '</tbody></table></section>';
 }
 
-const startGuideCss = String.raw`
-.start-guide{border:1px solid var(--rule);border-top:3px solid var(--primary);background:var(--surface);padding:clamp(.85rem,2vw,1.25rem);margin:0 0 1.4rem;overflow-wrap:anywhere}
-.start-guide h2{font:500 clamp(1.25rem,2.5vw,1.65rem)/1.25 var(--font-display);margin:0;letter-spacing:-.025em}
-.start-guide .guide-lead{margin:.4rem 0 .8rem;color:var(--muted);font-size:.94rem}
-.start-guide ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
-.start-guide li{min-width:0;border-top:1px solid var(--rule);padding:.6rem .1rem 0}
-.start-guide a{color:var(--primary);font-weight:700;text-decoration:underline;text-underline-offset:.18em;display:inline-flex;align-items:center;min-height:2.75rem}
-.start-guide p{margin:.25rem 0;font-size:.92rem}
-.start-guide .guide-static{font-weight:700;display:inline-flex;align-items:center;min-height:2.75rem}.start-guide a:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
-@media(max-width:700px){.start-guide ol{grid-template-columns:1fr;gap:.35rem}.start-guide li{padding-top:.25rem}.start-guide a{min-height:2.75rem}}
-@media print{.start-guide{padding:2.5mm;margin-bottom:3mm;break-inside:avoid}.start-guide ol{grid-template-columns:repeat(3,minmax(0,1fr));gap:2mm}.start-guide a{min-height:0}.start-guide p{font-size:9pt}}
-`;
-function renderStartGuide(lang = 'en') {
-  const koLang = lang === 'ko';
-  const title = koLang ? '처음 읽는다면, 여기부터' : 'Start here if this is your first report';
-  const lead = koLang ? '확인된 숫자와 아직 확인할 수 없는 숫자를 먼저 구별하세요.' : 'Separate measured numbers from numbers that are not verified.';
-  const steps = koLang ? [
-    ['#performance-data', '1. 확인된 수치 보기', '클릭, 홈페이지 방문, 상담, 첫 방문과 주문은 서로 다른 결과입니다.'],
-    [null, '2. 수치의 기간과 출처 확인', '확인되지 않은 값은 0이 아닙니다. 데이터의 실제 기간과 집계 기준을 보세요.'],
-    [null, '3. 비교할 수 있는 수치만 판단', '같은 범위와 기간의 수치만 비교합니다. 성과 개선을 단정하지 못하면 추가 측정을 계획하세요.'],
-  ] : [
-    ['#performance-data', '1. Read confirmed numbers', 'Clicks, sessions, inquiries, first visits and orders are different results.'],
-    [null, '2. Check dates and sources', 'An unknown value is not zero. Check the actual window and scope.'],
-    [null, '3. Compare comparable numbers', 'Use the same scope and time window. Plan another measurement when impact is unknown.'],
-  ];
-  return '<aside class="start-guide" id="start-guide" aria-labelledby="start-guide-title"><h2 id="start-guide-title">' + esc(title) + '</h2><p class="guide-lead">' + esc(lead) + '</p><ol>' +
-    steps.map(([href, label, description]) => '<li>' + (href ? '<a href="' + esc(href) + '">' + esc(label) + '</a>' : '<strong class="guide-static">' + esc(label) + '</strong>') + '<p>' + esc(description) + '</p></li>').join('') + '</ol></aside>';
-}
-
 export function renderPerformanceHtml(rows, lang = 'en', pages = null) {
   lang = lang === 'ko' ? 'ko' : 'en';
   const labels = lang === 'ko' ? ko : en;
@@ -163,8 +135,8 @@ export function renderPerformanceHtml(rows, lang = 'en', pages = null) {
     }).join('') + '</ul></section>').join('');
   return '<!doctype html><html lang="' + lang + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
-    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + startGuideCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}table.pages{width:100%;border-collapse:collapse;background:var(--surface)}table.pages th,table.pages td{text-align:start;padding:.5rem .75rem;border-bottom:1px solid var(--rule)}table.pages td:last-child,table.pages th:last-child{text-align:end;white-space:nowrap}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
-    renderStartGuide(lang) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + renderTopPagesHtml(pages, lang) + '</div></main></html>\n';
+    '<title>' + esc(labels.title) + '</title><style>' + reportThemeCss + onboardingCss + '*,*::before,*::after{box-sizing:border-box}body{margin:0;font:15px/1.65 var(--font-sans);color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}h1,h2{font-family:var(--font-display);font-weight:500;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,5vw,3.25rem)}h2{font-size:clamp(1.4rem,2.5vw,1.9rem)}.frame{width:min(100% - clamp(1.5rem,6vw,5.5rem),76rem);margin-inline:auto}.utility{border-bottom:1px solid var(--rule);background:var(--bg)}.utility .frame{min-height:3.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}.wordmark{font-size:1.3rem;font-weight:700;letter-spacing:-.04em}.utility-spec{font:.68rem/1.5 var(--font-mono);text-transform:uppercase;color:var(--muted)}main{padding-block:1rem 3rem;overflow-wrap:anywhere}main>p{color:var(--muted);max-width:62ch}section{margin-block:2rem}section>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;align-items:start}.record{min-width:0;border:1px solid var(--rule);border-radius:2px;background:var(--surface);display:grid;padding:1.15rem;gap:.35rem}.value{font:600 clamp(1.8rem,4vw,2.65rem)/1.2 var(--font-display);letter-spacing:-.025em}.provisional{color:var(--warn);font-weight:750}.confirmed{color:var(--pass);font-weight:750}summary{cursor:pointer;font-weight:650;min-height:2.75rem;align-content:center}summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}.proof-list{padding-inline-start:1.5rem;margin:.2rem 0}.proof-list li span{display:block;color:var(--muted)}table.pages{width:100%;border-collapse:collapse;background:var(--surface)}table.pages th,table.pages td{text-align:start;padding:.5rem .75rem;border-bottom:1px solid var(--rule)}table.pages td:last-child,table.pages th:last-child{text-align:end;white-space:nowrap}@media print{section>ul{display:block}.record{margin-bottom:.55rem}.record,.proof-list li{break-inside:avoid}.utility{border-bottom:1px solid var(--rule-strong)}}</style><header class="utility"><div class="frame"><span class="wordmark">optbrew</span><span class="utility-spec">Performance</span></div></header><main class="frame"><h1>' + esc(labels.title) + '</h1><p>' + esc(labels.note) + '</p>' +
+    renderStartGuide({ lang, kind: 'performance' }) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + renderTopPagesHtml(pages, lang) + '</div></main></html>\n';
 }
 
 export async function readAggregateFile(file) {
