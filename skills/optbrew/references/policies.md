@@ -1,7 +1,19 @@
-# Policy and authority boundaries
+# Policy, Scoring & Authority Boundaries
 
-정책·법적 수치·엔진 기능은 해당 시점의 공식 원문과 확인일을 함께 제시한다. 읽지 못한 정책은 unknown이다. `site:` 검색은 전체 색인을 증명하지 않는다. IndexNow는 변경 URL의 발견 알림이며 색인·노출 확정이 아니다. 네이버 `nosourceinfo`는 AI 자동생성 출처 설명을 제어하는 설정 범위로만 해석한다. 일반 AI 인용이나 색인 차단 효과로 확대하지 않는다.
+## Evidence & Claim Guardrails (`NEVER Default -> Counter-Structure`)
 
-`llms.txt`는 선택적 제안이다. RSL과 학습 봇 허용은 별도의 공급자·계약·학습 정책 문제다. 이 파일·설정의 존재에 AI 인용 효과 점수를 주지 않는다. schema 존재만으로 인용을 보장하지 않는다. 필요한 마크업은 공개 화면의 사실과 일치해야 한다. 질문별 유사 페이지를 대량 생성하는 제안은 검색엔진의 scaled-content 정책을 현재 공식 자료로 확인하고 중단 조건을 둔다.
+| Domain Surface | Forbidden Default (`❌`) | Required Counter-Structure (`✅`) |
+| --- | --- | --- |
+| Search & legal policies | Quote remembered engine thresholds or statutory numbers without provenance. | Cite official vendor/legal primary documentation with verification date; mark unread policy `unknown`. |
+| `site:` & IndexNow | Treat `site:` query counts as full index proof or IndexNow pings as guaranteed indexing. | Report `site:` as a non-exhaustive sample and IndexNow as a change-discovery hint only. |
+| Naver `nosourceinfo` | Interpret `nosourceinfo` as full search de-indexing or general AI citation blocking. | Scope strictly to Naver AI auto-generated source-description suppression (`info` only). |
+| `/llms.txt` & ARD catalogs | Deduct technical points when `/llms.txt` or `/.well-known/ai-catalog.json` returns `404`, or promise AI citations for adding them. | Return `not_applicable` on `404`; validate structure/JSON only when published (`200`). |
+| RSL & AI training bots | Score `GPTBot` / `ClaudeBot` / `Google-Extended` blocks as errors. | Keep licensing and training-bot allow/disallow unscored (`0` score delta). |
+| Schema / JSON-LD | Add JSON-LD claims absent from visible page text or promise guaranteed rich snippets/citations. | Require 1:1 parity between JSON-LD fields (`@type`, `name`, `telephone`, `address`, `price`, dates) and visible customer text. |
+| Programmatic / FAQ pages | Propose mass generation of near-duplicate question pages. | Check current official scaled-content abuse rules and define explicit uniqueness & stop criteria. |
 
-게시, 운영 환경 수정, Search Advisor·IndexNow·검색엔진 제출, 자동 스케줄, 계정 설정 변경은 별도 실행 권한이 필요하다. 이 스킬은 검토 가능한 수정안과 로컬 검증까지 진행한다. 로컬 파일이 없는 원격 전용 대상은 적용 경로·검증 방법이 있는 제안으로 마친다.
+## Execution Authority Boundaries
+
+- **Included within audit scope**: Read-only bounded crawling, local preview rendering, evidence generation (`report.html`, `report.json`, `fixes.md`), and local diff verification of operator-approved repository edits.
+- **Requires separate explicit operator approval**: Source file modification, deployment/publishing, production CMS edits, Search Console / Search Advisor / IndexNow submissions, scheduled jobs, or account configuration changes.
+- **Remote-only targets (no verified local repo)**: Conclude with evidence-backed patch instructions and verification commands without creating substitute copies.
