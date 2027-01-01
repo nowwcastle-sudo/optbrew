@@ -604,7 +604,7 @@ test('OB-05 & XC-02: in-process --ai agent guard + 3-host hooks.json schema + Po
     if (process.platform !== 'win32') return invokeCmdExe(cmdLine, payload, extraEnv);
     const res = spawnSync('powershell.exe', [
       '-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-      `$global:LASTEXITCODE=0; [Console]::In.ReadLine() | ${cmdLine}`,
+      cmdLine,
     ], {
       cwd: projectRoot,
       input: JSON.stringify(payload) + '\n',

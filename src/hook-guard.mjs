@@ -21,7 +21,7 @@ const AI_EXPLICIT_NONE = /(?:^|\s)--ai(?:=|\s+)none(?:\s|$|["';&|])/i;
 const QUEUE_EMIT = /(?:^|\s)--emit-(?:judge|recheck)-queue(?:\s|$|["';&|])/i;
 
 let payload = {};
-try { payload = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { payload = {}; }
+try { payload = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, '') || '{}'); } catch { payload = {}; }
 const isAgy = Boolean(payload && typeof payload === 'object' &&
   ('toolCall' in payload || 'continuationActive' in payload || 'terminationReason' in payload || 'hookEventName' in payload));
 const event = payload.hookEventName ?? payload.hook_event_name ??

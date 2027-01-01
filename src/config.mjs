@@ -62,13 +62,23 @@ function rejectUnsafePath(value) {
 function localPathStat(path) {
   rejectUnsafePath(path);
   let current = parse(path).root;
+  let prevReal = realpathSync.native(current);
   for (const part of relative(current, path).split(sep).filter(Boolean)) {
     current = join(current, part);
-    if (lstatSync(current).isSymbolicLink()) throw new ConfigError('Linked Sitebrew path');
+    const lst = lstatSync(current);
+    if (lst.isSymbolicLink()) throw new ConfigError('Linked Sitebrew path');
+    const stepReal = realpathSync.native(current);
+    if (relative(join(prevReal, part), stepReal)) {
+      const isWinShortName = process.platform === 'win32' &&
+        part.includes('~') &&
+        !relative(prevReal, dirname(stepReal)) &&
+        lst.ino !== 0 && lst.ino === lstatSync(stepReal).ino;
+      if (!isWinShortName) throw new ConfigError('Redirected Sitebrew path');
+    }
+    prevReal = stepReal;
   }
   const real = realpathSync.native(path);
   rejectUnsafePath(real);
-  if (relative(path, real)) throw new ConfigError('Redirected Sitebrew path');
   return lstatSync(path);
 }
 
