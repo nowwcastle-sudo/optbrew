@@ -1,5 +1,6 @@
 import { detectLocale } from '../config.mjs';
 import { normalizeUrl } from '../crawl.mjs';
+import { agenticChecks } from './agentic.mjs';
 import { contentMetaChecks } from './content-meta.mjs';
 import { crawlIndexChecks, emptyBody, pageUrl, unread } from './crawl-index.mjs';
 import { applyFindingGate } from './finding-gate.mjs';
@@ -41,12 +42,12 @@ const definitions = {
   'lcp-image-eager': ['P2', 'technical'],
   'images-load': ['P2', 'technical'],
   'site-injected-content': ['P1', 'technical,ai'],
+  'llms-txt-valid': ['P2', 'ai,agentic', 'ai'],
+  'ard-catalog-valid': ['P2', 'ai,agentic', 'ai'],
+  'rss-feed-discoverable': ['P2', 'naver,agentic', 'naver'],
 };
 
-// Checks that stay on a page someone else put on the site: whether it answers, and the site-wide connection.
 const INJECTED_PAGE_KEEP = ['http-status-ok', 'redirect-chain-clean', 'https-secure', 'site-injected-content'];
-// When most pages read are someone else's, the crawl files may be theirs too (109i: robots.txt and a sitemap index listing
-// the spam pages): advice to tidy the sitemap goes to the "check by eye" list, after the finding to remove the pages.
 const SITEMAP_ADVICE = ['robots-has-sitemap', 'sitemap-lastmod'];
 
 export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(definitions)
@@ -56,7 +57,7 @@ export const CHECK_CATALOG = Object.freeze(Object.fromEntries(Object.entries(def
   })])));
 
 export async function runAllChecks({
-  pages = [], robots, sitemaps = [], sitemapCoverage, discoveredCount, hostVariant, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [],
+  pages = [], robots, sitemaps = [], sitemapCoverage, discoveredCount, hostVariant, rendered, config = {}, ownerExports, fieldDataFetcher, skipped = config.skipped ?? [], agentic = null,
 } = {}) {
   markSeen(pages, rendered, pageUrl);
   const first = pages[0];
@@ -78,7 +79,7 @@ export async function runAllChecks({
     .map(row => ({ ...row, fetch_failed: true }));
   const allPages = [...pages, ...failures];
   let host = '';
-  try { host = new URL(startUrl).hostname; } catch { /* no start address */ }
+  try { host = new URL(startUrl).hostname; } catch {   }
   const injected = injectedContent({ pages: pages.filter(page => !unread(page)), startUrl, enabled,
     lang: config.lang ?? (engines.includes('naver') || /\.kr$/i.test(host) ? 'ko' : null) });
   const own = page => !injected.foreign.has(page);
@@ -89,16 +90,20 @@ export async function runAllChecks({
     enabled('field-cwv-vitals') ? fieldCwvCheck({ page: first, config, fieldDataFetcher }) : null,
     enabled('owner-export-signal') ? ownerExportChecks({ page: first, ownerExports }) : [],
   ]);
+  const isPreviewHandoff = config.targetClass === 'preview' && Boolean(config.sitebrewHandoff);
+  const intendedSiteUrl = isPreviewHandoff ? (config.sitebrewHandoff.siteUrl ?? null) : null;
   const checks = [
     ...crawlIndexChecks({ pages: allPages, robots, sitemaps, sitemapCoverage, hostVariant, engines, startUrl, enabled,
-      crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length }),
-    ...contentMetaChecks({ pages: allPages.filter(page => !unread(page) && own(page)), engines, goals, enabled, only, startUrl }),
+      crawlComplete: Number.isInteger(discoveredCount) && discoveredCount <= pages.length + skipped.length,
+      targetClass: config.targetClass, intendedSiteUrl, sitebrewPreview: isPreviewHandoff }),
+    ...contentMetaChecks({ pages: allPages.filter(page => !unread(page) && own(page)), engines, goals, enabled, only, startUrl,
+      targetClass: config.targetClass, intendedSiteUrl }),
     ...stored.checks.filter(row => enabled(row.check_id)),
     ...render.checks.filter(row => enabled(row.check_id)),
     ...pageSignalChecks({ pages: readable.filter(page => !page.fetch_failed && (page.status ?? 200) < 400), sitemaps, enabled }),
-    // An empty page was not read, but its address is known: a page served over http is still reported.
     ...pageSignalChecks({ pages: pages.filter(emptyBody), sitemaps, enabled: id => id === 'https-secure' && enabled(id) }),
     ...[field[0], ...field[1]].filter(Boolean),
+    ...agenticChecks({ pages: readable.filter(own), startUrl, enabled, agentic }),
     ...injected.checks,
   ].filter(row => !injected.foreignKeys.has(row.normalized_url) || INJECTED_PAGE_KEEP.includes(row.check_id))
     .map(row => ({ ...CHECK_CATALOG[row.check_id], applicable: true, ...row }));

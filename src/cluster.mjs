@@ -48,7 +48,6 @@ export function domSimHash(html = '') {
         if (/^[a-z][a-z_-]{1,39}$/.test(hint)) add(tag + '.' + hint, 1);
       }
     }
-    // A title arrives whole, its closing tag included, so it never opens a parent.
     if (!voidTags.has(tag) && body === undefined && !/\/\s*>$/.test(raw)) parents.push(tag);
   }
   let result = 0n;

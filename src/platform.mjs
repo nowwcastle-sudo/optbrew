@@ -1,9 +1,6 @@
-// Which site builder made the site, and where in that builder's admin screen an owner changes what a finding names.
-// Only menu paths confirmed in the builder's own help pages are written out; everything else points to that help page.
 
 import { metaTags } from './html.mjs';
 
-// A sign read from the page's generator meta tag through the shared HTML reader.
 const generator = name => ({ test: html => (metaTags(html).generator ?? []).some(value => name.test(value)) });
 
 const PLATFORMS = {
@@ -176,7 +173,6 @@ const CATEGORY = {
   'sitemap-lastmod': 'crawl',
   'jsonld-valid-truth': 'head', 'naver-channels-marked': 'head', 'content-dates-present': 'head', 'html-lang-declared': 'head', 'mobile-viewport': 'head',
   'hreflang-valid': 'head', 'lcp-image-eager': 'head',
-  // A picture that does not load is fixed in the file or its address, not in the alt text these steps cover: no step.
   'images-alt-present': 'images', 'https-secure': 'https',
 };
 
@@ -193,7 +189,6 @@ export function detectPlatform(pages = []) {
   return null;
 }
 
-// The admin-screen step for one finding, or a pointer to the builder's help page when no confirmed step exists.
 export function platformSteps(platform, checkId, lang = 'ko') {
   const entry = platform && PLATFORMS[platform.id];
   const category = CATEGORY[checkId];

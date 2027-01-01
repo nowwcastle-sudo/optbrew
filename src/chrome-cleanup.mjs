@@ -1,31 +1,63 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-// Every optbrew Chrome gets a fresh temp folder: <tmp>/optbrew-chrome-XXXXXX (or optbrew-pdf-) holding owner.json
-// (the node process that runs it) and profile/ (Chrome's --user-data-dir). A process whose command line has exactly
-// that --user-data-dir is ours; the user's own Chrome and another optbrew run's Chrome never are.
-//
-// Windows Chrome can hand work to other chrome.exe processes and leave them running after the first one ends, so
-// ending the first PID (or its tree) misses them. They keep the profile folder locked and, holding inherited
-// handles, can keep node from exiting. Ctrl+C, closing the window or killing node can also leave them behind.
-export const PROFILE_PREFIXES = ['optbrew-chrome-', 'optbrew-pdf-'];
-// A folder from before owner.json existed (optbrew 1.3.0 development builds) is treated as left over after this long.
+const PROFILE_PREFIXES = ['optbrew-chrome-', 'optbrew-pdf-'];
 const UNOWNED_AGE_MS = 6 * 60 * 60 * 1000;
 
-// The profile path comes in through the environment, so nothing is quoted into the script. The folder name must end
-// where the argument ends, so a longer path that only starts the same is not matched.
-const SCRIPT = "$p = [regex]::Escape('--user-data-dir=' + $env:OPTBREW_CHROME_PROFILE) + '(?=[\\s\"]|$)'; " +
-  'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $p } | ' +
-  'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }';
-const ENCODED = Buffer.from(SCRIPT, 'utf16le').toString('base64');
-const POWERSHELL = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', ENCODED];
-
+const chromePids = new Map();
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// POSIX: the process list from ps, matched the same way, ended with SIGKILL.
+const alive = pid => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+
+function readOwnerSync(root) {
+  if (!root) return null;
+  try { return JSON.parse(readFileSync(join(root, 'owner.json'), 'utf8')); } catch { return null; }
+}
+
+async function readOwner(root) {
+  if (!root) return null;
+  try { return JSON.parse(await readFile(join(root, 'owner.json'), 'utf8')); } catch { return null; }
+}
+
+function collectTrackedPidsSync(profile, root, pid, pids) {
+  const targets = new Set();
+  const add = value => {
+    if (Number.isInteger(value) && value > 0 && value !== process.pid) targets.add(value);
+  };
+  add(pid);
+  for (const item of pids ?? []) add(item);
+  if (root) add(chromePids.get(root));
+  if (profile) add(chromePids.get(profile));
+  if (!targets.size) {
+    const owner = readOwnerSync(root) ?? (profile && profile !== root ? readOwnerSync(profile) : null);
+    add(owner?.chromePid);
+    for (const item of owner?.chromePids ?? []) add(item);
+  }
+  return [...targets];
+}
+
+async function collectTrackedPids(profile, root, pid, pids) {
+  const targets = new Set();
+  const add = value => {
+    if (Number.isInteger(value) && value > 0 && value !== process.pid) targets.add(value);
+  };
+  add(pid);
+  for (const item of pids ?? []) add(item);
+  if (root) add(chromePids.get(root));
+  if (profile) add(chromePids.get(profile));
+  if (!targets.size) {
+    const owner = (await readOwner(root)) ?? (profile && profile !== root ? await readOwner(profile) : null);
+    add(owner?.chromePid);
+    for (const item of owner?.chromePids ?? []) add(item);
+  }
+  return [...targets];
+}
+
 function endPosix(profile, listing, kill) {
   const own = new RegExp(escapeRegExp('--user-data-dir=' + profile) + '(?=[\\s"]|$)');
   const ended = [];
@@ -37,41 +69,148 @@ function endPosix(profile, listing, kill) {
   return ended;
 }
 
-const pids = text => text.split(/\s+/).filter(Boolean).map(Number);
+const WIN_PROFILE_LIST_PS = 'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like \'*--user-data-dir=*\' } | ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }';
 
-export function endProfileProcesses(profile, { platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000 } = {}) {
-  if (!profile) return Promise.resolve([]);
-  return new Promise(resolve => {
+function matchingWindowsProfilePids(profile, listing) {
+  const own = new RegExp('--user-data-dir="?' + escapeRegExp(profile) + '(?=[\\s"]|$)', 'i');
+  const pids = [];
+  for (const line of String(listing ?? '').split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !own.test(match[2])) continue;
+    pids.push(pid);
+  }
+  return pids;
+}
+
+async function killTreeAsync(pid, { platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000, isAlive = alive } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !isAlive(pid)) return false;
+  if (platform === 'win32') {
+    return new Promise(resolve => {
+      let child;
+      try {
+        child = spawnImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      } catch { resolve(false); return; }
+      const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(false); }, timeoutMs);
+      child.once('error', () => {
+        clearTimeout(timer);
+        try { kill(pid, 'SIGKILL'); resolve(true); } catch { resolve(false); }
+      });
+      child.once('close', code => { clearTimeout(timer); resolve(code === 0 || !isAlive(pid)); });
+    });
+  }
+  try { kill(-pid, 'SIGKILL'); return true; }
+  catch (error) {
+    if (error.code === 'ESRCH') {
+      try { kill(pid, 'SIGKILL'); return true; } catch { return false; }
+    }
+    return false;
+  }
+}
+
+function killTreeSync(pid, { platform = process.platform, spawnSyncImpl = spawnSync, kill = process.kill, isAlive = alive } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || !isAlive(pid)) return false;
+  if (platform === 'win32') {
+    const result = spawnSyncImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+      windowsHide: true, timeout: 8_000, stdio: 'ignore',
+    });
+    if (result.status === 0 || !isAlive(pid)) return true;
+    try { kill(pid, 'SIGKILL'); return true; } catch { return false; }
+  }
+  try { kill(-pid, 'SIGKILL'); return true; }
+  catch (error) {
+    if (error.code === 'ESRCH') {
+      try { kill(pid, 'SIGKILL'); return true; } catch { return false; }
+    }
+    return false;
+  }
+}
+
+async function sweepWindowsAsync(profile, { spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000, isAlive = alive } = {}) {
+  const listing = await new Promise(resolve => {
     let out = '';
     let child;
     try {
-      child = platform === 'win32'
-        ? spawnImpl('powershell.exe', POWERSHELL, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-          env: { ...process.env, OPTBREW_CHROME_PROFILE: profile } })
-        : spawnImpl('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch { resolve([]); return; }
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.stdout.on('data', chunk => { out += chunk; });
-    child.once('error', () => { clearTimeout(timer); resolve([]); });
-    child.once('close', () => {
-      clearTimeout(timer);
-      resolve(platform === 'win32' ? pids(out) : endPosix(profile, out, kill));
-    });
+      child = spawnImpl('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_PROFILE_LIST_PS], {
+        windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch { resolve(''); return; }
+    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(out); }, Math.min(timeoutMs, 8_000));
+    child.stdout?.on('data', chunk => { out += chunk; });
+    child.once('error', () => { clearTimeout(timer); resolve(''); });
+    child.once('close', () => { clearTimeout(timer); resolve(out); });
   });
+  const ended = [];
+  for (const pid of matchingWindowsProfilePids(profile, listing)) {
+    if (await killTreeAsync(pid, { platform: 'win32', spawnImpl, kill, timeoutMs, isAlive })) ended.push(pid);
+  }
+  return ended;
 }
 
-// The same, blocking: for a signal handler, which has to finish before node exits.
-export function endProfileProcessesSync(profile, { platform = process.platform } = {}) {
-  if (!profile) return [];
+function sweepWindowsSync(profile, { spawnSyncImpl = spawnSync, kill = process.kill, isAlive = alive } = {}) {
+  const result = spawnSyncImpl('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_PROFILE_LIST_PS], {
+    encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const ended = [];
+  for (const pid of matchingWindowsProfilePids(profile, result?.stdout ?? '')) {
+    if (killTreeSync(pid, { platform: 'win32', spawnSyncImpl, kill, isAlive })) ended.push(pid);
+  }
+  return ended;
+}
+
+export async function endProfileProcesses(profile, {
+  platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000,
+  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive, forceSweep = false,
+} = {}) {
+  if (!profile && !pid && !pids?.length) return [];
+  const targets = await collectTrackedPids(profile, root, pid, pids);
+  const ended = [];
+  for (const targetPid of targets) {
+    if (await killTreeAsync(targetPid, { platform, spawnImpl, kill, timeoutMs, isAlive })) ended.push(targetPid);
+  }
+  if (root) chromePids.delete(root);
+  if (!profile) return ended;
+  if (!forceSweep && targets.length > 0 && ended.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
+  const extra = platform === 'win32'
+    ? await sweepWindowsAsync(profile, { spawnImpl, kill, timeoutMs, isAlive })
+    : await new Promise(resolve => {
+        let out = '';
+        let child;
+        try {
+          child = spawnImpl('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
+        } catch { resolve([]); return; }
+        const timer = setTimeout(() => child.kill(), timeoutMs);
+        child.stdout.on('data', chunk => { out += chunk; });
+        child.once('error', () => { clearTimeout(timer); resolve([]); });
+        child.once('close', () => { clearTimeout(timer); resolve(endPosix(profile, out, kill)); });
+      });
+  for (const item of extra) if (!ended.includes(item)) ended.push(item);
+  return ended;
+}
+
+function endProfileProcessesSync(profile, {
+  platform = process.platform, spawnSyncImpl = spawnSync, kill = process.kill,
+  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive,
+} = {}) {
+  if (!profile && !pid && !pids?.length) return [];
+  const ended = [];
   try {
-    if (platform === 'win32') {
-      const result = spawnSync('powershell.exe', POWERSHELL, { windowsHide: true, encoding: 'utf8', timeout: 8_000,
-        stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, OPTBREW_CHROME_PROFILE: profile } });
-      return pids(result.stdout ?? '');
+    const targets = collectTrackedPidsSync(profile, root, pid, pids);
+    for (const targetPid of targets) {
+      if (killTreeSync(targetPid, { platform, spawnSyncImpl, kill, isAlive })) ended.push(targetPid);
     }
-    const result = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] });
-    return endPosix(profile, result.stdout ?? '', process.kill);
-  } catch { return []; }
+    if (root) chromePids.delete(root);
+    if (!profile) return ended;
+    if (targets.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
+    const extra = platform === 'win32'
+      ? sweepWindowsSync(profile, { spawnSyncImpl, kill, isAlive })
+      : endPosix(profile, spawnSyncImpl('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? '', kill);
+    for (const item of extra) {
+      if (!ended.includes(item)) ended.push(item);
+    }
+  } catch {}
+  return ended;
 }
 
 export async function createChromeProfile(prefix = 'optbrew-chrome-') {
@@ -80,25 +219,28 @@ export async function createChromeProfile(prefix = 'optbrew-chrome-') {
   return { root, profile: join(root, 'profile') };
 }
 
-const alive = pid => {
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-};
+export function recordChromePid(root, chromePid) {
+  if (!root || !Number.isInteger(chromePid) || chromePid <= 0) return;
+  chromePids.set(root, chromePid);
+  const ownerPath = join(root, 'owner.json');
+  const existing = readOwnerSync(root) ?? { pid: process.pid, started_at: new Date().toISOString() };
+  try {
+    writeFileSync(ownerPath, JSON.stringify({ ...existing, pid: existing.pid ?? process.pid, chromePid }));
+  } catch {}
+}
 
-// Ctrl+C, closing the console window (SIGHUP on Windows) or a kill request would end node before the finally blocks
-// run. While Chrome runs, those end its processes and remove the folder first, then exit as node would have.
-// Returns the release function.
 const SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGBREAK: 149 };
 export function guardProfile({ root, profile }) {
   const handlers = Object.entries(SIGNALS).map(([signal, code]) => {
     const handler = () => {
-      endProfileProcessesSync(profile);
+      endProfileProcessesSync(profile, { root });
       try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
       process.exit(code);
     };
     try { process.on(signal, handler); } catch { return null; }
     return [signal, handler];
   }).filter(Boolean);
-  const onExit = () => endProfileProcessesSync(profile);
+  const onExit = () => endProfileProcessesSync(profile, { root });
   process.on('exit', onExit);
   return () => {
     for (const [signal, handler] of handlers) process.off(signal, handler);
@@ -106,51 +248,22 @@ export function guardProfile({ root, profile }) {
   };
 }
 
-// Before a new Chrome starts: folders whose owner process has ended (node was killed) are ended and removed.
-// A folder whose owner is still running belongs to another optbrew run and is left alone.
 export async function sweepLeftoverProfiles({ dir = tmpdir(), now = Date.now(), end = endProfileProcesses, isAlive = alive } = {}) {
   let names;
   try { names = await readdir(dir); } catch { return []; }
   const swept = [];
   for (const name of names.filter(entry => PROFILE_PREFIXES.some(prefix => entry.startsWith(prefix)))) {
     const root = join(dir, name);
-    let owner;
-    try { owner = JSON.parse(await readFile(join(root, 'owner.json'), 'utf8')); } catch {}
+    const owner = await readOwner(root);
     if (Number.isInteger(owner?.pid)) {
       if (owner.pid === process.pid || isAlive(owner.pid)) continue;
-      await end(join(root, 'profile'));
+      await end(join(root, 'profile'), { pid: owner.chromePid, root });
     } else {
-      // No owner file: an older layout where the folder itself was the profile, or a folder another run is creating
-      // right now. Only an old one is treated as left over.
       const info = await stat(root).catch(() => null);
       if (!info?.isDirectory() || now - info.mtimeMs < UNOWNED_AGE_MS) continue;
-      await end(root);
+      await end(root, { root });
     }
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).then(() => swept.push(name), () => {});
   }
   return swept;
-}
-
-// Ends, on Windows, every process whose command line holds this exact argument (for example a temp folder only one
-// run uses). The AI tools are started through cmd.exe shims, and ending the shim's tree can miss the tool's own
-// process. Elsewhere the caller ends the child itself.
-const ARGUMENT_SCRIPT = "$p = [regex]::Escape($env:OPTBREW_MATCH_ARGUMENT) + '(?=[\\s\"]|$)'; " +
-  'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $p } | ' +
-  'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }';
-const ARGUMENT_POWERSHELL = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ARGUMENT_SCRIPT, 'utf16le').toString('base64')];
-
-export function endProcessesWithArgument(argument, { platform = process.platform, spawnImpl = spawn, timeoutMs = 15_000 } = {}) {
-  if (platform !== 'win32' || !argument) return Promise.resolve([]);
-  return new Promise(resolve => {
-    let out = '';
-    let child;
-    try {
-      child = spawnImpl('powershell.exe', ARGUMENT_POWERSHELL, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-        env: { ...process.env, OPTBREW_MATCH_ARGUMENT: argument } });
-    } catch { resolve([]); return; }
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.stdout.on('data', chunk => { out += chunk; });
-    child.once('error', () => { clearTimeout(timer); resolve([]); });
-    child.once('close', () => { clearTimeout(timer); resolve(out.split(/\s+/).filter(Boolean).map(Number)); });
-  });
 }

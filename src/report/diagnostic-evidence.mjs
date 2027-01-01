@@ -18,6 +18,7 @@ const groups = {
   field_data: ['field-cwv-vitals'],
   owner_export: ['owner-export-signal'],
   site_integrity: ['site-injected-content'],
+  agentic_discovery: ['llms-txt-valid', 'ard-catalog-valid', 'rss-feed-discoverable'],
   semantic_review: EVALUATION_UNITS,
 };
 const registry = new Map(Object.entries(groups).flatMap(([source, ids]) => ids.map(check_id => [check_id, source])));

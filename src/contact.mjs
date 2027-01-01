@@ -2,11 +2,6 @@ import { contactPathPattern, contactSignals } from './checks/content-meta.mjs';
 import { isHtml } from './checks/crawl-index.mjs';
 import { scriptShell } from './checks/page-context.mjs';
 
-// How many checked pages offer each way to get in touch, whether the start page does, and which
-// customer-looking pages (inquiry, booking) are kept out of search. Observed facts only; no score.
-// A visitor sees what the browser drew: a site built by scripts sends an empty shell, and its phone links appear only
-// once drawn. A drawn page counts what the drawing shows too. A script shell nobody drew shows nothing either way, so
-// its count is not evidence that the site has no way in (unseen_pages says how many such pages there were).
 export function contactPathsOf(pages = [], exclusions = [], rendered = null) {
   const html = pages.filter(page => page?.html && isHtml(page) && (page.status ?? 200) < 400);
   const drawn = new Map([...(rendered?.rendered ?? []), ...(rendered?.ai_rendered ?? [])]

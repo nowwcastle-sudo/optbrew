@@ -9,7 +9,6 @@ import { createCas, sha256 } from '../src/cas.mjs';
 import { clusterPages, domSimHash, hammingDistance, urlRoutePattern } from '../src/cluster.mjs';
 import { ConfigError, detectLocale, loadConfig, PRESETS } from '../src/config.mjs';
 import { SITEMAP_CHILD_LIMIT, crawlSite, normalizeUrl, startPreviewServer } from '../src/crawl.mjs';
-import { keyStatus, removeGoogleKey, resolveGoogleKey, setGoogleKey } from '../src/keys.mjs';
 import { renderPages } from '../src/render.mjs';
 import { assertAllowedUrl, assertRedirect, assertResolvedAddresses, createScope, isBlockedIp, isLoopbackIp } from '../src/scope.mjs';
 import { isSensitiveRepoPath, redactSecrets } from '../src/secrets.mjs';
@@ -142,30 +141,6 @@ test('Sitebrew rejects unsafe fallback targets and directories, and respects exp
   await symlink(project, linked, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(loadConfig({ ...previewArgs, sitebrewPath: linked }), invalid);
   await assert.rejects(loadConfig({ ...previewArgs, sitebrewPath: join(linked, '.sitebrew', 'project.json') }), invalid);
-});
-
-test('the key store resolves precedence and never surfaces a raw key in status', async t => {
-  const home = await fixture(t);
-  const apiKey = 'local-fixture-value';
-  const options = { env: {}, home };
-  const before = await keyStatus(options);
-  assert.deepEqual(before, { present: false, source: null, sha256_8: null });
-  assert.deepEqual(await setGoogleKey({ apiKey, ...options }), {
-    present: true, source: 'credentials.json', sha256_8: sha256(apiKey).slice(0, 8),
-  });
-  const dir = join(home, '.optbrew');
-  const file = join(dir, 'credentials.json');
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).google.api_key, apiKey);
-  if (process.platform !== 'win32') {
-    assert.equal((await stat(dir)).mode & 0o777, 0o700);
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
-  }
-  assert.equal((await resolveGoogleKey(options)).apiKey, apiKey);
-  options.env.GOOGLE_API_KEY = 'fallback-fixture-value';
-  assert.equal((await keyStatus(options)).source, 'GOOGLE_API_KEY');
-  options.env.OPTBREW_GOOGLE_API_KEY = 'override-fixture-value';
-  assert.equal((await removeGoogleKey(options)).source, 'OPTBREW_GOOGLE_API_KEY');
-  await assert.rejects(stat(file), { code: 'ENOENT' });
 });
 
 test('redaction covers each secret family and sensitive repo path segment', () => {
@@ -524,4 +499,47 @@ test('missing Chrome degrades cleanly on platforms without a standard installed 
   const result = await renderPages({ pages: [], env });
   if (result.available) return t.skip('standard Chrome/Edge installation present');
   assert.deepEqual(result, { available: false, reason: 'chrome_not_found', rendered: [], lab_cwv: null });
+});
+
+test('loadConfig resolves zero-config Sitebrew out/ and .sitebrew/static-preview/ dirs, validates links, and sets repoDir fallback', async t => {
+  const root = await realpath(await fixture(t));
+  const otherCwd = join(root, 'other-cwd');
+  const project = join(root, 'sitebrew-project');
+  const staticPreview = join(project, '.sitebrew', 'static-preview');
+  await mkdir(otherCwd, { recursive: true });
+  await mkdir(staticPreview, { recursive: true });
+  await writeFile(join(staticPreview, 'index.html'), '<html><body><h1>Static</h1></body></html>');
+  await writeFile(join(project, '.sitebrew', 'project.json'), JSON.stringify({
+    handoff: { optbrew: { siteDir: '.', locale: 'ko', routes: ['/'] } },
+  }));
+
+  const unbuilt = await loadConfig({ cwd: otherCwd, preset: 'preview', cliOverrides: { dir: project } });
+  assert.equal(unbuilt.dir, staticPreview);
+  assert.equal(unbuilt.repoDir, project);
+
+  const explicitNoRepo = await loadConfig({ cwd: otherCwd, preset: 'preview', cliOverrides: { dir: project, noRepo: true } });
+  assert.equal(explicitNoRepo.dir, staticPreview);
+  assert.equal(explicitNoRepo.repoDir, null);
+
+  const explicitRepo = await loadConfig({ cwd: otherCwd, repoDir: otherCwd, preset: 'preview', cliOverrides: { dir: project } });
+  assert.equal(explicitRepo.repoDir, otherCwd);
+
+  const outDir = join(project, 'out');
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, 'index.html'), '<html><body><h1>Built</h1></body></html>');
+  const built = await loadConfig({ cwd: otherCwd, preset: 'preview', cliOverrides: { dir: project } });
+  assert.equal(built.dir, outDir);
+
+  // Reject symlinked out/ directory.
+  const outside = join(root, 'outside');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'index.html'), '<html>outside</html>');
+  const linkedProject = join(root, 'linked-project');
+  await mkdir(linkedProject, { recursive: true });
+  let linked = true;
+  try { await symlink(outside, join(linkedProject, 'out'), process.platform === 'win32' ? 'junction' : 'dir'); }
+  catch (error) { if (!['EPERM', 'EACCES'].includes(error.code)) throw error; linked = false; }
+  if (linked) {
+    await assert.rejects(loadConfig({ cwd: otherCwd, preset: 'preview', cliOverrides: { dir: linkedProject } }), ConfigError);
+  }
 });

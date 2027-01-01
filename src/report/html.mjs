@@ -3,44 +3,32 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { VERSION } from '../config.mjs';
+import { esc } from '../html.mjs';
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { fixExample, placeNote } from './fix-examples.mjs';
 import { problemChanges, problemSource, problemsOf } from './problems.mjs';
 import { compareGateNote, entryGateNote, gateNextSteps, gateStatus, ifFixedNote, outsideScoreNote, partialRunNote, readinessText } from './gate-note.mjs';
 import { aiEvidence, evidenceLine, verdictLabel } from './ai-findings.mjs';
+import { approvedVisualCrop } from './visual-crops.mjs';
 
 function viewer() {
   'use strict';
-  const { report, translations, initialLang, version, howTo = {} } = JSON.parse(document.getElementById('optbrew-data').textContent);
+  const { report, translations, initialLang, version, howTo = {}, visualCrops = [] } = JSON.parse(document.getElementById('optbrew-data').textContent);
   const root = document.getElementById('optbrew-viewer');
   const previewTabs = ['google_serp', 'naver_serp', 'og_card', 'ai_markdown'];
-  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1);
+  const pages = report.pages ?? [];
+  const target = report.target ?? {};
+  const planes = report.planes ?? {};
+  const fixes = [...(report.clusters ?? [])];
+  const hasEvidence = Boolean(report.semantic_judgments?.length || report.field_telemetry || report.diagnostic_evidence?.version === 1 || visualCrops.length);
   const tabs = ['clusters', 'preview', ...(hasEvidence ? ['evidence'] : []), ...(report.competitor ? ['competitor'] : []), ...(report.diff ? ['compare'] : [])];
-  // report.clusters here are problems, already in the order the terminal and fixes.md use.
-  const fixes = [...report.clusters];
-  const dashboardLabels = {
-    en: {
-      eyebrow: 'Site diagnostic monograph', light: 'Light', dark: 'Dark', theme: 'Color theme',
-      crawled: 'Crawled pages', templates: 'Template clusters', rendered: 'Chrome rendered',
-      p0: 'P0 fails', p1: 'P1 fails', showing: 'Showing', more: ' more',
-      sourceMap: 'Source map · Candidate files',
-      url: 'URL', evidence: 'Evidence', title: 'Title', description: 'Desc',
-    },
-    ko: {
-      eyebrow: '사이트 정밀 진단', light: '라이트', dark: '다크', theme: '화면 테마',
-      crawled: '수집 페이지', templates: '같은 틀의 페이지 묶음', rendered: 'Chrome 렌더링',
-      p0: '매우 급함', p1: '급함', showing: '표시', more: '개 더 있음',
-      sourceMap: '소스 맵 · 후보 파일',
-      url: 'URL', evidence: '근거', title: '제목', description: '설명',
-    },
-  };
   const engineNames = { google: 'Google', naver: 'Naver', ai: 'AI' };
   const outcomes = ['passed', 'failed', 'partial', 'unknown'];
-  let lang = initialLang, tab = tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
+  let lang = initialLang, tab = fixes.length === 0 && hasEvidence ? 'evidence' : tabs[0], previewTab = previewTabs[0], page = 0, query = '', severity = '';
   let theme = 'light';
-  let activeTerm = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert=[];
-  let m = translations[lang], ui = dashboardLabels[lang], refs = {};
+  let activeTerm = null, lastTermTrigger = null, tourStep = -1, nudgeDismissed = true, showPanel = null, tourReturnFocus = null, tourInert = [];
+  let m = translations[lang], ui = m.dashboard, refs = {};
 
   function el(tag, value, className) {
     const node = document.createElement(tag);
@@ -55,7 +43,7 @@ function viewer() {
     return node;
   }
   function displayRoute(value) {
-    if (report.target.preview_source === 'static_files') {
+    if (target.preview_source === 'static_files') {
       try {
         const url = new URL(value);
         if (['static-preview.invalid', '127.0.0.1', 'localhost'].includes(url.hostname)) return url.pathname;
@@ -64,7 +52,7 @@ function viewer() {
     return value;
   }
   function link(value, label = value) {
-    if (report.target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
+    if (target.preview_source === 'static_files') return el('span', label === value ? displayRoute(value) : label);
     try {
       const url = new URL(value);
       if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) {
@@ -115,21 +103,25 @@ function viewer() {
     dot.setAttribute('aria-expanded', String(activeTerm === termKey));
     return dot;
   }
-  function closeTerm() {
+  function closeTerm(restoreFocus = false) {
+    const trigger = lastTermTrigger;
+    lastTermTrigger = null;
     activeTerm = null;
     refs.termPop?.replaceChildren?.();
     refs.termPop?.setAttribute('hidden', '');
     for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger?.focus?.();
   }
   function openTerm(termKey, anchor) {
-    if (activeTerm === termKey) { closeTerm(); return; }
+    if (activeTerm === termKey) { closeTerm(true); return; }
     const info = m.glossary?.[termKey];
     if (!info || !refs.termPop) return;
     activeTerm = termKey;
+    lastTermTrigger = anchor ?? null;
     for (const dot of root.querySelectorAll?.('.help-dot') ?? []) dot.setAttribute('aria-expanded', 'false');
     anchor?.setAttribute?.('aria-expanded', 'true');
     const head = el('div', null, 'term-head');
-    const closeBtn = button(m.close, () => { closeTerm(); anchor?.focus?.(); });
+    const closeBtn = button(m.close, () => closeTerm(true));
     closeBtn.className = 'popover-close';
     head.append(el('strong', info.term), closeBtn);
     const dl = el('dl', null, 'glossary-dl');
@@ -141,6 +133,7 @@ function viewer() {
     }
     refs.termPop.replaceChildren(head, dl);
     refs.termPop.removeAttribute?.('hidden');
+    closeBtn.focus?.();
     const w = globalThis.innerWidth ?? 1360;
     const h = globalThis.innerHeight ?? 900;
     if (w > 820 && anchor?.getBoundingClientRect) {
@@ -169,7 +162,7 @@ function viewer() {
   function liveSummaryFor(stepId) {
     const isKo = lang === 'ko';
     if (stepId === 'verdict') {
-      const status = report.readiness_text?.[lang] ?? m[report.ship_readiness] ?? m.unknown;
+      const status = report.readiness_text?.[lang] ?? m[report.ship_readiness ?? 'unknown'] ?? m.unknown;
       const p0 = report.p0_fail_count ?? 0;
       const p1 = (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
       const lcp = report.render?.lab_cwv?.lcp_ms;
@@ -178,9 +171,9 @@ function viewer() {
         'This site: ' + status + ' · P0 ' + p0 + ' · P1 ' + p1 + lcpPart;
     }
     if (stepId === 'planes') {
-      const p1s = report.planes?.plane1_technical?.score ?? m.unknown;
-      const p2s = report.planes?.plane2_semantic?.score ?? m.unknown;
-      const p3s = report.planes?.plane3_field?.score ?? m.unknown;
+      const p1s = planes.plane1_technical?.score ?? m.unknown;
+      const p2s = planes.plane2_semantic?.score ?? m.unknown;
+      const p3s = planes.plane3_field?.score ?? m.unknown;
       return isKo ? '현재 점수: 기술 ' + p1s + ' · 의미/AI ' + p2s + ' · 실사용 ' + p3s :
         'Current scores: Tech ' + p1s + ' · Semantic/AI ' + p2s + ' · Field ' + p3s;
     }
@@ -193,12 +186,12 @@ function viewer() {
         'Top priority: [' + topFix.severity + '] ' + label + ' (' + topFix.affected_urls.length + ' pages · ' + m.roi + ' ' + topFix.roi_score + ')';
     }
     if (stepId === 'preview') {
-      const activePage = report.pages?.[page] ?? report.pages?.[0];
+      const activePage = pages?.[page] ?? pages?.[0];
       const rawTitle = String(activePage?.previews?.google_serp?.title ??
         activePage?.previews?.naver_serp?.title ?? activePage?.url ?? '—');
       const title = rawTitle.length > 44 ? rawTitle.slice(0, 44) + '…' : rawTitle;
-      return isKo ? '보고 있는 페이지 (' + report.pages.length + '개 중 1개): ' + title :
-        'Previewing page (1 of ' + report.pages.length + '): ' + title;
+      return isKo ? '보고 있는 페이지 (' + pages.length + '개 중 1개): ' + title :
+        'Previewing page (1 of ' + pages.length + '): ' + title;
     }
     if (stepId === 'glossary-row') {
       const gCount = Object.keys(m.glossary ?? {}).length;
@@ -209,7 +202,7 @@ function viewer() {
     return '';
   }
   function positionNudge() {
-    if (!refs.tourNudge || !refs.tourBtn || refs.tourNudge.hasAttribute('hidden')) return;
+    if (!refs.tourNudge || !refs.tourBtn || refs.tourNudge.hasAttribute?.('hidden')) return;
     const rect = refs.tourBtn.getBoundingClientRect?.();
     if (!rect || rect.width === 0) return;
     const w = globalThis.innerWidth ?? 1360;
@@ -218,14 +211,14 @@ function viewer() {
     const left = Math.max(12, Math.min(idealLeft, w - boxW - 12));
     const top = Math.max(12, rect.bottom + 12);
     const arrowX = Math.max(18, Math.min(boxW - 18, rect.left + rect.width / 2 - left));
-    refs.tourNudge.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+    refs.tourNudge.setAttribute?.('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
       Math.round(boxW) + 'px;--arrow-x:' + Math.round(arrowX) + 'px');
   }
   function syncNudge() {
     if (refs.tourBtn) refs.tourBtn.className = nudgeDismissed ? 'tour-button' : 'tour-button has-beacon';
     if (!refs.tourNudge) return;
     if (nudgeDismissed || tourStep >= 0) {
-      refs.tourNudge.setAttribute('hidden', '');
+      refs.tourNudge.setAttribute?.('hidden', '');
       refs.tourNudge.replaceChildren?.();
       return;
     }
@@ -241,22 +234,22 @@ function viewer() {
     refs.tourNudge.removeAttribute?.('hidden');
     positionNudge();
   }
-  function startGuidedTour(stepIndex=0) {
-    tourReturnFocus = document.activeElement ?? refs.tourBtn;
+  function startGuidedTour(stepIndex = 0) {
+    tourReturnFocus = globalThis.document?.activeElement ?? refs.tourBtn ?? null;
     nudgeDismissed = true;
-    tourStep = Math.max(0,Math.min(m.tourSteps.length-1,stepIndex));
+    tourStep = Math.max(0, Math.min((m.tourSteps?.length ?? 1) - 1, stepIndex));
     syncNudge();
     syncTour();
   }
   function syncTour() {
     if (!refs.tourLayer) return;
     if (tourStep < 0 || !m.tourSteps?.length) {
-      refs.tourLayer.setAttribute('hidden', '');
+      refs.tourLayer.setAttribute?.('hidden', '');
       refs.tourPop?.replaceChildren?.();
-      for(const node of tourInert)node.removeAttribute?.('inert');
-      tourInert=[];
+      for (const node of tourInert) node.removeAttribute?.('inert');
+      tourInert = [];
       tourReturnFocus?.focus?.();
-      tourReturnFocus=null;
+      tourReturnFocus = null;
       syncNudge();
       return;
     }
@@ -267,7 +260,7 @@ function viewer() {
     if (step.tab && tabs.includes(step.tab) && tab !== step.tab) {
       tab = step.tab;
       const navButtons = refs.mainTabs?.querySelectorAll?.('button') ?? [];
-      navButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(tabs[i] === tab)));
+      navButtons.forEach((btn, i) => btn.setAttribute?.('aria-pressed', String(tabs[i] === tab)));
       showPanel?.();
     }
     if (step.openGlossary && refs.glossary) refs.glossary.open = true;
@@ -319,11 +312,18 @@ function viewer() {
     const footer = el('div', null, 'tour-footer');
     footer.append(dots, nav);
     children.push(footer);
-    refs.tourPop.replaceChildren(...children);
+    refs.tourPop?.replaceChildren?.(...children);
     refs.tourLayer.removeAttribute?.('hidden');
-    if(!tourInert.length){for(const node of root.children??[]){if(node!==refs.tourLayer&&!node.hasAttribute?.('inert')){node.setAttribute?.('inert','');tourInert.push(node);}}}
-    refs.tourPop.setAttribute('tabindex','-1');
-    refs.tourPop.focus?.();
+    if (!tourInert.length) {
+      for (const node of root.children ?? []) {
+        if (node !== refs.tourLayer && !node.hasAttribute?.('inert')) {
+          node.setAttribute?.('inert', '');
+          tourInert.push(node);
+        }
+      }
+    }
+    refs.tourPop?.setAttribute?.('tabindex', '-1');
+    refs.tourPop?.focus?.();
     positionTour(targetNode);
     globalThis.requestAnimationFrame?.(() => {
       if (tourStep >= 0) positionTour(resolveTourTarget(m.tourSteps?.[tourStep]));
@@ -347,7 +347,7 @@ function viewer() {
     const bottom = Math.max(top + 16, Math.min(h - 8, rect.bottom + pad));
     const width = right - left;
     const height = bottom - top;
-    refs.tourSpot.setAttribute('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
+    refs.tourSpot.setAttribute?.('style', 'left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px;width:' +
       Math.round(width) + 'px;height:' + Math.round(height) + 'px');
     if (w > 820) {
       const popRect = refs.tourPop.getBoundingClientRect?.();
@@ -369,10 +369,10 @@ function viewer() {
       } else {
         side = 'bottom'; pLeft = clampX(w - pW - edge); pTop = clampY(h - pH - edge);
       }
-      refs.tourPop.setAttribute('data-side', side);
-      refs.tourPop.setAttribute('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
+      refs.tourPop.setAttribute?.('data-side', side);
+      refs.tourPop.setAttribute?.('style', 'left:' + Math.round(pLeft) + 'px;top:' + Math.round(pTop) + 'px');
     } else {
-      refs.tourPop.setAttribute('data-side', 'sheet');
+      refs.tourPop.setAttribute?.('data-side', 'sheet');
       refs.tourPop.removeAttribute?.('style');
     }
   }
@@ -392,13 +392,13 @@ function viewer() {
     return cell;
   }
   function utilityBar(languageToggle) {
-    const header = el('div', null, 'utility');
+    const header = el('header', null, 'utility');
     const frame = el('div', null, 'frame utility-inner');
     const identity = el('div', null, 'identity');
-    const engines = (report.target.engines ?? []).map(engine =>
+    const engines = (target.engines ?? []).map(engine =>
       Object.hasOwn(engineNames, engine) ? engineNames[engine] : engine);
     const spec = el('div', null, 'utility-spec');
-    spec.append(el('span', version), el('span', report.mode));
+    spec.append(el('span', version), el('span', report.mode ?? 'audit'));
     if (engines.length) spec.append(el('span', engines.join(' · ')));
     identity.append(el('strong', 'optbrew', 'wordmark'), spec);
     const actions = el('div', null, 'utility-actions');
@@ -413,6 +413,7 @@ function viewer() {
     function syncTheme() {
       const dark = theme === 'dark';
       document.documentElement.setAttribute?.('data-theme', theme);
+      refs.workspace?.setAttribute?.('data-theme', theme);
       if (!document.documentElement.setAttribute) root.setAttribute('data-theme', theme);
       themeToggle.textContent = dark ? ui.light : ui.dark;
       themeToggle.setAttribute('aria-label', ui.theme + ' · ' + themeToggle.textContent);
@@ -424,30 +425,34 @@ function viewer() {
     return header;
   }
   function operatorStartGuide() {
-    const ko=lang==='ko';
-    const box=el('section',null,'operator-start-guide');
-    box.setAttribute('aria-labelledby','operator-start-title');
-    const heading=el('h2',ko?'처음 읽는다면, 여기부터':'Start here if this is your first report');
-    heading.id='operator-start-title';
-    box.append(heading,el('p',ko?'점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.':'Before reviewing the scores, distinguish what to fix from what still needs evidence.','guide-lead'));
-    const list=el('ol',null,'operator-start-steps');
-    const confirmed=(report.diagnostic_evidence?.observations??[]).some(row=>row.status==='confirmed_issue');
-    const select=(target)=>{if(!tabs.includes(target))target='preview';query='';severity='';if(tab===target)showPanel();else jumpToTab(target);refs.panel?.setAttribute('tabindex','-1');refs.panel?.focus();refs.panel?.scrollIntoView?.({behavior:'auto',block:'start'});};
-    const items=ko?[
-      [confirmed?'1. 먼저 고칠 문제':'1. 확인된 근거부터 보기',confirmed?'실제로 확인한 문제를 우선순위대로 검토합니다.':'문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.',()=>select(confirmed?'clusters':'evidence')],
-      ['2. 결과가 나온 이유 확인','간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.',()=>select('evidence')],
-      ['3. 조치 순서 보기','수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.',()=>startGuidedTour(m.tourSteps.length-1)],
-    ]:[
-      [confirmed?'1. Fix first':'1. Review evidence first',confirmed?'Review confirmed issues in priority order.':'No confirmed issue is not proof of a healthy site. Review unverified items.',()=>select(confirmed?'clusters':'evidence')],
-      ['2. See why a result appears','Review the explanation, measured evidence and observed page. Not measured does not mean passed.',()=>select('evidence')],
-      ['3. Review next steps','Approve the scope, validate changes, then recheck after deployment under the same conditions.',()=>startGuidedTour(m.tourSteps.length-1)],
+    const ko = lang === 'ko';
+    const box = el('section', null, 'operator-start-guide');
+    box.setAttribute('aria-labelledby', 'operator-start-title');
+    const heading = el('h2', ko ? '처음 읽는다면, 여기부터' : 'Start here if this is your first report');
+    heading.id = 'operator-start-title';
+    box.append(heading, el('p', ko ? '점수보다 먼저, 고칠 문제와 확인이 필요한 항목을 구분하세요.' : 'Before reviewing the scores, distinguish what to fix from what still needs evidence.', 'guide-lead'));
+    const list = el('ol', null, 'operator-start-steps');
+    const confirmed = fixes.length > 0 || (report.diagnostic_evidence?.observations ?? []).some(row => row?.status === 'confirmed_issue');
+    const select = targetTab => { if (!tabs.includes(targetTab)) targetTab = 'clusters'; query = ''; severity = ''; if (tab === targetTab) showPanel(); else jumpToTab(targetTab); refs.panel?.setAttribute('tabindex', '-1'); refs.panel?.focus?.(); refs.panel?.scrollIntoView?.({ behavior: 'auto', block: 'start' }); };
+    const items = ko ? [
+      [confirmed ? '1. 먼저 고칠 문제' : '1. 확인된 근거부터 보기', confirmed ? '실제로 확인한 문제를 우선순위대로 검토합니다.' : '문제가 없다는 뜻이 아닙니다. 미확인 항목을 먼저 확인하세요.', () => select(confirmed ? 'clusters' : 'evidence')],
+      ['2. 결과가 나온 이유 확인', '간단한 설명·측정 근거·실제 확인 위치를 보세요. 아직 측정하지 않은 값은 정상으로 해석하지 않습니다.', () => select('evidence')],
+      ['3. 조치 순서 보기', '수정 범위를 승인한 뒤 검증합니다. 배포 후 같은 조건으로 다시 검사해 변경 효과를 확인하세요.', () => startGuidedTour((m.tourSteps?.length ?? 1) - 1)],
+    ] : [
+      [confirmed ? '1. Fix first' : '1. Review evidence first', confirmed ? 'Review confirmed issues in priority order.' : 'No confirmed issue is not proof of a healthy site. Review unverified items.', () => select(confirmed ? 'clusters' : 'evidence')],
+      ['2. See why a result appears', 'Review the explanation, measured evidence and observed page. Not measured does not mean passed.', () => select('evidence')],
+      ['3. Review next steps', 'Approve the scope, validate changes, then recheck after deployment under the same conditions.', () => startGuidedTour((m.tourSteps?.length ?? 1) - 1)],
     ];
-    for(const [name,description,action] of items){
-      const item=el('li');const btn=button(name,action);btn.className='operator-start-action';item.append(btn,el('p',description));list.append(item);
+    for (const [name, description, action] of items) {
+      const item = el('li');
+      const btn = button(name, action);
+      btn.className = 'operator-start-action';
+      item.append(btn, el('p', description));
+      list.append(item);
     }
     box.append(list);
     const map = pageNumberMap();
-    if(map) box.append(map);
+    if (map) box.append(map);
     return box;
   }
 
@@ -455,7 +460,7 @@ function viewer() {
     const groups = report.private_broken_links ?? [];
     if (!groups.length) return null;
     const ko = lang === 'ko';
-    const staticFiles = report.target.preview_source === 'static_files';
+    const staticFiles = target.preview_source === 'static_files';
     const section = el('section', null, 'action-brief customer-path-check');
     section.append(el('span', ko ? '고객 행동 경로' : 'Customer action paths', 'action-brief-kicker'),
       el('h2', ko ? '문의·구매 버튼의 연결부터 확인하세요' : 'Check inquiry and purchase link destinations'),
@@ -486,17 +491,17 @@ function viewer() {
     return section;
   }
   function pageNumberMap() {
-    if (!report.pages.length) return null;
-    const ko = lang==='ko';
+    if (!pages.length) return null;
+    const ko = lang === 'ko';
     const details = el('details', null, 'sieve-panel page-number-map');
-    details.id='page-number-map';
-    details.append(el('summary',ko?'페이지 번호와 주소 대조표':'Page number and address map'),
-      el('p',ko?'같은 검사 폴더에 있는 공유용 evidence.html의 페이지 번호와 일치합니다. 비공개 주소가 포함될 수 있습니다.' :
-        'Match page numbers to evidence.html from this same audit folder. This private map may contain site addresses.'));
-    const list = el('ol',null,'url-list');
-    for(const [i,item] of report.pages.entries()){
-      const li=el('li');
-      li.append(el('span',(ko?'페이지 ':'Page ')+(i+1)+' — '),link(item.url));
+    details.id = 'page-number-map';
+    details.append(el('summary', ko ? '페이지 번호와 주소 대조표' : 'Page number and address map'),
+      el('p', ko ? '각 페이지 번호에 해당하는 주소입니다. 비공개 주소가 포함될 수 있습니다.' :
+        'Page numbers and their corresponding addresses. This private map may contain site addresses.'));
+    const list = el('ol', null, 'url-list');
+    for (const [i, item] of pages.entries()) {
+      const li = el('li');
+      li.append(el('span', (ko ? '페이지 ' : 'Page ') + (i + 1) + ' — '), link(item.url));
       list.append(li);
     }
     details.append(list);
@@ -505,8 +510,10 @@ function viewer() {
   function masthead() {
     const hero = el('header', null, 'hero');
     const intro = el('div', null, 'hero-intro');
-    const target = link(report.target.url, report.target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(report.target.url) : report.target.url);
-    target.className = 'hero-target';
+    const targetEl = target.url
+      ? link(target.url, target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드 · ' : 'Local static build · ') + displayRoute(target.url) : target.url)
+      : el('span', target.preview_source === 'static_files' ? (lang === 'ko' ? '로컬 정적 빌드' : 'Local static build') : '');
+    targetEl.className = 'hero-target';
     const created = String(report.created_at ?? '');
     const kicker = el('p', null, 'eyebrow');
     kicker.append(el('span', ui.eyebrow));
@@ -518,10 +525,10 @@ function viewer() {
     }
     const cta = button(m.tourCta, () => startGuidedTour());
     cta.className = 'hero-tour-link';
-    intro.append(kicker, el('h1', m.report), target, cta);
-    intro.append(el('p',lang==='ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
+    intro.append(kicker, el('h1', m.report), targetEl, cta);
+    intro.append(el('p', lang === 'ko' ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.' :
       'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.', 'plane-description'));
-    if (report.target.preview_source === 'static_files') intro.append(el('p', lang==='ko'
+    if (target.preview_source === 'static_files') intro.append(el('p', lang === 'ko'
       ? '로컬 파일만 확인했습니다. 내부 검사에 쓰인 static-preview.invalid는 실제 사이트 주소가 아니므로 접속하지 마세요.'
       : 'Only local files were inspected. The internal label static-preview.invalid is not a real website address; do not open it.', 'plane-description'));
     const handoff = report.sitebrew_handoff;
@@ -534,16 +541,13 @@ function viewer() {
     refs.verdict = overview;
     const customerPaths = customerPathCheck();
     if (customerPaths) intro.append(customerPaths);
-    if (report.diagnostic_evidence?.version === 1) {
+    if (!report.entry_gate && (fixes.length || report.comparison_observations?.length || report.diagnostic_evidence?.version === 1)) {
       const ko = lang === 'ko';
       const section = el('section', null, 'action-brief');
-      const findings = report.diagnostic_evidence.observations ?? [];
-      const blocked = new Set(findings.filter(row => row.status === 'unknown' || row.status === 'partial')
+      const observations = report.comparison_observations ?? report.diagnostic_evidence?.observations ?? [];
+      const blocked = new Set(observations.filter(row => row?.status === 'unknown' || row?.status === 'partial')
         .map(row => row.check_id)).size;
-      // report.clusters are problems in the terminal's order, so the first one here is the terminal's first.
-      const known = [...(report.clusters ?? [])];
-      // A gated run checked a login or bot-check screen: its findings are not the site's priority.
-      const highest = report.entry_gate ? null : known[0];
+      const highest = fixes[0];
       section.append(el('span', ko ? '운영자 브리핑' : 'Operator briefing', 'action-brief-kicker'),
         el('h2', highest ? (ko ? '기술 진단의 우선순위' : 'Highest technical priority') :
           (ko ? '수집된 근거부터 확인' : 'Review the available evidence')));
@@ -554,7 +558,7 @@ function viewer() {
           if (tab === 'clusters') showPanel();
           else jumpToTab('clusters');
           refs.firstFixRow?.setAttribute('tabindex', '-1');
-          refs.firstFixRow?.focus();
+          refs.firstFixRow?.focus?.();
         });
         action.className = 'action-brief-link';
         section.append(action);
@@ -562,12 +566,9 @@ function viewer() {
       }
       section.append(el('p', ko ? '아직 확인하지 못한 검사 ' + blocked + '종류 · 확인하지 못한 것은 통과로 치지 않습니다.' :
         blocked + ' unverified check types · Unknown is not a pass.'));
-      const evidence = el('a', ko ? '공유용 점검 브리핑 열기' : 'Open the shareable audit briefing', 'action-brief-report');
-      evidence.href = './evidence.html';
-      section.append(evidence);
       intro.append(section);
     }
-    const readiness = report.ship_readiness;
+    const readiness = report.ship_readiness ?? 'unknown';
     const readyBar = el('p', null, 'readiness ' + readiness);
     readyBar.append(el('span', m.readiness + ' · ' + (report.entry_gate ? report.entry_gate.status[lang] : report.readiness_text?.[lang] ?? m[readiness] ?? m.unknown)));
     if (report.entry_gate) readyBar.className = 'readiness blocked';
@@ -583,13 +584,13 @@ function viewer() {
     const p0Count = report.entry_gate ? '—' : report.p0_fail_count ?? 0;
     const p1Count = report.entry_gate ? '—' : (report.p1_fail_count ?? 0) + (report.content_p1_count ?? 0);
     telemetry.append(
-      metric(ui.crawled, report.pages.length, '', '', 'crawled'),
+      metric(ui.crawled, pages.length, '', '', 'crawled'),
       metric(ui.templates, report.page_clusters?.length ?? 0, '', '', 'clusters'),
       metric(ui.rendered, report.render?.pages_rendered ?? 0, '', '', 'rendered'),
       metric(lang === 'ko' ? '큰 내용 표시(LCP)' : 'Lab LCP', lab?.lcp_ms == null ? '—' : Math.round(lab.lcp_ms), '', lab?.lcp_ms == null ? '' : 'ms', 'lcp', lcpGrade),
       metric(lang === 'ko' ? '화면 밀림(CLS)' : 'Lab CLS', lab?.cls == null ? '—' : Number(lab.cls).toFixed(2), '', '', 'cls', clsGrade),
-      metric(ui.p0, p0Count, p0Count > 0 ?'sev-P0':'', '', 'p0', report.entry_gate ? null : [p0Count > 0 ? m.grades.blocker : m.grades.clean, p0Count > 0 ? 'failed' : 'neutral']),
-      metric(ui.p1, p1Count, p1Count > 0 ?'sev-P1':'', '', 'p1', report.entry_gate ? null : [p1Count > 0 ? m.grades.warn : m.grades.clean, p1Count > 0 ? 'partial' : 'neutral']),
+      metric(ui.p0, p0Count, p0Count > 0 ? 'sev-P0' : '', '', 'p0', report.entry_gate ? null : [p0Count > 0 ? m.grades.blocker : m.grades.clean, p0Count > 0 ? 'failed' : 'neutral']),
+      metric(ui.p1, p1Count, p1Count > 0 ? 'sev-P1' : '', '', 'p1', report.entry_gate ? null : [p1Count > 0 ? m.grades.warn : m.grades.clean, p1Count > 0 ? 'partial' : 'neutral']),
     );
     overview.append(telemetry);
     hero.append(intro, overview);
@@ -609,8 +610,8 @@ function viewer() {
     let jump = null;
     if (key === 'plane1_technical') {
       if (plane.failed > 0) {
-        text = lang === 'ko' ? '고칠 문제 ' + report.clusters.length + '가지 (페이지마다 세면 ' + plane.failed + '건)' :
-          report.clusters.length + ' problems to fix (' + plane.failed + ' when counted per page)';
+        text = lang === 'ko' ? '고칠 문제 ' + fixes.length + '가지 (페이지마다 세면 ' + plane.failed + '건)' :
+          fixes.length + ' problems to fix (' + plane.failed + ' when counted per page)';
         jump = ['clusters', m.viewFixes];
       } else {
         text = plane.unknown > 0 ? m.unknown + ' ' + plane.unknown + ' · ' + m.reasons.chrome_not_found :
@@ -659,8 +660,8 @@ function viewer() {
   function scoreboard() {
     const board = el('section', null, 'scoreboard');
     const heading = el('div', null, 'section-heading');
-    const planes = Object.entries(report.planes);
-    const index = el('span', '01–' + String(planes.length).padStart(2, '0'), 'section-index');
+    const planeEntries = Object.entries(planes);
+    const index = el('span', '01–' + String(planeEntries.length).padStart(2, '0'), 'section-index');
     index.setAttribute('aria-hidden', 'true');
     heading.append(index, el('h2', m.planes));
     board.append(heading, el('p', lang === 'ko'
@@ -669,7 +670,7 @@ function viewer() {
     const grid = el('div', null, 'score-ledger');
     refs.scoreLedger = grid;
     const planeTerms = { plane1_technical: 'plane1', plane2_semantic: 'plane2', plane3_field: 'plane3' };
-    for (const [i, [key, plane]] of planes.entries()) {
+    for (const [i, [key, plane]] of planeEntries.entries()) {
       const column = el('div', null, 'score-col');
       const meta = el('div', null, 'score-meta');
       const title = el('h3');
@@ -724,7 +725,7 @@ function viewer() {
   }
   function promptFor(fix) {
     const spec = fix.fix_spec;
-    const verifyPattern = /^optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.))|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
+    const verifyPattern = /^(?:npx )?optbrew (?:preview (?:http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?|--dir (?:(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*|\.)(?: --static-preview)?)|audit(?: https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/[A-Za-z0-9._~\/-]*)?) --only (?:technical|naver|ai|schema|cwv|links|facts|conversion)$/;
     if (!/^fix-\d+$/.test(fix.id) || !Object.hasOwn(m.checks, fix.check_id) || !verifyPattern.test(spec.verify_cmd)) return '';
     const locations = spec.candidate_files.filter(file =>
       /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N} _./@()[\]-]+$/u.test(file.path) &&
@@ -780,7 +781,7 @@ function viewer() {
         const observed = el('ul', null, 'customer-path-list');
         for (const item of evidence.slice(0, 12)) observed.append(el('li',
           item.page_path + (item.labels.length ? ' · ' + item.labels.join(' / ') : '') + ' → ' + item.destination +
-          ' (' + (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
+          ' (' + (target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') +
           item.status + ')'));
         content.append(observed);
       }
@@ -901,17 +902,17 @@ function viewer() {
     return frame;
   }
   function inspector(panel) {
-    if (!report.pages.length) { panel.append(el('p', m.noPages, 'empty')); return; }
+    if (!pages.length) { panel.append(el('p', m.noPages, 'empty')); return; }
     const controls = el('div', null, 'inspector-controls');
     const pageInfo = el('div', null, 'page-info');
     const stage = el('div', null, 'preview-stage');
     refs.previewStage = stage;
     function redraw() {
-      const audited = report.pages[page];
+      const audited = pages[page];
       const entry = audited.previews[previewTab];
       const http = Number(audited.status);
       const status = http >= 400 ? 'failed' : http >= 200 ? 'passed' : 'unknown';
-      pageInfo.replaceChildren(el('span', (report.target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
+      pageInfo.replaceChildren(el('span', (target.preview_source === 'static_files' ? (lang === 'ko' ? '파일 확인 결과 ' : 'File resolution ') : 'HTTP ') + (audited.status ?? m.unknown), status),
         el('span', ' · '), el('code', audited.cluster_id ?? m.unknown));
       if (previewTab === 'ai_markdown') {
         const card = el('article', null, 'mock-ai');
@@ -928,7 +929,7 @@ function viewer() {
         stage.replaceChildren(card);
         return;
       }
-      const address = report.target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
+      const address = target.preview_source === 'static_files' ? audited.url : entry.display_url || entry.url || audited.url;
       const citation = el('cite');
       citation.append(link(address));
       const heading = el('h3', entry.title);
@@ -954,13 +955,13 @@ function viewer() {
         const card = el('article', null, 'mock-og');
         const text = el('div', null, 'og-text');
         let domain = address;
-        try { domain = report.target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
+        try { domain = target.preview_source === 'static_files' ? displayRoute(address) : new URL(address).hostname || address; } catch {}
         text.append(link(address, domain), heading, description);
         card.append(previewMedia(image, 'og-media'), text);
         stage.replaceChildren(card);
       }
     }
-    controls.append(select(m.page, report.pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
+    controls.append(select(m.page, pages.map((item, i) => [String(i), (lang === 'ko' ? '페이지 ' : 'Page ') + (i + 1) + ' · ' + displayRoute(item.url)]), String(page),
       value => { page = Number(value); redraw(); }), pageInfo);
     panel.append(controls, tabBar(previewTabs, previewTab, m.preview, key => {
       previewTab = key;
@@ -996,11 +997,6 @@ function viewer() {
   }
   function evidencePanel(panel) {
     const stack = el('div', null, 'evidence-stack');
-    if (report.diagnostic_evidence?.version === 1) {
-      const portable = el('a', m.portableEvidence, 'inline-link');
-      portable.href = './evidence.html';
-      stack.append(portable);
-    }
     const field = report.field_telemetry;
     if (field) {
       const section = el('section');
@@ -1043,6 +1039,87 @@ function viewer() {
       ));
       stack.append(section);
     }
+    const diag = report.diagnostic_evidence;
+    const observations = (Array.isArray(diag?.observations) ? diag.observations : [])
+      .filter(row => row && typeof row === 'object' && !Array.isArray(row) && typeof row.check_id === 'string');
+    if (diag?.version === 1 || observations.length || visualCrops.length) {
+      const section = el('section', null, 'evidence-diagnostics');
+      const heading = el('div', null, 'section-heading');
+      heading.append(el('span', 'DE', 'section-index'), el('h3', m.diagnosticEvidence));
+      section.append(heading);
+      const statusRank = status => status === 'confirmed_issue' ? 0 : status === 'partial' ? 1 : status === 'unknown' ? 2 :
+        status === 'pass' ? 3 : status === 'not_run' ? 4 : 5;
+      const statusLabel = status => m.diagnosticStatuses?.[status] ?? (status === 'confirmed_issue' ? m.confirmedIssue :
+        status === 'not_run' ? m.notRun : m[status] ?? status ?? m.unknown);
+      const checkLabel = id => m.checks?.[id]?.[0] ?? m.diagnosticChecks?.[id] ?? id;
+      const reasonLabel = id => m.reasons?.[id] ?? m.diagnosticReasons?.[id] ?? id;
+      const ordered = observations.slice().sort((a, b) => statusRank(a.status) - statusRank(b.status) ||
+        (a.page_index ?? -1) - (b.page_index ?? -1) || String(a.check_id).localeCompare(String(b.check_id)));
+      if (ordered.length) {
+        const list = el('ol', null, 'evidence-observations');
+        for (const row of ordered) {
+          const item = el('li', null, 'evidence-observation');
+          const pageObj = Number.isSafeInteger(row.page_index) ? pages[row.page_index] : null;
+          const pageUrlStr = pageObj?.url ?? null;
+          const pageText = pageUrlStr ? displayRoute(pageUrlStr) :
+            Number.isSafeInteger(row.page_index) ? (lang === 'ko' ? '페이지 ' : 'Page ') + (row.page_index + 1) : m.siteOrUnmatched;
+          const head = el('div', null, 'evidence-obs-head');
+          head.append(el('strong', checkLabel(row.check_id)));
+          const badge = el('span', statusLabel(row.status), 'evidence-status ' +
+            (row.status === 'confirmed_issue' ? 'failed' : row.status === 'pass' ? 'passed' :
+              row.status === 'partial' ? 'partial' : 'unknown'));
+          head.append(badge);
+          item.append(head);
+          const meta = el('p', null, 'evidence-obs-meta');
+          meta.append(pageUrlStr ? link(pageUrlStr, pageText) : el('span', pageText));
+          const why = [row.reason, ...(Array.isArray(row.gaps) ? row.gaps : [])].filter(Boolean).map(reasonLabel).join(' · ');
+          if (why) meta.append(el('span', ' · ' + why));
+          const measured = Object.entries(row.measured ?? {})
+            .filter(([key, value]) => /^[a-z_]{1,20}$/.test(key) && Number.isFinite(value))
+            .map(([key, value]) => key + ': ' + value).join(' · ');
+          if (measured) meta.append(el('span', ' · ' + m.measurement + ': ' + measured));
+          const stamp = row.observed_at ?? row.collected_at;
+          if (typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(stamp)) {
+            meta.append(el('span', ' · ' + m.observedAt + ': ' + stamp));
+          }
+          item.append(meta);
+          const matchedCrops = visualCrops.filter(crop =>
+            crop.check_id === row.check_id &&
+            crop.page_index === row.page_index &&
+            (crop.phase === 'before' ? row.status === 'confirmed_issue' : row.status === 'pass'));
+          if (matchedCrops.length) {
+            const gallery = el('div', null, 'evidence-crops');
+            for (const crop of matchedCrops) {
+              const figure = el('figure', null, 'evidence-crop');
+              const img = el('img', null, 'evidence-img');
+              img.src = 'data:image/png;base64,' + crop.png;
+              img.width = crop.width;
+              img.height = crop.height;
+              const label = crop.phase === 'before' ? m.beforeCrop : m.afterCrop;
+              img.alt = label + ' · ' + pageText;
+              figure.append(img, el('figcaption', label));
+              gallery.append(figure);
+            }
+            item.append(gallery);
+          }
+          list.append(item);
+        }
+        section.append(list);
+      }
+      const catalog = Array.isArray(diag?.catalog) ? diag.catalog.filter(row => row && typeof row.check_id === 'string') : [];
+      if (catalog.length) {
+        const covBox = el('details', null, 'sieve-panel');
+        covBox.append(
+          el('summary', m.checkCoverage + ' (' + catalog.length + ')'),
+          table(
+            [m.unit, m.source, m.evidenceStatus],
+            catalog.map(row => [checkLabel(row.check_id), row.source ?? m.unknown, statusLabel(row.coverage)]),
+          ),
+        );
+        section.append(covBox);
+      }
+      stack.append(section);
+    }
     panel.append(stack);
   }
   function benchmark(panel) {
@@ -1055,7 +1132,7 @@ function viewer() {
       state.append(el('p', m.reason + ' · ' + (m.reasons[other.reason] ?? other.reason ?? m.unknown)));
     }
     const sites = el('div', null, 'benchmark-sites');
-    for (const [name, url] of [[m.primary, report.target.url], [m.competitor, other.url]]) {
+    for (const [name, url] of [[m.primary, target.url], [m.competitor, other.url]]) {
       const site = el('div', null, 'benchmark-site');
       site.append(el('h3', name));
       if (url) site.append(link(url));
@@ -1066,8 +1143,8 @@ function viewer() {
     }
     ledger.append(state, sites);
     panel.append(ledger, table(['', m.primary, m.competitor], [
-      [m.page_count, report.pages.length, other.page_count ?? m.unknown],
-      [m.plane1_technical, report.planes.plane1_technical?.score ?? m.unknown, other.planes?.plane1_technical?.score ?? m.unknown],
+      [m.page_count, pages.length, other.page_count ?? m.unknown],
+      [m.plane1_technical, planes.plane1_technical?.score ?? m.unknown, other.planes?.plane1_technical?.score ?? m.unknown],
       ...(other.gaps?.checks ?? []).map(row => [m.checks[row.check_id]?.[0] ?? row.check_id, row.primary_affected, row.competitor_affected]),
     ]));
   }
@@ -1129,8 +1206,9 @@ function viewer() {
   }
   function render() {
     m = translations[lang];
-    ui = dashboardLabels[lang];
+    ui = m.dashboard;
     activeTerm = null;
+    lastTermTrigger = null;
     document.documentElement.lang = lang;
     document.title = m.report;
     const toggle = button(lang === 'ko' ? 'KO / EN →' : '← KO / EN', () => {
@@ -1138,7 +1216,8 @@ function viewer() {
       render().focus();
     });
     toggle.setAttribute('aria-label', m.language + ' · KO / EN');
-    const workspace = el('div', null, 'frame workspace');
+    const workspace = el('main', null, 'frame workspace');
+    refs.workspace = workspace;
     const panel = el('div', null, 'panel');
     refs.panel = panel;
     const content = el('section', null, 'panel-content');
@@ -1152,6 +1231,7 @@ function viewer() {
     panel.append(navBar, content);
     showPanel();
     const termPop = el('aside', null, 'term-popover');
+    termPop.id = 'term-pop';
     termPop.setAttribute('role', 'dialog');
     termPop.setAttribute('aria-label', m.glossaryTitle);
     termPop.setAttribute('hidden', '');
@@ -1165,7 +1245,7 @@ function viewer() {
     const tourSpot = el('div', null, 'tour-spotlight');
     const tourPop = el('aside', null, 'tour-popover');
     tourPop.setAttribute('role', 'dialog');
-    tourPop.setAttribute('aria-modal','true');
+    tourPop.setAttribute('aria-modal', 'true');
     tourPop.setAttribute('aria-label', m.startTour);
     tourLayer.append(tourSpot, tourPop);
     refs.tourLayer = tourLayer;
@@ -1181,17 +1261,23 @@ function viewer() {
   }
   globalThis.document?.addEventListener?.('click', event => {
     if (!activeTerm || !refs.termPop || refs.termPop.hasAttribute('hidden')) return;
-    if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) closeTerm();
+    if (!refs.termPop.contains?.(event.target) && !event.target?.classList?.contains('help-dot')) {
+      closeTerm(Boolean(refs.termPop.contains?.(globalThis.document?.activeElement)));
+    }
   });
   globalThis.document?.addEventListener?.('keydown', event => {
     if (event.key === 'Escape') {
-      if (activeTerm) closeTerm();
+      if (activeTerm) closeTerm(true);
       else if (tourStep >= 0) { tourStep = -1; syncTour(); }
       else if (!nudgeDismissed) { nudgeDismissed = true; syncNudge(); }
-    } else if(tourStep>=0 && event.key==='Tab'){
-      const items=[...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]')??[])];
-      if(items.length){const i=items.indexOf(document.activeElement);event.preventDefault?.();items[event.shiftKey?(i<=0?items.length-1:i-1):(i<0||i===items.length-1?0:i+1)].focus?.();}
-    } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < m.tourSteps.length - 1) {
+    } else if (tourStep >= 0 && event.key === 'Tab') {
+      const items = [...(refs.tourPop?.querySelectorAll?.('button:not([disabled]),a[href]') ?? [])];
+      if (items.length) {
+        const i = items.indexOf(globalThis.document?.activeElement);
+        event.preventDefault?.();
+        items[event.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i < 0 || i === items.length - 1 ? 0 : i + 1)].focus?.();
+      }
+    } else if (tourStep >= 0 && event.key === 'ArrowRight' && tourStep < (m.tourSteps?.length ?? 0) - 1) {
       tourStep++; syncTour();
     } else if (tourStep >= 0 && event.key === 'ArrowLeft' && tourStep > 0) {
       tourStep--; syncTour();
@@ -1225,20 +1311,19 @@ export function cspHeaderForScript(script = VIEWER_SCRIPT) {
     "'; img-src data:; form-action 'none'; base-uri 'none'";
 }
 
-const htmlEscapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char => htmlEscapes[char]);
 const safeJson = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, char =>
   '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 
 function fallback(report, m, lang) {
+  const target = report.target ?? {};
   const handoff = report.sitebrew_handoff;
   const handoffNotes = handoff ? '<p>' + esc([m.sitebrew.heading, handoff.brandEntity?.name,
     m.sitebrew.routes + ' ' + handoff.route_count].filter(Boolean).join(' · ')) + '</p>' +
     (handoff.warnings ?? []).map(warning => '<p>' + esc(m.sitebrew[warning.code]) + '</p>').join('') : '';
-  const planes = Object.entries(report.planes).map(([key, plane]) =>
+  const planes = Object.entries(report.planes ?? {}).map(([key, plane]) =>
     '<tr><th scope="row">' + esc(m[key]) + '</th><td>' + esc(report.entry_gate ? '—' : plane.score ?? '—') +
     '</td><td>' + esc(m.coverage) + ' ' + esc(plane.coverage) + '%</td></tr>').join('');
-  const clusters = [...report.clusters].map(fix =>
+  const clusters = [...(report.clusters ?? [])].map(fix =>
     '<article class="fix-row sev-' + esc(fix.severity) + '"><div class="fix-rail"><strong class="severity">' +
     esc(m.severities[fix.severity] ?? fix.severity) + '</strong><code>' + esc(fix.id) + '</code><code>' + esc(fix.check_id) +
     '</code><span class="roi">' + esc(m.roi) + ' ' + esc(fix.roi_score) + '</span></div><div class="fix-content"><h3>' +
@@ -1247,9 +1332,10 @@ function fallback(report, m, lang) {
     (fix.ai_evidence ?? []).map(row => '<p class="fix-meta">' + esc(row[lang]) + '</p>').join('') + '<p class="fix-meta">' + esc(m.affected) + ' · ' + fix.affected_urls.length +
     '</p><p class="command"><span>' + esc(m.verify) + '</span><code>' + esc(fix.fix_spec.verify_cmd) +
     '</code></p></div></article>').join('');
+  const readiness = report.ship_readiness ?? 'unknown';
   return '<noscript><div class="fallback frame workspace"><header class="hero"><div class="hero-intro"><h1>' + esc(m.report) +
-    '</h1><p class="hero-target">' + esc(report.target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : report.target.url) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
-    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : report.ship_readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : report.readiness_text?.[lang] ?? m[report.ship_readiness]) +
+    '</h1><p class="hero-target">' + esc(target.preview_source==='static_files' ? (lang==='ko'?'로컬 정적 빌드 (실제 사이트 주소 아님)':'Local static build (not a live website address)') : (target.url ?? '')) + '</p>' + handoffNotes + '</div><div class="verdict-ledger">' +
+    '<p class="readiness ' + esc(report.entry_gate ? 'blocked' : readiness) + '">' + esc(m.readiness) + ' · ' + esc(report.entry_gate ? gateStatus(report.entry_gate, lang) : report.readiness_text?.[lang] ?? m[readiness]) +
     '</p></div></header><section><h2>' + esc(m.planes) + '</h2><table class="ruled-table">' + planes +
     '</table></section><section><h2>' + esc(m.clusters) + '</h2>' + (report.if_fixed_note?.[lang] ? '<p>' + esc(report.if_fixed_note[lang]) + '</p>' : '') + (clusters ||
       '<p>' + esc(m.noFindings) + '</p>') + '</section></div></noscript>';
@@ -1523,6 +1609,15 @@ details { min-width: 0; }
 .config-preview { padding: .85rem 1rem; border-top: 1px solid var(--rule); background: var(--surface-2); font-size: .8rem; line-height: 1.6; overflow-x: auto; }
 .evidence-stack { display: grid; gap: 1.5rem; }
 .evidence-stack section { display: grid; gap: .6rem; min-width: 0; }
+.evidence-observations { list-style: none; margin: 0; padding: 0; display: grid; gap: .85rem; }
+.evidence-observation { display: grid; gap: .45rem; padding: .85rem 1rem; border: 1px solid var(--rule); background: var(--surface); }
+.evidence-obs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .8rem; }
+.evidence-status { font-size: .78rem; font-weight: 650; color: var(--tone, var(--muted)); }
+.evidence-obs-meta { color: var(--muted); font-size: .82rem; }
+.evidence-crops { display: flex; flex-wrap: wrap; gap: .85rem; margin-top: .35rem; }
+.evidence-crop { margin: 0; display: grid; gap: .3rem; padding: .5rem; border: 1px solid var(--rule); background: var(--surface-2); max-width: 100%; }
+.evidence-crop figcaption { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.evidence-img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); }
 .compare-group { border-bottom: 1px solid var(--rule); }
 summary { padding: .5rem 0; color: var(--fg); font-size: .85rem; font-weight: 650; }
 summary::marker { color: var(--primary); }
@@ -1735,31 +1830,36 @@ summary::marker { color: var(--primary); }
 }
 `;
 
-export function renderReportHtml(report, { lang = report.target.lang } = {}) {
+export function renderReportHtml(report, { lang = report.target?.lang, visuals = [] } = {}) {
+  const pages = report.pages ?? [];
+  const clusters = report.clusters ?? [];
+  const rawPlanes = report.planes ?? {};
+  const target = report.target ?? {};
   const initialLang = lang === 'ko' ? 'ko' : 'en';
   const m = initialLang === 'ko' ? ko : en;
-  // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
+  const environment = ['preview', 'production', 'synthetic'].includes(target.class) ? target.class : 'synthetic';
+  const visualCrops = (Array.isArray(visuals) ? visuals : [])
+    .map(item => approvedVisualCrop(item, {
+      run_id: report.run_id,
+      environment,
+      observations: report.diagnostic_evidence?.observations ?? [],
+    }))
+    .filter(Boolean);
   const howFor = (id, l, page, missing, fix) => placeNote(id, fix, l) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + placeNote(id, fix, l)
     : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell, robotsRules: fix?.robots_rules, robotsResourcesOnly: fix?.robots_resources_only, noindexTag: fix?.noindex_tag, canonicalElsewhere: fix?.canonical_elsewhere }) : null;
-  // The page shows one card per problem: fix records of one check (one per page template) are merged,
-  // so the count and the order match the terminal and fixes.md. report.json keeps every record.
-  const problems = problemsOf(report).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
+  const problems = problemsOf({ ...report, clusters }).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix), en: howFor(fix.check_id, 'en', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix) }]).filter(([, how]) => how.ko));
-  // A run with --only checks part of the list: like the terminal and report.md, it shows no score.
   const partial = { ko: partialRunNote(report, 'ko'), en: partialRunNote(report, 'en') };
-  const planes = partial.en ? Object.fromEntries(Object.entries(report.planes ?? {}).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
+  const planes = partial.en ? Object.fromEntries(Object.entries(rawPlanes).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
   const varied = report.diff?.varied_checks?.length ? report.diff.varied_checks : null;
   const diff = report.diff ? { ...report.diff, problem_changes: problemChanges(report.diff), notes: Object.fromEntries(['ko', 'en'].map(l => [l, [
     compareGateNote(report.diff, l),
     varied ? (l === 'ko' ? '측정할 때마다 달라질 수 있어 고쳐짐·새로 생김에 넣지 않은 항목 · ' : 'Varies between runs, not counted as fixed or new · ') +
       varied.map(check => (l === 'ko' ? ko : en).checks?.[check]?.[0] ?? check).join(', ') : null,
   ].filter(Boolean)])) } : report.diff;
-  // A gated run checked a login or bot-check screen: show no fix list for it.
   const worth = { ko: ifFixedNote(report, 'ko'), en: ifFixedNote(report, 'en') };
-  // Verdict words for the AI content review table; each AI problem carries the sentence the AI found and why, and a
-  // problem outside the technical score says so, so the list never implies it moves that score.
   const ai_view = { verdicts: Object.fromEntries(['ko', 'en'].map(l => [l, Object.fromEntries(['pass', 'fail', 'partial'].map(status => [status, verdictLabel(status, l)]))])) };
   const pathOf = url => { try { const { pathname, search } = new URL(url); return pathname + search; } catch { return url; } };
   const shown = (report.entry_gate ? [] : problems).map(problem => {
@@ -1770,21 +1870,20 @@ export function renderReportHtml(report, { lang = report.target.lang } = {}) {
       ...(found.length && { ai_evidence: found.map(row => ({ ko: evidenceLine(row, 'ko', pathOf(row.url)), en: evidenceLine(row, 'en', pathOf(row.url)) })) }) };
   });
   const readiness = { ko: readinessText(report, 'ko', ko), en: readinessText(report, 'en', en) };
-  // Failing rows of urgent problems outside the technical score, added to the technical count in the 「급함」 tile.
   const contentP1 = shown.filter(problem => problem.score_note && problem.severity === 'P1').reduce((sum, problem) => sum + problem.affected_urls.length, 0);
-  const view = { ...report, planes, diff, clusters: shown,
+  const view = { ...report, ...(planes !== undefined && { planes }), diff, clusters: shown,
     ...(report.semantic_judgments?.length && { ai_view }),
     ...(readiness.en !== en[report.ship_readiness] && { readiness_text: readiness }),
     ...(contentP1 && { content_p1_count: contentP1 }),
     ...(worth.en && { if_fixed_note: worth }),
     ...(report.entry_gate && { entry_gate: { ...report.entry_gate, status: { ko: gateStatus(report.entry_gate, 'ko'), en: gateStatus(report.entry_gate, 'en') } } }) };
-  const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo });
+  const data = safeJson({ report: view, translations: { ko, en }, initialLang, version: VERSION, howTo, visualCrops });
   return '<!doctype html>\n<html lang="' + initialLang + '"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + cspHeaderForScript() + '">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(m.report) +
     '</title><style>' + css + '</style></head><body>' + (partial[initialLang] ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + esc(partial[initialLang]) + '</aside>' : '') + (report.entry_gate ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300"><p style="margin:0 0 .4rem;font-weight:600">' + esc(entryGateNote(report.entry_gate, initialLang)) + '</p><ul style="margin:0;padding-left:1.2rem">' +
-      gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (report.target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback(view, m, initialLang) +
-    '<main id="optbrew-viewer"></main><script id="optbrew-data" type="application/json">' + data +
+      gateNextSteps(report.entry_gate, report.entry_gate.url ?? target.url, initialLang).map(line => '<li>' + esc(line) + '</li>').join('') + '</ul></aside>' : '') + (target.preview_source === 'static_files' ? '<aside role="note" style="padding:1rem;background:#fff3cf;color:#302300">' + (initialLang === 'ko' ? '정적 파일 진단: 실제 HTTP 서버나 브라우저를 사용하지 않았습니다. 표시 주소와 상태는 파일 확인용이며 실서비스·색인·전환·CWV는 검증되지 않았습니다.' : 'Static file audit: no HTTP server or browser. Routes and status values are synthetic; live service, indexing, conversion and CWV are unverified.') + '</aside>' : '') + fallback({ ...view, pages }, m, initialLang) +
+    '<div id="optbrew-viewer"></div><script id="optbrew-data" type="application/json">' + data +
     '</script><script>' + VIEWER_SCRIPT + '</script></body></html>\n';
 }
 

@@ -1,9 +1,3 @@
-// The second check: with an AI review on (--ai), every rule finding is shown to the same AI with evidence from the page
-// it names before it reaches the owner. A finding the AI says the page contradicts (the drawn page has the heading the
-// rule missed, two addresses are one page, a code was read as a word) is not dropped: it moves to the "check by eye"
-// list with the AI's reason, so a person decides. Validation on 13th-15th batch findings (2026-12-26): the AI named
-// 6 of 8 wrong findings and 1 of 52 right ones. Its view on whether the fix is safe doubted 31% of right findings, so
-// only "does the finding fit this page" moves anything.
 import { normalizeUrl } from './crawl.mjs';
 import { canonicalLink, headingOutline, htmlLang, jsonLdBlocks, linkHrefs, metaTags, titleText, visibleText } from './html.mjs';
 import { askRunner } from './judge-runner.mjs';
@@ -48,15 +42,11 @@ function pageEvidence(page, drawn, pages) {
   return view;
 }
 
-// Urgent findings the page's own markup settles: a noindex the page carries (meta tag or header), a robots.txt line that
-// blocks it, an error status the server answered. The rule read them as written, so the AI may not take them off the
-// fix list (19th batch: it doubted a googlebot noindex on 32 sitemap pages because the example named the robots tag).
 const MARKUP_CONFIRMED = ['index-meta-noindex', 'robots-allow-google', 'robots-allow-naver', 'robots-allow-ai-search', 'http-status-ok'];
 export const markupConfirmed = row => row.status === 'fail' && MARKUP_CONFIRMED.includes(row.check_id) &&
   ['P0', 'P1'].includes(row.severity);
 
-// One item per finding the owner reads: a check and its reason, with the first two pages it names.
-export function secondCheckItems({ checks, pages, rendered, lang = 'ko' }) {
+function secondCheckItems({ checks, pages, rendered, lang = 'ko' }) {
   const drawn = new Map([...(rendered?.rendered ?? []), ...(rendered?.ai_rendered ?? [])].map(row => [key(row.url), row]));
   const byKey = new Map(pages.filter(page => page.html).map(page => [page.normalized_url ?? key(address(page)), page]));
   const groups = new Map();
@@ -80,7 +70,7 @@ export function secondCheckItems({ checks, pages, rendered, lang = 'ko' }) {
   });
 }
 
-export function parseSecondCheck(text, items) {
+function parseSecondCheck(text, items) {
   const raw = String(text ?? '');
   let data;
   try { data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return []; }
@@ -90,7 +80,6 @@ export function parseSecondCheck(text, items) {
       why: typeof entry.why === 'string' ? entry.why.slice(0, 300) : null }));
 }
 
-// Moves the findings the AI says the page contradicts to the "check by eye" list. Any failure leaves every finding as it was.
 export async function runSecondCheck({ checks, anomalies, pages, rendered, lang = 'ko', runner, env = process.env,
   ask = (prompt, options) => askRunner(runner, prompt, options), site }) {
   const items = secondCheckItems({ checks, pages, rendered, lang });

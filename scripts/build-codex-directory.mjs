@@ -1,5 +1,3 @@
-// Builds the ZIP uploaded to the OpenAI plugin directory (ChatGPT and Codex): a skills-only,
-// desktop-only plugin whose skill carries the same files as the GitHub Release ZIP.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -1,70 +1,60 @@
 ---
 name: optbrew
-description: Diagnose website discovery, customer journeys and performance, propose evidence-backed improvements, and verify approved changes.
+description: Diagnose website discovery, customer journeys, and performance, propose evidence-backed fixes, and verify approved changes.
 ---
 
 # optbrew
 
-Use optbrew to diagnose a service business, store or hybrid site. Treat discovery, real customer tasks and measured outcomes as equally important. Start with the local CLI (Node 22.4+) and open the references when relevant. If the CLI is not on PATH, use the optbrew program that came in the same package as this skill, when there is one. If neither is available, do not stop and do not send the operator off to set anything up first: ask for the site and goal if unknown, then run the [quick check](references/manual-audit.md) with your own page-reading tools in the same turn and give its result. Only after that result, mention in one sentence what the full command-line tool adds.
+Diagnose Google, Naver, and AI-answer readiness, customer conversion paths, and measured site performance with local evidence.
 
-## Start with the operator's goal
+## CLI Resolution & Zero-Tool Fallback
 
-1. Ask for the public site or local preview and what visitors need to accomplish: an inquiry, visit booking, checkout or another confirmed outcome. If the goal is already known, do not ask again.
-2. Run the audit with the appropriate mode. Save the first report.json, read its evidence and rank issues by proven impact and urgency. Distinguish visible friction, hidden technical evidence and missing data.
-3. In an agent session, also run the content and AI-answer review for the pages that matter most to the goal (home, service, price, contact) unless the operator declines: emit the judge queue, judge it in batches of 3–5 pages with exact quotes, and rerun with the judge file. Technical checks alone often pass a site whose notices are out of date or whose pages never answer the questions visitors ask.
-4. Show evidence from observed URL, viewport and measurement scope. Prefer an understandable reproduction or before/after view when the visual evidence is reviewed. Never claim a hypothetical conversion lift as a result.
-   - Embed only the approved crop paired with its exact audit run and finding. Use an opaque 8-bit RGB PNG without color profiles, alpha, or other rendering metadata. If an image is refused, re-export it to that format and review the resulting bytes again for private pixels; never reuse the previous approval or include the original image.
+- Run local `optbrew` CLI (Node 22.4+) or the `bin/optbrew.mjs` bundled beside this skill.
+- If neither CLI exists on the host, ask for target site and visitor goal only if unknown, then execute [quick check](references/manual-audit.md) in the same turn and state in one closing sentence what the full CLI adds.
 
-## Tell the operator the result in plain words
+## Modes & Key Flags
 
-Lead with one sentence: what most needs fixing, or that nothing in the checked scope needs fixing. Then list at most three fixes, each with the page, what a visitor or search engine experiences now and why it matters for being found or for inquiries. Name what was not checked and how to add it. Use everyday words; when a term such as noindex or canonical is unavoidable, explain it once in a short clause. Mention pages that appear deliberately kept out of search and ask the operator to confirm them. Give the report.html path last.
-
-## Modes and options
-
-| Mode | Purpose | Key options |
+| Command | Scope & Purpose | Primary Options |
 | --- | --- | --- |
-| `pulse` | Small public-site sample | `--pages`, `--lang ko\|en`, `--out`, `--obey-robots` |
-| `audit` | Whole-site diagnosis within measured scope | `--pages`, `--lang ko\|en`, `--out`, `--config`, `--obey-robots` |
-| `preview` | Loopback URL or local build | `--dir`, `--static-preview`, `--sitebrew`, `--repo` |
-| `ci` | Public-site threshold check | `--config`, `--vs`, `--emit-judge-queue`, `--judge-file` |
-| `compare` | Compare equivalent audit reports | `--before`, `--after`, `--out` |
-| `cite` | Without any AI account or key: write Naver search addresses and read saved Naver AI Briefing pages | `--ai none` (always), `--question`, `--naver-html`, `--baseline`, `--out` |
-| `performance` | Separate aggregate channel and site outcomes | `--import`, `--out` |
-| `draft` | Inspect one prepared change | `--plan` |
+| `audit <site>` | Full bounded public audit (`robots.txt` obeyed by default) | `--pages`, `--lang ko\|en`, `--out`, `--config`, `--gsc`, `--naver`, `--ignore-robots`, `--json` |
+| `pulse <site>` | Fast 5-page public sample | `--pages`, `--lang ko\|en`, `--out`, `--ignore-robots`, `--json` |
+| `preview` | Loopback server or local build directory (`obeyRobots=false`) | `--dir`, `--static-preview`, `--allow-hardlinks`, `--sitebrew`, `--repo`, `--spa-fallback`, `--obey-robots`, `--json` |
+| `ci <site>` | Threshold & ratchet gate against `.optbrew/baseline.json` | `--fail-on`, `--baseline`, `--update-baseline`, `--require-render`, `--json` |
+| `compare` | Intersection delta across two equivalent `report.json` runs | `--before`, `--after`, `--cite-before`, `--cite-after`, `--out`, `--json` |
+| `cite <site>` | Saved Naver AI Briefing & citation ledger (no external AI key) | `--ai none` (mandatory in agents), `--question`, `--naver-html`, `--brand`, `--baseline`, `--out` |
+| `performance` | Verified operator aggregate outcome report | `--import <aggregate.json>`, `--out`, `--lang ko\|en`, `--json` |
 
-Run `audit` and `pulse` with `--obey-robots`, so pages that robots.txt disallows are not read, and say so in the answer. Leave it off only after the operator confirms the site is theirs and asks to check the blocked pages too (a site that blocked itself by mistake is a finding).
+- Filter single verification lenses with `--only technical|naver|ai|agentic|schema|cwv|links|facts|conversion`.
+- Pass `--block-third-party` to isolate rendering from passive cross-origin stylesheets, fonts, and images.
+- Use `--static-preview` with `preview --dir <build>` when loopback binding is unavailable (file-only, zero network/browser, synthetic status, `ship_readiness: blocked`; add `--allow-hardlinks` for hardlinked package-store builds).
 
-When a local preview server cannot run here, keep the current security settings and use `optbrew preview --dir <approved-static-build> --static-preview --out <report-folder>`. This reads bounded HTML/text/XML files through an isolated resolver, never starts a server or browser, and makes no network calls. It does not execute scripts, prove HTTP behavior, rendered journeys, CWV, indexing or conversions; route/status values are synthetic and release readiness is blocked. It ignores project config, rejects live/proxy/owner-data/judge/CI options, supports `--only`, and is comparable only with equivalent static-file reports. Use an authorized live preview separately for remaining evidence.
+## Agent Session Closed-Loop Workflow (No `--ai` Nesting)
 
-Store repeated settings in optbrew.config.json. Preserve scope across comparisons. A higher or lower score alone is not proof of an actual outcome. Technical severity and the operator's business priority are distinct: check any confirmed broken inquiry/checkout/booking destination relevant to the stated goal, without claiming the visitor actually failed or changing the technical severity. Group links with a common destination while retaining the affected pages and available observed anchor labels.
+- Agent sessions forbid `--ai auto|claude|codex|anthropic` (enforced in-process with exit `2` and via host hooks).
+- Execute semantic and second-check verification directly inside the active agent turn:
+  1. Run `optbrew <mode> <target> --emit-judge-queue --out <dir> --json` (compact `<= 1 KB` stdout receipt returns `entry_gate`, `coverage`, `top_fixes`, `queue_paths`, `reports`).
+  2. Read `judge-queue.json`, evaluate batches of 3–5 pages (`answer_clarity`, `claim_support`, `freshness_truth`, `source_transparency`) using verbatim page quotes, and save `judgments.json`.
+  3. Run `optbrew <mode> <target> --judge-file judgments.json --emit-recheck-queue --out <dir> --json` to generate SimHash-deduped `recheck-queue.json` (`<= 10` items, `<= 20 KB`).
+  4. Verify `absence_items` against full page text and `second_check_items` against page markup, save `recheck.json`, and finalize with `--judge-file judgments.json --recheck-file recheck.json`.
+- For Sitebrew projects, run `optbrew preview --dir <project> --json`; `.sitebrew/project.json` maps findings to `app/page.tsx`, `app/layout.tsx`, `lib/site-model.json`, and `design/*/index.html`.
 
-## Sitebrew handoff and technical or semantic checks
+## Reporting & Remediation Contract
 
-After Sitebrew delivers, use preview for its local build or audit for its public site. Optbrew discovers .sitebrew/project.json in the selected project; explicit --sitebrew or --no-repo controls discovery. Read readiness and fact-verification warnings.
+- Lead with one plain-language sentence stating the top blocker (or that the checked scope passed), followed by at most 3 ranked fixes (`top_fixes`), unverified scope notes, deliberate `search_exclusions` confirmation, and the `report.html` path.
+- Never claim hypothetical traffic, ranking, or conversion lifts from diagnostic scores.
+- Require explicit operator scope approval before editing source files; verify approved edits under identical conditions and compare with `optbrew compare --before ... --after ...`.
+- If repository ownership or connection is unverified, deliver evidence and `fixes.md` only without creating substitute files.
 
-Use the deterministic technical checks and zero-token Semantic Sieve first. When needed use --emit-judge-queue, review independent batches of 3–5 pages with exact evidence and --judge-file to recheck. Use --vs for an isolated public competitor sample; its evidence does not alter primary scores. Retain all 24 existing technical and semantic checks, unknowns and scope.
+## Hard Gates
 
-Open report.html and the offline evidence report; check verified findings, actual sampled scope, source map leads, and the Live Preview Inspector. A listed path or visible button does not prove indexing or actual usability.
+- Never fabricate metrics, quotes, citations, or `report.json` / `.optbrew/baseline.json` artifacts.
+- Never bypass `robots.txt` without operator ownership confirmation (`--ignore-robots`), and never weaken SSRF, DNS-pinning, or captcha/bot-wall boundaries.
+- Never read browser profiles/sessions, request credentials or secret keys, submit live forms, contact customers, or deploy/submit changes without explicit approval.
+- Never invoke nested AI runners (`--ai != none`); always pass `--ai none` to `optbrew cite` and never automate Naver search fetches.
 
-## Operator decisions, fixes and follow-up
+## References
 
-- Ask which change the operator approves. If a repository is available, confirm its ownership, actual source and permitted review scope; isolate the change, verify and compare equivalent conditions. Present exact files and findings before opening the draft review. A draft review is not a deployment.
-- If the repository cannot be verified or connected, finish with diagnosis and visual evidence. Do not make a substitute copy or write unapproved changes.
-- To show the operator whether a fix changed AI answers, ask the same questions with your own web search tool before and after and report the cited URLs. Naver forbids automated search requests, so never fetch Naver search yourself: ask the operator to save the result page, then run `optbrew cite <url> --ai none --question "<question>" --naver-html <saved page> --out <report folder>` (the recheck adds `--baseline before/cite.json`). For a question the site is not cited for, tell the operator to add only facts true for their business, in their own words.
-- After an approved deployment, recheck the same conditions independently. Report inability to observe, never assume the target is healthy.
-
-## Optional performance evidence
-
-Technical and semantic audits require no accounts. Actual performance comes only from files and totals the operator provides; do not present a file as a live connection.
-
-1. **Local search summary/export:** use an existing Search Console or Search Advisor export with `--gsc` / `--naver`; transcribe only a clearly legible user-provided date range, clicks and impressions. For Naver, guide the manual steps in [owner telemetry](references/owner-telemetry.md) first; do not promise a direct API or native export.
-2. **Aggregate performance:** use the beginner synthetic example and verified-aggregate guidance in [owner telemetry](references/owner-telemetry.md). Offer to prepare the file for the operator from confirmed totals, not ask them to manipulate JSON. `performance --import <aggregate.json> --out <folder>` for an authorized normalized aggregate. Separate advertising clicks, organic clicks, site sessions, actual inquiries, actual visits, orders and sales. Preserve verified source, scope, dates, coverage, confirmed zero and unknown.
-
-## Hard gates
-
-- Never fabricate metrics, quotes or citations. Never weaken security, robots or SSRF boundaries.
-- Never read personal browser profiles or stored sessions, solicit sensitive access details, or change reporting portal settings.
-- Do the content and citation review yourself. Never run optbrew with `--ai auto`, `claude`, `codex`, `agy` or `anthropic`, never start another AI tool, and never use an API key. `cite` is run only with `--ai none`.
-- Never contact customers, submit live forms, make a purchase or publish, deploy, or submit data without explicit scope approval.
-
-See [quick check](references/manual-audit.md), [crawler tokens](references/ai-crawlers.md), [owner telemetry](references/owner-telemetry.md) and [policy boundaries](references/policies.md).
+- Fallback manual audit without CLI: [quick check](references/manual-audit.md)
+- Search, AI-answer, training, and agentic discovery rules: [crawler tokens](references/ai-crawlers.md)
+- Plane 3 local GSC/Naver exports & aggregate outcomes: [owner telemetry](references/owner-telemetry.md)
+- Scoring, schema truth, and authority boundaries: [policy boundaries](references/policies.md)

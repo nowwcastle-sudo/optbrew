@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { runInNewContext } from 'node:vm';
 import { runAuditPipeline } from '../src/pipeline.mjs';
+import { VIEWER_SCRIPT } from '../src/report/html.mjs';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,7 +78,8 @@ test('audit report exports partial membership without publishing the XML invento
   const root = await mkdtemp(join(tmpdir(), 'optbrew-coverage-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const receipt = await runAuditPipeline({ mode: 'preview', target: startUrl, cwd: root,
-    noRepo: true, noRender: true, offline: true });
+    noRepo: true, noRender: true, offline: true, lang: 'en' });
+  assert.equal(receipt.reports.evidence, undefined);
   const payload = JSON.parse(await readFile(receipt.reports.json, 'utf8'));
   const notice = payload.pages.findIndex(page => new URL(page.url).pathname === '/notice');
   assert.ok(notice >= 0);
@@ -85,13 +88,34 @@ test('audit report exports partial membership without publishing the XML invento
   assert.equal(finding.status, 'unknown');
   assert.ok(finding.gaps.includes('child_limit'));
   assert.doesNotMatch(JSON.stringify(finding), /child0\.xml|127\.0\.0\.1/);
-  const evidenceHtml = await readFile(receipt.reports.evidence, 'utf8');
-  assert.match(evidenceHtml, /script-src 'none'/);
-  assert.match(evidenceHtml, /Child sitemap not checked/);
-  assert.match(evidenceHtml, /<main id="evidence"/);
-  assert.match(evidenceHtml, /<summary>/);
-  assert.doesNotMatch(evidenceHtml, /127\.0\.0\.1|<script|https?:\/\//);
-
+  assert.ok(Array.isArray(payload.comparison_observations));
+  assert.doesNotMatch(JSON.stringify(payload.comparison_observations), /child0\.xml/);
+  const html = await readFile(receipt.reports.html, 'utf8');
+  assert.doesNotMatch(html, /evidence\.html|child0\.xml/);
+  const data = html.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  assert.doesNotMatch(JSON.stringify(JSON.parse(data).report.diagnostic_evidence), /child0\.xml|127\.0\.0\.1/);
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.attributes = {}; this.className = ''; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
+    hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
+    addEventListener(name, action) { this.events[name] = action; }
+    focus() {}
+  }
+  const viewerRoot = new Element('div');
+  const document = {
+    documentElement: new Element('html'),
+    createElement: name => new Element(name),
+    getElementById: name => name === 'optbrew-data' ? { textContent: data } : viewerRoot,
+  };
+  runInNewContext(VIEWER_SCRIPT, { document, URL, navigator: { clipboard: { writeText: async () => {} } } });
+  const descendants = node => [node, ...node.children.flatMap(child => typeof child === 'object' && child ? descendants(child) : [])];
+  const nodes = descendants(viewerRoot);
+  nodes.find(node => node.tag === 'button' && node.textContent === 'Evidence').events.click();
+  const renderedObs = descendants(viewerRoot).filter(node => node.className === 'evidence-observation');
+  assert.ok(renderedObs.some(node => descendants(node).some(child => typeof child.textContent === 'string' && child.textContent.includes('Child sitemap not checked'))));
 });
 
 test('an instant meta refresh is followed like a redirect; a slow auto-reload page is kept', async t => {

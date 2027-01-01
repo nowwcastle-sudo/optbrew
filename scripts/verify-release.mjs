@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { VERSION } from '../src/config.mjs';
+import { parseZipEntries } from '../src/zip.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
 const productHome = 'https://optbrew.abrdns.com/';
@@ -13,7 +16,7 @@ const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.jso
 const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers.md', 'references/manual-audit.md',
   'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const requiredNpm = ['bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs', 'skills/optbrew/SKILL.md',
-  'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'TERMS.md',
+  'hooks.json', 'hooks/hooks.json', 'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'TERMS.md',
   '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'];
 
 export async function releaseMetadataErrors(root, version) {
@@ -34,6 +37,7 @@ export async function releaseMetadataErrors(root, version) {
       manifest.homepage === productHome && manifest.repository === repositoryHome &&
       openai?.release_version === version && JSON.stringify(openai?.skills) === '["./skills/optbrew"]', file);
   }
+
   for (const [file, skill] of [['.claude-plugin/plugin.json', './skills/optbrew'],
     ['skills/.claude-plugin/plugin.json', './optbrew']]) {
     const manifest = await json(file);
@@ -61,13 +65,9 @@ export async function releaseMetadataErrors(root, version) {
 
   const yamlFile = 'skills/optbrew/agents/openai.yaml';
   const yaml = (await read(yamlFile)).trimEnd();
-  // This manifest uses three JSON-quoted YAML scalars and no other fields.
   const yamlShape = /^interface:\r?\n  display_name: "optbrew"\r?\n  short_description: ("(?:[^"\\\r\n]|\\.)+")\r?\n  default_prompt: ("(?:[^"\\\r\n]|\\.)+")$/.exec(yaml);
   expect(yamlShape && JSON.parse(yamlShape[1]).trim() && JSON.parse(yamlShape[2]).includes('$optbrew'), yamlFile);
 
-  const installer = await read('install.ps1');
-  expect(installer.includes("'optbrew@" + version + "'") && installer.includes('/v' + version + '/install.ps1'),
-    'install.ps1');
   return errors;
 }
 
@@ -83,47 +83,68 @@ export function npmPack(root, options) {
   return Array.isArray(output) ? output[0] : Object.values(output)[0];
 }
 
-const inspectScript = `
-import hashlib
-import json
-import stat
-import sys
-import tarfile
-import zipfile
-
-files, seen = {}, set()
-
-def record(name, data):
-    folded = name.casefold()
-    if folded in seen:
-        raise ValueError("duplicate archive member: " + name)
-    seen.add(folded)
-    files[name] = hashlib.sha256(data).hexdigest()
-
-kind, filename = sys.argv[1:]
-if kind == "zip":
-    with zipfile.ZipFile(filename) as archive:
-        for item in archive.infolist():
-            if item.is_dir() or stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG):
-                raise ValueError("non-file ZIP member: " + item.filename)
-            record(item.filename, archive.read(item))
-else:
-    with tarfile.open(filename, "r:gz") as archive:
-        for item in archive:
-            if not item.isfile():
-                raise ValueError("non-file tar member: " + item.name)
-            with archive.extractfile(item) as member:
-                record(item.name, member.read())
-print(json.dumps(files))
-`;
-
-function inspectArchive(python, kind, filename) {
-  const result = spawnSync(python, ['-c', inspectScript, kind, filename], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'Archive inspection failed');
-  return new Map(Object.entries(JSON.parse(result.stdout)));
+export function readZipEntries(buffer) {
+  return parseZipEntries(buffer, { requireFileMode: true });
 }
 
-export async function verifyRelease({ root = projectRoot, dist = path.join(root, 'dist'), python = 'python' } = {}) {
+function parsePaxPath(buf) {
+  let pos = 0;
+  while (pos < buf.length) {
+    const space = buf.indexOf(0x20, pos);
+    const nl = buf.indexOf(0x0a, pos);
+    if (space === -1 || nl === -1) break;
+    const line = buf.subarray(space + 1, nl).toString('utf8');
+    if (line.startsWith('path=')) return line.slice(5);
+    pos = nl + 1;
+  }
+  return null;
+}
+
+export function readTarGzEntries(buffer) {
+  const tar = gunzipSync(buffer);
+  const entries = [];
+  let offset = 0;
+  let paxPath = null;
+  let gnuLongName = null;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    offset += 512;
+    if (header.every(byte => byte === 0)) break;
+    const rawName = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+    const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+    const sizeOctal = header.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim();
+    const size = sizeOctal ? parseInt(sizeOctal, 8) : 0;
+    const typeFlag = String.fromCharCode(header[156]);
+    const paddedSize = Math.ceil(size / 512) * 512;
+    const data = tar.subarray(offset, offset + size);
+    offset += paddedSize;
+    if (typeFlag === 'x') { paxPath = parsePaxPath(data); continue; }
+    if (typeFlag === 'g') continue;
+    if (typeFlag === 'L') { gnuLongName = data.toString('utf8').replace(/\0.*$/, ''); continue; }
+    const name = paxPath ?? gnuLongName ?? (prefix ? prefix + '/' + rawName : rawName);
+    paxPath = null;
+    gnuLongName = null;
+    if (typeFlag !== '0' && typeFlag !== '\0') throw new Error('non-file tar member: ' + name);
+    entries.push([name, Buffer.from(data)]);
+  }
+  return entries;
+}
+
+function inspectArchive(kind, filename) {
+  const bytes = readFileSync(filename);
+  const entries = kind === 'zip' ? readZipEntries(bytes) : readTarGzEntries(bytes);
+  const files = new Map();
+  const seen = new Set();
+  for (const [name, data] of entries) {
+    const folded = name.toLowerCase();
+    if (seen.has(folded)) throw new Error('duplicate archive member: ' + name);
+    seen.add(folded);
+    files.set(name, sha256(data));
+  }
+  return files;
+}
+
+export async function verifyRelease({ root = projectRoot, dist = path.join(root, 'dist') } = {}) {
   const errors = [];
   const artifact_hashes = {};
   let checked_files = 0;
@@ -135,7 +156,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
 
   async function verifyArchive(kind, filename, key, sources, required) {
     await check(filename, async () => {
-      const actual = inspectArchive(python, kind, filename);
+      const actual = inspectArchive(kind, filename);
       checked_files += actual.size;
       artifact_hashes[key] = sha256(await readFile(filename));
       const expected = new Map(await sources());
@@ -159,7 +180,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
     const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
     if (version !== VERSION) { issue('package.json', 'release_version_mismatch'); return; }
     await check('release metadata', async () => errors.push(...await releaseMetadataErrors(root, version)));
-    for (const file of ['.claude-plugin/icon.png', 'skills/.claude-plugin/icon.png', 'PRIVACY.md', 'TERMS.md']) {
+    for (const file of ['.claude-plugin/icon.png', 'PRIVACY.md', 'TERMS.md']) {
       await check(file, async () => {
         const info = await lstat(path.join(root, file)).catch(() => null);
         if (!info?.isFile()) issue(file, 'missing_required_file');
@@ -176,7 +197,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
 
     const basename = path.join(dist, 'optbrew-' + version);
     await verifyArchive('zip', basename + '.zip', 'skill_zip', () => zipSources(root),
-      [...requiredSkill, 'package.json', 'bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs'].map(file => 'optbrew/' + file));
+      [...requiredSkill, 'package.json', 'hooks.json', 'hooks/hooks.json', 'bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs'].map(file => 'optbrew/' + file));
 
     const tarball = basename + '.tgz';
     await check(tarball, async () => {

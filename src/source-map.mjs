@@ -7,11 +7,11 @@ import { pageUrl, safeUrl } from './checks/crawl-index.mjs';
 import { createScope } from './scope.mjs';
 import { isSensitiveRepoPath, redactSecrets } from './secrets.mjs';
 
-const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', '.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi', 'tests', 'test', '__tests__']);
+const ignored = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'out', 'coverage', '.optbrew', '.sitebrew', '.agents', '.claude', '.agent', '.cursor', '.opencode', '.pi', 'tests', 'test', '__tests__']);
 const maxFile = 512 * 1024;
 const edge = /(?:^|\/)(?:next\.config\.[^/]+|vercel\.json|netlify\.toml|_headers|_redirects|middleware\.[^/]+|nginx[^/]*\.conf)$/i;
-const global = /(?:^|\/)(?:(?:layout|_document|_app|next\.config|astro\.config|nuxt\.config|svelte\.config)\.[^/]+|app\.html|index\.html)$/i;
-const templates = /(?:^|\/)(?:pages|app|routes|components|templates)(?:\/|$)/i;
+const global = /(?:^|\/)(?:(?:layout|_document|_app|next\.config|astro\.config|nuxt\.config|svelte\.config)\.[^/]+|site-model\.json|app\.html|index\.html)$/i;
+const templates = /(?:^|\/)(?:pages|app|routes|components|templates|design)(?:\/|$)/i;
 const content = /(?:^|\/)content\/|\.(?:mdx?|html?)$/i;
 const stop = new Set(['home', 'index', 'default', 'true', 'false', 'undefined', 'description', 'canonical', 'javascript', 'localhost']);
 const usablePath = path => !/[\u0000-\u001f\u007f]/.test(path) &&
@@ -24,7 +24,7 @@ function* repoFiles(root) {
     let entries;
     try { entries = readdirSync(folder, { withFileTypes: true }); } catch { continue; }
     for (const entry of entries) {
-      if (!entry.isDirectory() && !entry.isFile()) continue; // Skip links, junctions, and special files.
+      if (!entry.isDirectory() && !entry.isFile()) continue;
       const path = join(folder, entry.name);
       const name = relative(root, path).split(sep).join('/');
       if (!usablePath(name)) continue;
@@ -89,7 +89,6 @@ function rankFile(file, search) {
   const { layer, parts, tokens } = search;
   if (layer === 'edge_or_external' && !edge.test(file.path)) return null;
   const filePath = file.path.toLowerCase();
-  // A route part keeps its extension (contact.html); match it whole, or by its name without the extension.
   const segments = filePath.split(/[/.]/);
   const route = [...parts].some(part => segments.includes(part) || segments.includes(part.replace(/\.[a-z0-9]{1,5}$/, '')) ||
     filePath === part || filePath.endsWith('/' + part));
@@ -103,7 +102,7 @@ function rankFile(file, search) {
   return { path: file.path, line, rank: weight + offsets.length * 3, literal: offsets.length > 0, topology: weight > 0 };
 }
 
-const allowedLenses = new Set(['technical', 'naver', 'ai', 'schema', 'cwv', 'links', 'facts', 'conversion']);
+const allowedLenses = new Set(['technical', 'naver', 'ai', 'agentic', 'schema', 'cwv', 'links', 'facts', 'conversion']);
 
 export function buildVerifyCmd(options = {}) {
   const cmd = verifyCmd(options);
@@ -127,7 +126,6 @@ function verifyCmd({ targetClass, targetUrl, dir, cwd, repoDir, lens, staticPrev
     return 'optbrew preview http://localhost:3000 --only ' + chosen;
   }
   if (repoDir) return 'optbrew preview http://localhost:3000 --only ' + chosen;
-  // Name the audited site so the command runs as printed; only a plain https address is safe to paste into a shell.
   const site = safeUrl(targetUrl);
   const address = site && site.protocol === 'https:' && !site.username && !site.password && /^[A-Za-z0-9.-]+$/.test(site.hostname) ?
     site.origin + (/^\/[A-Za-z0-9._~\/-]*$/.test(site.pathname) ? site.pathname : '/') : null;

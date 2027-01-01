@@ -1,22 +1,7 @@
-// Why an AI tool (claude, codex, agy or the Anthropic API) failed, in words a first-time user can act on.
-// The tools explain a failure in different places: claude prints its reason in the JSON on standard output
-// (is_error, result) and exits 1; codex and agy write to standard error; the API answers with a status. The
-// reason is cut short and anything that looks like a key, token or e-mail address is hidden before it is shown.
+import { redact } from './secrets.mjs';
 
-const NAMED_SECRET = /\b(bearer|token|key|secret|password|api[-_]?key)(["'\s:=]+)[^\s"',]{6,}/gi; // name = value
-const SECRET = [
-  /\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, // e-mail address
-  /\b(sk|pk|rk|ghp|gho|ghs|xox[abpr]|AIza|ya29)[-_.][\w-]{8,}/gi, // known key and token prefixes
-  /\b[A-Za-z0-9+/_-]{32,}={0,2}/g, // long opaque strings
-];
+export { redact };
 
-export function redact(text) {
-  let out = String(text ?? '').replace(NAMED_SECRET, (match, name, sep) => name + sep + '[가림]');
-  for (const pattern of SECRET) out = out.replace(pattern, '[가림]');
-  return out;
-}
-
-// The reason a finished command gave: claude's JSON result on standard output, else the last lines of either stream.
 export function commandReason(out, err) {
   const parts = [];
   for (const line of String(out ?? '').split('\n').reverse()) {
@@ -37,8 +22,6 @@ export function commandReason(out, err) {
   return redact(parts.join(' | ').replace(/\s+/g, ' ').slice(0, 300));
 }
 
-// auth: not signed in or the key is wrong. quota: a usage or rate limit. missing: the command is not installed.
-// timeout: no answer in time. other: anything else. auth, quota and missing end the same way on every retry.
 export function classifyAiFailure(message) {
   const text = String(message ?? '');
   if (/not (found|recognized) on PATH|ENOENT|command not found|is not recognized/i.test(text)) return 'missing';
@@ -52,12 +35,11 @@ export const isPermanentFailure = kind => kind === 'auth' || kind === 'quota' ||
 
 const TOOLS = ['claude', 'codex', 'anthropic'];
 
-// What to try instead: the other tools, never the one that just failed.
-export function otherTools(runner, tools = TOOLS) {
+function otherTools(runner, tools = TOOLS) {
   return tools.filter(tool => tool !== runner);
 }
 
-const signIn = { claude: 'claude', codex: 'codex login', agy: 'agy' };
+const signIn = { claude: 'claude', codex: 'codex login' };
 
 export function aiFailureAdvice(kind, runner, lang = 'en', { tools = TOOLS } = {}) {
   const ko = lang === 'ko';
@@ -77,7 +59,6 @@ export function aiFailureAdvice(kind, runner, lang = 'en', { tools = TOOLS } = {
   return (ko ? '다시 실행해 보세요.' : 'Run again.') + instead;
 }
 
-// "claude: claude exited with 1: Authentication error" → "Authentication error": the tool is named next to it anyway.
 export function plainReason(message) {
-  return String(message ?? '').replace(/^(?:(?:claude|codex|agy|Anthropic API)(?::| exited with -?\d+:| timed out after \d+ s:?)\s*)+/i, '').trim() || String(message ?? '');
+  return String(message ?? '').replace(/^(?:(?:claude|codex|Anthropic API)(?::| exited with -?\d+:| timed out after \d+ s:?)\s*)+/i, '').trim() || String(message ?? '');
 }

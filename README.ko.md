@@ -43,7 +43,7 @@ Codex에서는 이 저장소를 플러그인 마켓플레이스로 추가할 수
 
 `pulse`는 몇 쪽만 몇 초 안에 봅니다. `audit --repo .`는 문제를 내 저장소의 수정 후보 파일과 연결합니다.
 
-`audit`와 `pulse`는 **내 사이트 점검용**입니다. 실수로 사이트를 막아 둔 것도 찾아야 하므로 robots.txt가 막은 페이지도 읽습니다. 남의 사이트를 볼 때는 `--obey-robots`를 붙이세요. 그러면 그 사이트의 robots.txt가 막은 페이지는 읽지 않습니다.
+`audit`·`pulse`·`ci`는 기본적으로 `robots.txt`를 지킵니다. 내 사이트에서 실수로 차단된 페이지까지 함께 점검하려면 `--ignore-robots`를 붙이세요. `preview`는 기본으로 `robots.txt`를 무시하며, 필요할 때 `--obey-robots`로 켤 수 있습니다.
 
 반복 실행 설정은 선택 파일 `optbrew.config.json`에 둡니다. 요약은 `report.md`,
 자동 처리에는 `report.json`을 사용합니다. `report.html` 하나에서 **한국어·영어를 전환**하고
@@ -80,9 +80,8 @@ Optbrew는 SEO·NEO(네이버)·AEO·GEO·LLMO 감사, `llms.txt`, 고급 JSON-L
 - `--vs <url>`은 경쟁 사이트를 별도 호스트 범위에서 비교합니다. 자동 검사는 `optbrew ci`를 씁니다.
 - 아임웹·카페24·고도몰·Wix·WordPress·Shopify로 만든 사이트는 제작 도구를 알아보고, 고칠 곳을 그
   도구의 관리자 화면 메뉴로 안내합니다.
-- `--pdf`를 붙이면 설치된 Chrome·Edge로 `report.pdf`도 만듭니다.
 - `optbrew cite <주소>`는 웹 검색을 하는 AI에게 손님이 할 질문을 묻고, 답변이 이 사이트를 출처로
-  인용하는지 확인합니다. 이미 로그인한 `claude`·`codex`·`agy`(Antigravity, Gemini) 명령이나 `ANTHROPIC_API_KEY`를 쓰며(`--ai`로 고름), 질문은
+  인용하는지 확인합니다. 이미 로그인한 `claude`·`codex` 명령이나 `ANTHROPIC_API_KEY`를 쓰며(`--ai`로 고름), 질문은
   `--question`으로 주거나 비워 두면 AI가 사이트를 보고 3개를 만듭니다. 네이버는 자동 검색을 금지하므로,
   브라우저에서 네이버 검색 결과를 저장(Ctrl+S)한 파일을 `--naver-html`로 주면 AI 브리핑의 출처를 읽습니다.
   고친 뒤 `--baseline 이전/cite.json`으로 같은 질문을 다시 묻고, 두 보고서 폴더에 cite.json이 있으면
@@ -122,17 +121,6 @@ Plane 1(기술 점검 + 로컬 헤드리스 Chrome Lab CWV)과 Plane 2(Determini
    만들어 `--gsc`·`--naver`로 바로 반영합니다.
 2. **내보내기 파일 직접 지정:** 내려받은 Search Console(`.zip`·`.csv`·`.txt`) 또는 네이버
    서치어드바이저(`.txt`·`.csv`) 파일을 `--gsc <경로>`·`--naver <경로>`로 오프라인 파싱합니다.
-3. **실사용 필드 CWV 조회 (단독 CLI 전용):** 단독 npm CLI에서는 `optbrew key set google`로
-   Google API 키를 로컬 `~/.optbrew/credentials.json`에 저장해 `X-Goog-Api-Key` 헤더로 CrUX/PSI를
-   조회할 수 있습니다 (Claude 디렉토리 플러그인은 무계정·무키 정책을 위해 제외됨).
-
-
-### 선택형 로컬 감시 (개발 후보)
-별도로 승인한 스케줄러의 관측 결과를 사용하거나, 기준 보고서에 연결된 새 감사를 자동 호출할 수 있습니다. 알림은 로컬 수신함에만 남기며 Optbrew가 예약을 직접 등록하지는 않습니다. [로컬 감시 설정](https://github.com/nowwcastle-sudo/optbrew/blob/main/docs/optbrew-local-monitor.md)과 `optbrew --help`를 참고하세요.
-
-### Google 사이트 속성 및 웹 스트림 선택 (테스트 클라이언트 전용)
-
-대상 홈페이지 주소만 지정하면 읽기 전용 동의 후 해당 주소와 일치하는 접근 가능한 속성만 표시합니다. 운영자가 도메인 전체 또는 URL 접두어를 직접 선택하고 조회 기간을 별도로 확인합니다. GA4는 --provider ga4로 해당 사이트 호스트와 웹 스트림만 선택하고 속성 전체 집계와 구분합니다. 주요 이벤트 합계는 참고 값으로만 표시합니다. 토큰은 저장하지 않습니다. 공개 앱 승인·배포 준비가 끝나기 전까지 개발자 시험 명령에만 별도 로컬 Desktop 인증 설정 파일이 필요합니다. 일반 사용자에게 개별 OAuth 앱 발급을 요구할 계획은 아닙니다.
-
-
-URL 접두어 속성에서 끝 슬래시(/) 유무가 다른 주소는 정확히 일치하지 않습니다. 더 넓은 속성의 전체 검색 실적은 별도로 선택·승인받으며 특정 페이지 단독 실적처럼 표시하지 않습니다. GA4는 확인된 사이트 호스트와 웹 스트림을 선택해야 하며, 확인되지 않은 속성 전체를 직접 조회하는 방식은 허용하지 않습니다. Google 인증 링크는 Optbrew가 실행 중인 같은 PC에서 5분 내 승인하세요. 시간이 지나면 이전 링크를 닫고 같은 명령을 재실행하면 됩니다.
+3. **실사용 필드 CWV 조회 (선택):** 환경 변수 `OPTBREW_GOOGLE_API_KEY`(또는 `GOOGLE_API_KEY`)를
+   지정하면 `X-Goog-Api-Key` 헤더로 CrUX/PSI를 조회할 수 있습니다 (Claude 디렉토리 플러그인은 무계정·무키 정책을 위해 제외됨).
+4. **성과 집계 보고서:** `optbrew performance --import <집계.json> --out <폴더>`로 운영자가 제공한 정규화 수치에서 `performance.html`을 만듭니다.

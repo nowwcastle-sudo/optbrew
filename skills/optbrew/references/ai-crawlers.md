@@ -1,29 +1,36 @@
-# Search and AI crawler tokens (checked 2026-10-15)
+# Search, AI-Answer & Agentic Discovery Matrix
 
-The `plane1_technical` audit checks whether each applicable search or AI-answer crawler can fetch a sampled public page. The robots rules and token matrix are implemented in the optbrew audit engine. The rows below summarize vendor documentation checked on the date above. Recheck official vendor documentation before making policy decisions.
+## Scored Search & AI-Answer Crawlers (`plane1_technical`)
 
-| Protocol engine | robots.txt token | Role | Vendor statement (summary) |
+| Engine Key | `robots.txt` Token | Check ID & Severity | Deterministic Rule |
 | --- | --- | --- | --- |
-| `google`, `google_ai` | Googlebot | search | Google's AI features need no extra technical requirement: a page must be indexed and snippet-eligible, and robots directives for Googlebot are the control for site owners (Google Search Central AI features documentation). |
-| `naver` | Yeti | search | Naver Search Advisor robots guidance uses `User-agent: Yeti` in its examples (Naver Search Advisor robots guide, checked 2026-10-15). |
-| `chatgpt` (alias `openai`) | OAI-SearchBot | search | Sites opted out of OAI-SearchBot are not shown in ChatGPT search answers (OpenAI crawlers documentation). |
-| `claude` (alias `anthropic`) | Claude-SearchBot | search | Blocking stops indexing for Claude search and may reduce visibility (Anthropic crawler documentation). |
-| `perplexity` | PerplexityBot | search | Surfaces and links sites in Perplexity results and is not used for foundation-model training (Perplexity bots documentation). |
+| `google` | `Googlebot` | `robots-allow-google` (`P0`) | Indexable pages and required same-origin CSS/JS must remain fetchable; `5xx` robots acts as block. |
+| `naver` | `Yeti` | `robots-allow-naver` (`P0`) | Required when `naver` engine is active (`ko` locale); blocks on page or required CSS/JS fail `P0`. |
+| `ai` (OpenAI) | `OAI-SearchBot` | `robots-allow-ai-search` (`P1`) | Controls ChatGPT search citation eligibility; `Disallow` triggers `P1` policy review finding. |
+| `ai` (Anthropic) | `Claude-SearchBot` | `robots-allow-ai-search` (`P1`) | Controls Claude search indexing and citation visibility; `Disallow` triggers `P1` finding. |
+| `ai` (Perplexity) | `PerplexityBot` | `robots-allow-ai-search` (`P1`) | Controls Perplexity answer surfacing and linking (distinct from foundation-model training). |
 
-Tokens that are never scored, as the design rule "allowing training bots earns no score" requires. Blocking them is a content-licensing choice, not a failure:
+## Unscored Training & User-Fetch Tokens (`info` Only)
 
-| Token | Role | robots.txt controls it |
+| `robots.txt` Token | Vendor Role | `robots.txt` Scope & Scoring Boundary |
 | --- | --- | --- |
-| GPTBot | OpenAI model training | yes |
-| ChatGPT-User | user-initiated visits | OpenAI: robots rules may not apply |
-| ClaudeBot | Anthropic model training | yes |
-| Claude-User | user-initiated retrieval | yes |
-| Perplexity-User | user-initiated fetch | generally ignores robots directives |
-| Google-Extended | Gemini training and grounding | yes; does not impact inclusion in Google Search |
+| `GPTBot` | OpenAI model training | Honored by vendor; blocking is a licensing choice and deducts `0` points. |
+| `ChatGPT-User` | User-prompted fetch | Vendor notes `robots.txt` rules may not apply to user-initiated visits; unscored. |
+| `ClaudeBot` | Anthropic model training | Honored by vendor; blocking deducts `0` points. |
+| `Claude-User` | User-prompted retrieval | Honored by vendor; unscored informational token. |
+| `Perplexity-User` | User-prompted fetch | Generally ignores `robots.txt` for direct user requests; unscored. |
+| `Google-Extended` | Gemini training & grounding | Controls training/grounding opt-out without removing pages from Google Search; unscored. |
 
-Select the applicable engines with `engines` in the project config. The audit reports
-`robots-allow-google`, `robots-allow-naver`, and `robots-allow-ai-search`. The
-`technical` check group includes Google access and sitemap discovery. An AI search
-block is a P1 finding. Training controls are informational. An access-denied or
-rate-limited robots response can leave access unknown, and a server error is
-reported as unreachable. See [policies](policies.md) before changing crawler access.
+## 2026 Agentic Web Discovery Checks (`--only agentic`)
+
+| Check ID | Endpoint / Markup | Absent (`404`) Verdict | Present (`200`) Validation Invariant |
+| --- | --- | --- | --- |
+| `llms-txt-valid` | `/llms.txt` | `not_applicable` (`0` penalty) | Reject HTML soft-404 responses; require `>= 50` UTF-8 bytes, `# H1` heading, and Markdown `[label](path)` links. |
+| `ard-catalog-valid` | `/.well-known/ai-catalog.json` or `ard.json` | `not_applicable` (`0` penalty) | Require valid JSON object with non-empty metadata (`name`/`version`/`issuer`) and resource/endpoint descriptors. |
+| `rss-feed-discoverable` | `<link rel="alternate" type="application/rss+xml\|application/atom+xml">` | `not_applicable` (`0` penalty) | When feed `<link>` is declared on home HTML, `href` must resolve to a valid public feed address. |
+
+## Counter-Slop Guardrails
+
+- ❌ Treat `Disallow: /` for `GPTBot` or `Google-Extended` as an SEO defect -> ✅ Score only search/citation tokens (`Googlebot`, `Yeti`, `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`).
+- ❌ Penalize clean brochure or static sites lacking `/llms.txt` or `ai-catalog.json` -> ✅ Emit `not_applicable` (`applicable: false`) on `404` so `plane1_technical` stays `100`.
+- ❌ Assume vendor crawler policy is permanent -> ✅ Re-verify official vendor crawler docs with check date before advising `robots.txt` policy edits; see [policies](policies.md).

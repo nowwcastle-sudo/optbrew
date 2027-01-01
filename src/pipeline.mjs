@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, parse, resolve as absolute } from 'node:path';
-import { createCas } from './cas.mjs';
+import { createCas, sha256 } from './cas.mjs';
+import { isAgentSession } from './ai-runner.mjs';
+import { probeAgenticResources } from './checks/agentic.mjs';
 import { CHECK_CATALOG, runAllChecks } from './checks/index.mjs';
 import { accessBlocked, isHtml, pageUrl, regionBlocked } from './checks/crawl-index.mjs';
 import { clusterPages } from './cluster.mjs';
@@ -10,10 +12,12 @@ import { runCompetitorBenchmark } from './competitor.mjs';
 import { ConfigError, VERSION, detectLocale, loadConfig } from './config.mjs';
 import { crawlSite, normalizeUrl, startPreviewServer, createStaticPreview } from './crawl.mjs';
 import { compareReports, createBaseline, evaluateCiGate } from './diff.mjs';
+import { headingOutline, headingSkip } from './html.mjs';
 import { applyJudgeFile, buildJudgeQueue, fullBodies, pagesToDraw } from './judge.mjs';
 import { recheckAbsences, absent } from './absence-recheck.mjs';
 import { JUDGE_RUNNERS, pickRunner, runJudge } from './judge-runner.mjs';
-import { renderPages } from './render.mjs';
+import { applyRecheckFile, buildRecheckQueue } from './recheck-queue.mjs';
+import { createRenderBrowser, renderPages } from './render.mjs';
 import { runSecondCheck } from './second-check.mjs';
 import { detectEntryGate } from './gate.mjs';
 import { contactPathsOf } from './contact.mjs';
@@ -21,8 +25,6 @@ import { buildReportJson, writeJsonFile, writeReportJson } from './report/json.m
 import { writeReportHtml } from './report/html.mjs';
 import { aiReviewFailureNote } from './report/terminal.mjs';
 import { networkFailureText } from './network-failure.mjs';
-import { writeEvidenceHtml } from './report/evidence-html.mjs';
-import { writeReportPdf } from './report/pdf.mjs';
 import { writeFixesMarkdown, writeReportMarkdown } from './report/md.mjs';
 import { createScope } from './scope.mjs';
 import { scoreAudit } from './score.mjs';
@@ -33,12 +35,9 @@ import { createTransport } from './transport.mjs';
 const lenses = new Set(Object.values(CHECK_CATALOG).flatMap(check => check.lenses));
 const judges = ['none', 'cluster', 'all'];
 const STATIC_REPORT_ORIGIN = 'https://static-preview.invalid';
-// Pages drawn after the checks to settle a heading finding the drawn sample could not (see runAuditPipeline).
 const SCREEN_DRAW_LIMIT = 16;
 
 function redactStaticOrigin(report, origin) {
-  // A reserved, non-resolving display identity preserves route paths and
-  // comparisons without directing the operator to a real local service.
   const walk = value => typeof value === 'string' ? value.replaceAll(origin, STATIC_REPORT_ORIGIN) :
     Array.isArray(value) ? value.map(walk) :
     value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)])) : value;
@@ -60,7 +59,7 @@ export async function readReportInput(path) {
     (report.normalized_urls === undefined || list(report.normalized_urls)) &&
     (report.cluster_urls === undefined || (report.cluster_urls &&
       Object.values(report.cluster_urls).every(list)));
-  if (![VERSION, '1.2.2', '1.2.1', '1.2.0', '1.1.0', '1.0.0'].includes(report?.schema_version) || !(isReport || isBaseline)) {
+  if (report?.schema_version !== VERSION || !(isReport || isBaseline)) {
     throw new Error('Invalid Optbrew report or baseline');
   }
   return report;
@@ -80,7 +79,8 @@ function validateOptions(options, mode) {
   if (options.staticPreview && (mode !== 'preview' || !options.dir || options.target || options.url ||
       options.spaFallback || options.proxy || options.proxyUrl || options.transport || options.vs ||
       options.requireRender || options.gsc || options.naver || options.sitebrew || options.config || options.configPath ||
-      options.judgeFile || options.emitJudgeQueue || (options.judge && options.judge !== 'none') ||
+      options.judgeFile || options.emitJudgeQueue || options.emitRecheckQueue || options.recheckFile ||
+      (options.judge && options.judge !== 'none') ||
       options.failOn || options.baseline || options.updateBaseline)) {
     throw new ConfigError('--static-preview requires preview --dir and does not accept live, config, judge, owner-data or CI options');
   }
@@ -93,10 +93,17 @@ function validateOptions(options, mode) {
     throw new ConfigError('--judge none conflicts with a judge queue or file');
   }
   if (options.emitJudgeQueue && options.judgeFile) throw new ConfigError('--emit-judge-queue conflicts with --judge-file');
-  if (options.ai !== undefined) {
-    if (!JUDGE_RUNNERS.includes(options.ai)) throw new ConfigError('Invalid --ai (use auto, claude, codex or anthropic)');
-    if (options.emitJudgeQueue || options.judgeFile || options.judge === 'none' || options.staticPreview) {
-      throw new ConfigError('--ai conflicts with --emit-judge-queue, --judge-file, --judge none and --static-preview');
+  if (options.emitRecheckQueue && options.recheckFile) throw new ConfigError('--emit-recheck-queue conflicts with --recheck-file');
+  if (options.emitJudgeQueue && (options.emitRecheckQueue || options.recheckFile)) {
+    throw new ConfigError('--emit-judge-queue conflicts with --emit-recheck-queue and --recheck-file');
+  }
+  if (options.ai !== undefined && options.ai !== 'none') {
+    if (!JUDGE_RUNNERS.includes(options.ai)) throw new ConfigError('Invalid --ai (use auto, claude, codex, anthropic or none)');
+    if (options.emitJudgeQueue || options.judgeFile || options.emitRecheckQueue || options.recheckFile || options.judge === 'none' || options.staticPreview) {
+      throw new ConfigError('--ai conflicts with --emit-judge-queue, --judge-file, --emit-recheck-queue, --recheck-file, --judge none and --static-preview');
+    }
+    if (!options.judgeAsk && !options.secondCheckAsk && !options.recheckAsk && isAgentSession(options.env ?? process.env)) {
+      throw new ConfigError('Agent session detected: nested --ai is disabled. Use --emit-judge-queue / --judge-file and --emit-recheck-queue / --recheck-file instead.');
     }
   }
   return only;
@@ -131,7 +138,6 @@ function judgeInput(data, ephemeralOrigin) {
   const rows = Array.isArray(data) ? data : data?.entries ?? data?.judgments;
   if (!Array.isArray(rows)) throw new Error('Judge file must contain an array of judgments');
   if (!ephemeralOrigin) return data;
-  // A new static preview server uses a new port. The judge still verifies the exact page hash and quote.
   const entries = rows.map(row => {
     if (typeof row?.url !== 'string') return row;
     const url = URL.parse(row.url);
@@ -148,7 +154,6 @@ function previousPreviewOrigin(previous, currentOrigin) {
   const from = URL.parse(previous.target?.url ?? '');
   if (!currentOrigin || previous.target?.class !== 'preview' || from?.protocol !== 'http:' ||
       from.hostname !== '127.0.0.1' || from.origin === currentOrigin) return previous;
-  // An explicit --diff between static previews compares the same routes across ephemeral ports.
   const rebind = raw => {
     const url = URL.parse(raw);
     if (url?.origin !== from.origin) return raw;
@@ -166,19 +171,41 @@ function previousPreviewOrigin(previous, currentOrigin) {
     }) };
 }
 
-// The field check runs unless --only leaves out every lens it belongs to.
+async function serverPreviewHint(dir, ko) {
+  if (!dir) return null;
+  if (existsSync(join(dir, 'index.html')) || existsSync(join(dir, 'out', 'index.html')) ||
+      existsSync(join(dir, '.sitebrew', 'static-preview', 'index.html'))) return null;
+  let isServerProject = false;
+  try {
+    const project = JSON.parse((await readFile(join(dir, '.sitebrew', 'project.json'), 'utf8')).replace(/^\uFEFF/, ''));
+    if (project?.outputMode === 'server') isServerProject = true;
+  } catch {}
+  if (!isServerProject) {
+    try {
+      const pkg = JSON.parse((await readFile(join(dir, 'package.json'), 'utf8')).replace(/^\uFEFF/, ''));
+      if (pkg?.dependencies?.next || pkg?.devDependencies?.next) isServerProject = true;
+    } catch {}
+  }
+  if (!isServerProject) return null;
+  return ko
+    ? 'Next.js 서버 모드(outputMode: server) 프로젝트라 정적 미리보기(out/ 또는 .sitebrew/static-preview/)가 없습니다. 먼저 로컬 서버를 실행한 뒤 `optbrew preview http://127.0.0.1:3000`으로 검사하세요.'
+    : 'This Next.js server-mode project has no static entry HTML (out/ or .sitebrew/static-preview/). Start the Next.js server first and run `optbrew preview http://127.0.0.1:3000`.';
+}
+
 function fieldCheckWanted(config) {
   const only = (Array.isArray(config.only) ? config.only : String(config.only ?? '').split(',')).map(lens => lens.trim()).filter(Boolean);
   return !only.length || CHECK_CATALOG['field-cwv-vitals'].lenses.some(lens => only.includes(lens));
 }
 
 export async function runAuditPipeline(options = {}) {
+  if (options.ai === 'none') options = { ...options, ai: undefined };
   const mode = options.mode ?? options.preset ?? 'audit';
   const only = validateOptions(options, mode);
   const cwd = absolute(options.cwd ?? process.cwd());
   const env = options.env ?? process.env;
   const local = value => value ? absolute(cwd, value) : undefined;
-  const repoDir = local(options.repo ?? options.repoDir) ??
+  const explicitRepo = local(options.repo ?? options.repoDir);
+  const repoDir = explicitRepo ??
     (mode === 'preview' && !options.staticPreview && !options.noRepo && (parse(cwd).root !== cwd ||
       ['.git', 'package.json'].some(name => existsSync(join(cwd, name)))) ? cwd : null);
   const implicitConfig = join(repoDir ?? cwd, 'optbrew.config.json');
@@ -186,10 +213,10 @@ export async function runAuditPipeline(options = {}) {
   const baseline = local(options.baseline) || (mode === 'ci' && existsSync(baselinePath)) ?
     await readReportInput(baselinePath) : null;
   const configArgs = {
-    preset: mode, repoDir: repoDir ?? cwd, cwd, skipProjectConfig: Boolean(options.staticPreview), sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo && !options.staticPreview,
+    preset: mode, repoDir: explicitRepo, cwd, skipProjectConfig: Boolean(options.staticPreview), sitebrewPath: options.sitebrew, discoverSitebrew: !options.noRepo && !options.staticPreview,
     configPath: local(options.config ?? options.configPath) ?? (!options.staticPreview && existsSync(implicitConfig) ? implicitConfig : undefined),
     cliOverrides: {
-      url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: options.noRepo || !repoDir,
+      url: options.target ?? options.url, dir: local(options.dir), lang: options.lang, only, noRepo: Boolean(options.noRepo || (options.staticPreview && !explicitRepo)),
       pages: options.pages ?? options.maxPages, timeoutMs: options.timeoutMs ?? options.timeout,
       failOn: options.failOn, baseline: baseline ? baselinePath : undefined,
     },
@@ -199,6 +226,8 @@ export async function runAuditPipeline(options = {}) {
   const previous = options.diff ? await readReportInput(local(options.diff)) : null;
   const suppliedJudgments = options.judgeFile ?
     JSON.parse((await readFile(local(options.judgeFile), 'utf8')).replace(/^\uFEFF/, '')) : undefined;
+  const suppliedRecheck = options.recheckFile ?
+    JSON.parse((await readFile(local(options.recheckFile), 'utf8')).replace(/^\uFEFF/, '')) : undefined;
   const proxy = options.proxy ?? options.proxyUrl;
   const hasProxy = Boolean(proxy || options.transport?.kind === 'proxy');
   if (hasProxy && config.targetClass === 'preview') throw new Error('Preview requires direct transport');
@@ -213,12 +242,12 @@ export async function runAuditPipeline(options = {}) {
       throw new Error('Proxy egress requires explicit trust (OPTBREW_TRUST_PROXY_EGRESS=1)');
     }
   }
-  const staticPreview = options.staticPreview ? createStaticPreview({dir: config.dir, timeoutMs: config.timeoutMs}) : null;
+  const allowHardlinks = Boolean(options.allowHardlinks);
+  const blockThirdParty = Boolean(options.blockThirdParty);
+  const staticPreview = options.staticPreview ? createStaticPreview({ dir: config.dir, timeoutMs: config.timeoutMs, allowHardlinks }) : null;
   const transport = staticPreview?.transport ?? options.transport ?? createTransport({ ...config, proxyUrl: proxy, trustProxyEgress: hasProxy });
-  // A local preview is checked right after edits, so a cached copy would hide the change being verified.
-  // An --only run is the "check this one problem again after fixing" command that fixes.md prints, so it reads the site anew too.
   const fresh = Boolean(options.fresh || staticPreview || mode === 'preview' || options.only);
-  const obeyRobots = Boolean(options.obeyRobots);
+  const obeyRobots = Boolean(options.obeyRobots ?? (config.targetClass !== 'preview'));
   const cas = staticPreview ? null : createCas({ cacheDir: local(options.cacheDir) ?? join(cwd, '.optbrew'), fresh });
   const run_id = randomUUID();
   const created_at = new Date().toISOString();
@@ -242,7 +271,6 @@ export async function runAuditPipeline(options = {}) {
       return key;
     },
   };
-  // How long each stage took, so a slow run shows where the time went (written to timings.json and the receipt).
   const timings = {};
   let stageStart = performance.now();
   const stage = name => {
@@ -250,8 +278,6 @@ export async function runAuditPipeline(options = {}) {
     timings[name] = (timings[name] ?? 0) + Math.round(now - stageStart);
     stageStart = now;
   };
-  // Google field data (CrUX, then PageSpeed) waits on Google, not on the site, and each source may use its whole
-  // timeout. Start it beside the crawl and render, and let the check use that answer when the origin is the same.
   const prefetched = new Map();
   const timedFieldFetch = (origin, context) => {
     const start = performance.now();
@@ -261,8 +287,10 @@ export async function runAuditPipeline(options = {}) {
   const fieldDataFetcher = typeof options.fieldDataFetcher === 'function' ? (origin, context) =>
     prefetched.get(origin) ?? timedFieldFetch(origin, context) : options.fieldDataFetcher;
   let server;
+  let sharedBrowser;
+  const getSharedBrowser = () => (sharedBrowser ??= createRenderBrowser({ env, timeoutMs: config.timeoutMs }));
   try {
-    if (config.dir && !staticPreview) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback });
+    if (config.dir && !staticPreview) server = await startPreviewServer({ dir: config.dir, spaFallback: options.spaFallback, allowHardlinks });
     const url = normalizeUrl(staticPreview?.url ?? server?.url ?? config.url);
     const scope = createScope(config.targetClass, { startUrl: url, maxPages: config.maxPages, concurrency: config.concurrency });
     if (!staticPreview && !hasProxy && !options.offline && config.targetClass !== 'preview' && config.targetClass !== 'competitor' &&
@@ -274,14 +302,16 @@ export async function runAuditPipeline(options = {}) {
     }
     let crawled = await crawlSite({ startUrl: url, scope, transport, resolve: options.resolve,
       cas: auditCas, maxPages: config.maxPages, excludePaths: config.excludePaths, seedPaths: config.seedPaths, fresh, obeyRobots });
-    // A site whose menu is drawn by script shows no links in its HTML, so the crawl stops at the start page.
-    // Read the links the rendered start page already shows (no clicks, no form posts) and crawl them as seeds:
-    // the same site, robots.txt and page limit apply as for any other link.
     const renderAllowed = !staticPreview && !hasProxy && config.render && !options.noRender && options.render !== false;
+    let seedRenders;
     if (renderAllowed && crawled.pages.length === 1 && config.maxPages > 1 && isHtml(crawled.pages[0]) && crawled.pages[0].status < 400) {
       const startPage = crawled.pages[0];
       const probe = await renderPages({ pages: [startPage], maxRenderPages: 1, tabConcurrency: 1, scope, env,
-        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots }).catch(() => null);
+        timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots, blockThirdParty,
+        browser: getSharedBrowser() }).catch(() => null);
+      if (probe?.rendered?.length) {
+        seedRenders = new Map(probe.rendered.filter(row => row?.url).map(row => [row.url, row]));
+      }
       const origin = new URL(startPage.url).origin;
       const paths = [...new Set((probe?.rendered?.[0]?.rendered_links ?? []).flatMap(href => {
         try {
@@ -297,10 +327,12 @@ export async function runAuditPipeline(options = {}) {
     }
     const { pages } = crawled;
     stage('crawl');
-    // The start address itself leaving the site (us.amorepacific.com for a visitor abroad) means the pages found
-    // through the sitemap are not what a visitor gets; auditing them alone misleads, so stop with the move message.
     const startMoved = !staticPreview && config.targetClass !== 'preview' &&
       crawled.skipped?.find(row => row.redirect_to && sameAddress(row.url, url))?.redirect_to;
+    if (config.targetClass === 'preview' && config.dir && (!pages.length || (pages[0]?.status === 404 && !pages[0]?.html))) {
+      const serverHint = await serverPreviewHint(config.dir, config.lang === 'ko');
+      if (serverHint) throw new Error(serverHint);
+    }
     if (!pages.length || startMoved || (staticPreview && (!pages[0].html || pages[0].status !== 200))) {
       const ko = config.lang === 'ko';
       const preview = config.targetClass === 'preview';
@@ -318,7 +350,6 @@ export async function runAuditPipeline(options = {}) {
         : (ko ? '주소, 서버 응답, 접근 허용 범위를 확인하세요. 확인되지 않은 접속 실패를 정상으로 보지 않습니다.' :
           'Check the address, server response and authorized access scope. An unavailable target is not a pass.');
       const moved = startMoved || (!staticPreview && !preview && crawled.skipped?.find(row => row.redirect_to)?.redirect_to);
-      // A bot check (cafe24 challenge, captcha) is not another address to audit: say so instead of offering its one-time URL.
       const challenge = moved && (() => {
         try { const url = new URL(moved); return /challenge|captcha|cf_chl|bot-?check|verify-human/i.test(url.pathname + url.search) ? url.host : null; }
         catch { return null; }
@@ -367,36 +398,45 @@ export async function runAuditPipeline(options = {}) {
       config = await loadConfig({ ...configArgs, cliOverrides: { ...configArgs.cliOverrides, lang } });
     }
     Object.assign(config, { url, lang, fresh, offline: options.offline || hasProxy || Boolean(staticPreview), staticPreview: Boolean(staticPreview) });
+    const onlySet = only?.length ? new Set(only) : null;
+    const wantLlms = (!onlySet || onlySet.has('ai') || onlySet.has('agentic')) && (config.engines?.includes('ai') ?? true);
+    const wantCatalog = wantLlms && !staticPreview;
+    const agentic = (wantLlms || wantCatalog) ? await probeAgenticResources({
+      startUrl: url, scope, transport, resolve: options.resolve, staticPreview: Boolean(staticPreview),
+      robots: crawled.robots, obeyRobots, wantLlms, wantCatalog,
+    }) : null;
     const pageClusters = clusterPages(pages);
-    // The current renderer uses direct scoped requests. Keep audits explicitly routed through a proxy on that route.
     let rendered = staticPreview ? {available:false, reason: 'static_preview_no_render', rendered: []} : undefined;
     if (renderAllowed) {
       const drawable = pages.filter(page => isHtml(page) && page.status < 400);
-      // With an AI review coming, also draw a few pages the AI would otherwise get as an empty script shell.
       const aiReview = options.judge ? options.judge !== 'none' : Boolean(options.ai || options.emitJudgeQueue || options.judgeFile) || config.judge !== 'none';
-      rendered = await renderPages({ pages: drawable, alsoDraw: aiReview ? pagesToDraw({ pages: drawable }) : [],
+      const headingExtra = drawable.length > config.maxRenderPages && drawable.some(page => /<script\b/i.test(page.html ?? ''))
+        ? drawable.filter(page => {
+            const outline = headingOutline(page.html ?? '');
+            return !outline.some(h => h.level === 1) || headingSkip(outline);
+          }).slice(0, SCREEN_DRAW_LIMIT)
+        : [];
+      const alsoDraw = [...new Set([...(aiReview ? pagesToDraw({ pages: drawable }) : []), ...headingExtra])];
+      rendered = await renderPages({ pages: drawable, alsoDraw,
         clusters: pageClusters, maxRenderPages: config.maxRenderPages, tabConcurrency: config.maxRenderTabs,
-        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots,
+        seedRenders, blockThirdParty, browser: getSharedBrowser() });
     }
     stage('render');
     if (options.requireRender && !rendered?.rendered.length) throw new Error('Required rendering unavailable');
-    // Pages drawn after the first pass, for a finding that stands only on the page a visitor sees. A slow site drawn
-    // beside others misses the time limit on some pages (signmet, 22nd-batch replay: 6 of 12); those get one more try,
-    // one tab at a time.
     const drawLater = async list => {
       const draw = (pages, tabs) => renderPages({ pages, alsoDraw: pages, maxRenderPages: 0, tabConcurrency: tabs,
-        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots });
+        scope, env, timeoutMs: config.timeoutMs, resolve: options.resolve, cas: auditCas, fresh, obeyRobots,
+        blockThirdParty, browser: getSharedBrowser() });
       const first = await draw(list, config.maxRenderTabs);
       const added = [...(first?.ai_rendered ?? [])];
       const missed = list.filter(page => !added.some(row => row?.url === pageUrl(page)));
       if (missed.length && first?.available) added.push(...((await draw(missed, 1))?.ai_rendered ?? []));
       return added;
     };
-    const checkInput = () => ({ ...crawled, rendered, config, fieldDataFetcher: staticPreview ? undefined : fieldDataFetcher,
+    const checkInput = () => ({ ...crawled, rendered, config, agentic, fieldDataFetcher: staticPreview ? undefined : fieldDataFetcher,
       ownerExports: { gsc: local(options.gsc), naver: local(options.naver) } });
     let evaluated = await runAllChecks(checkInput());
-    // A heading finding the drawn sample could not settle (scripts change this site's headings) is settled by drawing its
-    // own page: what a visitor sees decides it. Up to SCREEN_DRAW_LIMIT pages; the rest stay on the check-by-eye list.
     let screenDraw = null;
     const unsettled = new Set(evaluated.anomalies.filter(row => row.review_note === 'screen_unconfirmed' &&
       row.check_id === 'heading-h1-structure').map(row => row.url));
@@ -417,11 +457,9 @@ export async function runAuditPipeline(options = {}) {
     if (staticPreview) {
       const httpChecks = new Set(['http-status-ok', 'redirect-chain-clean', 'robots-allow-google',
         'robots-allow-naver', 'robots-allow-ai-search', 'robots-has-sitemap', 'canonical-consistent',
-        'hreflang-valid', 'conversion-routes-present']);
+        'hreflang-valid', 'conversion-routes-present', 'https-secure']);
       evaluated.checks = evaluated.checks.map(row => {
         if (row.check_id === 'index-meta-noindex') {
-          // The source markup is observable, but intentional staging exclusion
-          // cannot establish a search indexing problem in the deployed site.
           return {...row, status:'unknown', reason: ['noindex', 'noindex_in_sitemap'].includes(row.reason) ?
             'static_noindex_intent_unverified' : 'static_preview_no_live_evidence'};
         }
@@ -432,28 +470,43 @@ export async function runAuditPipeline(options = {}) {
             ['javascript_link', 'malformed_link'].includes(issue.reason));
           if (confirmed.length) return {...row, status:'fail', reason:confirmed[0].reason,
             evidence:{issues:confirmed, unverified_count: issues.length - confirmed.length}};
-          // Uncollected/unsupported targets and JS navigation cannot prove health.
         } else if (!httpChecks.has(row.check_id)) return row;
         const {evidence, ...rest} = row;
         return {...rest, status: 'unknown', reason: 'static_preview_no_live_evidence'};
+      });
+    } else if (config.targetClass === 'preview' && ['127.0.0.1', 'localhost', '[::1]'].includes(URL.parse(url)?.hostname)) {
+      evaluated.checks = evaluated.checks.map(row => {
+        if (row.check_id !== 'https-secure') return row;
+        const { evidence, ...rest } = row;
+        return { ...rest, status: 'unknown', reason: 'not_applicable', applicable: false };
       });
     }
     stage('checks');
     const judgeMode = staticPreview ? 'none' : options.judge ?? (options.ai ? 'all' : options.emitJudgeQueue || options.judgeFile ? 'cluster' : config.judge);
     const outDir = await outputDirectory(cwd, local(options.out ?? options.outDir), url, created_at);
     const receipt = { schema_version: VERSION, run_id, status: 'ok', ship_readiness: null, planes: null,
-      reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, exit_code: 0 };
+      entry_gate: null, coverage: null, top_fixes: [], queue_paths: { judge: null, recheck: null },
+      reports: { json: null, md: null, fixes: null, html: null }, judge_queue: null, recheck_queue: null, exit_code: 0 };
     if (screenDraw) receipt.screen_draw = screenDraw;
     const manifest = () => cas?.putRun({ run_id, created_at, mode, target_url: url, fetch_keys: [...fetchKeys],
       render_hashes: [...new Set((rendered?.rendered ?? []).map(row => row.decoded_sha256).filter(Boolean))],
       judgment_keys: [...judgmentKeys] });
     let judgeResults;
+    let activeQueue = null;
+    let activeJudgeFileData = null;
+    let activeJudgeRendered = null;
+    let recheckApplied = false;
     if (judgeMode !== 'none') {
       let judgeRendered = rendered?.ai_rendered?.length ? { ...rendered, rendered: [...rendered.rendered, ...rendered.ai_rendered] } : rendered;
       const queue = await buildJudgeQueue({ pages, rendered: judgeRendered, clusters: pageClusters, anomalies: evaluated.anomalies,
         siteChrome: evaluated.siteChrome, site_chrome_hash: evaluated.site_chrome_hash, siteFacts: evaluated.inferredFacts,
         config, judgeMode, cas: auditCas, aiSkip: evaluated.aiSkip });
-      if (!options.judgeFile) receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
+      activeQueue = queue;
+      activeJudgeRendered = judgeRendered;
+      if (!options.judgeFile) {
+        receipt.judge_queue = await writeJsonFile(join(outDir, 'judge-queue.json'), queue);
+        receipt.queue_paths.judge = receipt.judge_queue;
+      }
       if (options.emitJudgeQueue) {
         stage('judge_queue');
         receipt.timings_ms = timings;
@@ -462,7 +515,7 @@ export async function runAuditPipeline(options = {}) {
         return receipt;
       }
       let judgeFileData = options.judgeFile ? judgeInput(suppliedJudgments, server?.url) : undefined;
-      // --ai was asked for but no page had text to read: say so instead of the "needs a login" hint.
+      activeJudgeFileData = judgeFileData;
       if (options.ai && !queue.batches.length && !queue.cached.length) receipt.ai_skipped = { reason: 'no_readable_pages', pages: pages.length };
       if (options.ai && queue.batches.length) {
         const runner = pickRunner(options.ai, options.env ?? process.env);
@@ -472,12 +525,10 @@ export async function runAuditPipeline(options = {}) {
         stage('judge_queue');
         judgeFileData = await runJudge({ queue, runner, env: options.env ?? process.env, ask: options.judgeAsk,
           onBatch: options.onJudgeBatch && ((batch, failed, outcome) => options.onJudgeBatch(batch, { lang, failed, outcome, total: queue.batches.length, runner })) });
+        activeJudgeFileData = judgeFileData;
         receipt.ai_review = { runner, batches: queue.batches.length, entries: judgeFileData.entries.length,
           failures: judgeFileData.failures, ...(judgeFileData.stopped && { stopped: judgeFileData.stopped }) };
-        // A "missing" finding stands only after the AI has read the page in full (see absence-recheck.mjs).
         if (!judgeFileData.stopped) {
-          // A page the AI found something missing on is drawn now if it was not: the finding stands only on the page a
-          // visitor sees (see absence-recheck.mjs). A page that cannot be drawn sends the finding to the check-by-eye list.
           const drawnUrls = new Set((judgeRendered?.rendered ?? []).map(row => row?.url));
           const wanted = new Set(judgeFileData.entries.filter(absent).map(entry => entry.url));
           const toDraw = pages.filter(page => isHtml(page) && page.status < 400 && wanted.has(pageUrl(page)) && !drawnUrls.has(pageUrl(page)));
@@ -485,6 +536,7 @@ export async function runAuditPipeline(options = {}) {
             const started = Date.now();
             const added = await drawLater(toDraw);
             judgeRendered = { ...(judgeRendered ?? rendered), rendered: [...(judgeRendered?.rendered ?? []), ...added] };
+            activeJudgeRendered = judgeRendered;
             receipt.ai_review.absence_draw = { pages: toDraw.length, drawn: added.length, ms: Date.now() - started };
           }
           const { log, ...recheck } = await recheckAbsences({ judgeFileData, queue, runner, env: options.env ?? process.env, lang,
@@ -495,10 +547,20 @@ export async function runAuditPipeline(options = {}) {
         await writeJsonFile(join(outDir, 'judgments.json'), judgeFileData);
         stage('ai_review');
       }
-      if (judgeFileData || queue.cached.length) {
-        judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas, judgeFileData });
-        // A "missing" finding that could not be checked on the drawn page goes to the check-by-eye list, with what the AI said.
-        for (const entry of judgeFileData?.entries ?? []) {
+      if (suppliedRecheck && judgeFileData) {
+        const bodies = fullBodies({ queue, pages, rendered: judgeRendered, siteChrome: evaluated.siteChrome });
+        const applied = applyRecheckFile({
+          recheckData: suppliedRecheck, judgeFileData, queue, bodies, checks: evaluated.checks,
+          anomalies: evaluated.anomalies, pages, rendered: judgeRendered, lang, ephemeralOrigin: server?.url,
+        });
+        evaluated.checks = applied.checks;
+        evaluated.anomalies = applied.anomalies;
+        receipt.second_check = applied.secondCheckReceipt;
+        recheckApplied = true;
+      }
+      if (judgeFileData && !options.emitRecheckQueue || queue.cached.length) {
+        judgeResults = await applyJudgeFile({ queue, pages, cas: auditCas, judgeFileData: options.emitRecheckQueue ? undefined : judgeFileData });
+        for (const entry of (options.emitRecheckQueue ? [] : judgeFileData?.entries ?? [])) {
           if (entry.reason !== 'absence_unverified') continue;
           evaluated.anomalies.push({ check_id: entry.unit_id, url: entry.url, normalized_url: entry.url, plane: 'plane2', severity: 'P2',
             status: 'unknown', reason: 'absence_unverified', review: true, review_note: 'absence_undrawn',
@@ -513,12 +575,22 @@ export async function runAuditPipeline(options = {}) {
       }
     }
     stage('judge_queue');
-    // With an AI review on, the same AI checks each rule finding against its page before the owner sees it.
+    if (suppliedRecheck && !recheckApplied) {
+      const applied = applyRecheckFile({
+        recheckData: suppliedRecheck, checks: evaluated.checks, anomalies: evaluated.anomalies,
+        pages, rendered, lang, ephemeralOrigin: server?.url,
+      });
+      evaluated.checks = applied.checks;
+      evaluated.anomalies = applied.anomalies;
+      receipt.second_check = applied.secondCheckReceipt;
+    }
     if (options.ai && !staticPreview) {
       const runner = pickRunner(options.ai, options.env ?? process.env);
       if (runner) {
-        const second = await runSecondCheck({ checks: evaluated.checks, anomalies: evaluated.anomalies, pages, rendered,
-          lang, runner, env: options.env ?? process.env, ask: options.secondCheckAsk, site: url });
+        const second = await runSecondCheck({
+          checks: evaluated.checks, anomalies: evaluated.anomalies, pages, rendered,
+          lang, runner, env: options.env ?? process.env, ask: options.secondCheckAsk, site: url,
+        });
         evaluated.checks = second.checks;
         evaluated.anomalies = second.anomalies;
         receipt.second_check = second.receipt;
@@ -535,13 +607,9 @@ export async function runAuditPipeline(options = {}) {
       sitemapCoverage: staticPreview ? {} : crawled.sitemapCoverage, seedPaths: config.seedPaths,
       sitebrew_handoff: config.sitebrewHandoff && { ...config.sitebrewHandoff, route_count: crawled.seedCount },
       dir: config.dir, cwd, repoDir: config.repoDir, ...source });
-    // A login form or a bot check as the first screen: the score describes that screen, not the site.
     const entryGate = staticPreview ? null : detectEntryGate(pages[0], rendered?.rendered?.find(record => record.url === pages[0]?.url));
-    // The site itself was not checked, so it cannot be called ready (a CI gate fails instead of passing a login screen).
     if (entryGate) Object.assign(report, { entry_gate: entryGate, ship_readiness: 'blocked' });
     if (!staticPreview && !entryGate) report.contact_paths = contactPathsOf(pages, report.search_exclusions, rendered);
-    // What the technical score would be once the first three problems the summary names are fixed, so the owner
-    // sees what those three fixes are worth before starting. Only the failing rows of those problems change.
     const firstThree = entryGate ? [] : problemsOf(report).slice(0, 3);
     if (firstThree.length && scores.planes.plane1_technical.score != null) {
       const fixedRows = new Map(firstThree.map(problem => [problem.check_id, new Set(problem.affected_urls)]));
@@ -566,20 +634,62 @@ export async function runAuditPipeline(options = {}) {
       URL.parse(previous.target.url)?.hostname === '127.0.0.1' ? redactStaticOrigin(previous, new URL(previous.target.url).origin) :
       previous && previousPreviewOrigin(previous, server?.url);
     report.diff = previous ? compareReports(previousReport, report) : gate?.diff ?? null;
-    const [json, md, fixes, html, evidence] = await Promise.all([
+    const [json, md, fixes, html] = await Promise.all([
       writeReportJson(outDir, report), writeReportMarkdown(outDir, report, { lang }),
-      writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang }),
-      writeEvidenceHtml(outDir, report, { lang }),
+      writeFixesMarkdown(outDir, report, { lang }), writeReportHtml(outDir, report, { lang, visuals: options.visuals }),
     ]);
-    const pdf = options.pdf ? await writeReportPdf(outDir) : null;
+    if (options.emitRecheckQueue) {
+      const reportSha256 = sha256(await readFile(json, 'utf8'));
+      const bodies = activeJudgeFileData
+        ? fullBodies({ queue: activeQueue, pages, rendered: activeJudgeRendered ?? rendered, siteChrome: evaluated.siteChrome })
+        : new Map();
+      const recheckQueue = buildRecheckQueue({
+        reportSha256, pages, rendered: activeJudgeRendered ?? rendered, checks: evaluated.checks,
+        judgeFileData: activeJudgeFileData, queue: activeQueue, bodies, lang,
+      });
+      receipt.recheck_queue = await writeJsonFile(join(outDir, 'recheck-queue.json'), recheckQueue);
+    }
     await manifest();
     stage('reports');
     timings.total = Object.entries(timings).reduce((sum, [name, ms]) => name === 'field_data' ? sum : sum + ms, 0);
     const timingsPath = await writeJsonFile(join(outDir, 'timings.json'), timings);
     if (options.updateBaseline && (!gate || gate.ok)) await updateBaseline(baselinePath, report);
-    return { ...receipt, status: gate && !gate.ok ? 'gate_failed' : 'ok', ship_readiness: report.ship_readiness,
-      planes: report.planes, timings_ms: timings, timings: timingsPath, reports: { json, md, fixes, html, evidence, ...(pdf ? { pdf: pdf.path, ...(pdf.reason ? { pdf_reason: pdf.reason } : {}) } : {}) }, exit_code: gate?.exit_code ?? 0 };
+    const coverage = {
+      plane1: report.planes?.plane1_technical?.coverage ?? 0,
+      plane2: report.planes?.plane2_semantic?.coverage ?? 0,
+      plane3: report.planes?.plane3_field?.coverage ?? 0,
+    };
+    const top_fixes = firstThree.slice(0, 3).map(problem => {
+      const file = problem.candidate_files?.[0];
+      const loc = file ? `${file.path}:${file.line}` : (problem.fix_spec?.layer ?? 'page');
+      const action = String(problem[lang === 'ko' ? 'summary_ko' : 'summary_en'] ?? problem.check_id).replace(/\s+/g, ' ').slice(0, 92);
+      const verify = problem.fix_spec?.verify_cmd ? `Verify: ${problem.fix_spec.verify_cmd}` : 'Verify: optbrew compare --before <prev> --after <next>';
+      return {
+        check_id: problem.check_id,
+        severity: problem.severity,
+        pages: problem.affected_urls?.length ?? 1,
+        craft_remediation: `Fix (${loc}): ${action}\n${verify}`,
+      };
+    });
+    const queue_paths = {
+      judge: receipt.judge_queue ?? null,
+      recheck: receipt.recheck_queue ?? null,
+    };
+    return {
+      ...receipt,
+      status: gate && !gate.ok ? 'gate_failed' : 'ok',
+      ship_readiness: report.ship_readiness,
+      entry_gate: entryGate ?? null,
+      coverage,
+      top_fixes,
+      queue_paths,
+      planes: report.planes,
+      timings_ms: timings,
+      timings: timingsPath,
+      reports: { json, md, fixes, html },
+      exit_code: gate?.exit_code ?? 0,
+    };
   } finally {
-    await server?.close();
+    try { await sharedBrowser?.close(); } finally { await server?.close(); }
   }
 }

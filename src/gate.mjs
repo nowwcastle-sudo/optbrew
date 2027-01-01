@@ -1,12 +1,8 @@
-// The start page is sometimes not the site customers see: a login form for staff, or a bot check that a
-// person's browser passes. Auditing that screen measures the screen, not the site, so the report says so.
-// Only clear cases count: a site that also shows a small login box beside its content is not a gate.
 
 import { htmlElements, scriptElements, titleText, visibleText } from './html.mjs';
 
 const BOT_MARKERS = /cupid\.js|ckattempt=|cf[-_]chl|challenge-platform|captcha|bot-?check|verify-human|__cf_bm|sucuri_cloudproxy/i;
 
-// page: the crawled start page (raw HTML); rendered: its rendered record, when Chrome ran.
 export function detectEntryGate(page, rendered) {
   if (!page?.html) return null;
   const html = page.html;

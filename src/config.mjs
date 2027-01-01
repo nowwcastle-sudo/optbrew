@@ -62,13 +62,23 @@ function rejectUnsafePath(value) {
 function localPathStat(path) {
   rejectUnsafePath(path);
   let current = parse(path).root;
+  let prevReal = realpathSync.native(current);
   for (const part of relative(current, path).split(sep).filter(Boolean)) {
     current = join(current, part);
-    if (lstatSync(current).isSymbolicLink()) throw new ConfigError('Linked Sitebrew path');
+    const lst = lstatSync(current);
+    if (lst.isSymbolicLink()) throw new ConfigError('Linked Sitebrew path');
+    const stepReal = realpathSync.native(current);
+    if (relative(join(prevReal, part), stepReal)) {
+      const isWinShortName = process.platform === 'win32' &&
+        part.includes('~') &&
+        !relative(prevReal, dirname(stepReal)) &&
+        lst.ino !== 0 && lst.ino === lstatSync(stepReal).ino;
+      if (!isWinShortName) throw new ConfigError('Redirected Sitebrew path');
+    }
+    prevReal = stepReal;
   }
   const real = realpathSync.native(path);
   rejectUnsafePath(real);
-  if (relative(path, real)) throw new ConfigError('Redirected Sitebrew path');
   return lstatSync(path);
 }
 
@@ -85,7 +95,6 @@ async function readSitebrew(cwd, explicit, directories) {
     for (const path of paths) {
       rejectUnsafePath(path);
       if (explicit === undefined && !lstatSync(dirname(path), { throwIfNoEntry: false })) continue;
-      // Check parents before probing the manifest so discovery never follows a linked .sitebrew directory.
       localPathStat(dirname(path));
       if (explicit === undefined && !lstatSync(path, { throwIfNoEntry: false })) continue;
       if (!localPathStat(path).isFile()) throw new ConfigError('Sitebrew manifest must be a file');
@@ -103,6 +112,20 @@ async function readSitebrew(cwd, explicit, directories) {
     throw new ConfigError('Could not read Sitebrew project.json');
   }
   return {};
+}
+
+function resolvePreviewDir(dir) {
+  if (!dir) return dir;
+  if (existsSync(join(dir, 'index.html'))) return dir;
+  for (const sub of [join(dir, 'out'), join(dir, '.sitebrew', 'static-preview')]) {
+    const entry = join(sub, 'index.html');
+    if (!existsSync(entry)) continue;
+    if (!localPathStat(sub).isDirectory() || !localPathStat(entry).isFile()) {
+      throw new ConfigError('Unsafe Sitebrew preview directory');
+    }
+    return sub;
+  }
+  return dir;
 }
 
 function resolveSiteDir(root, value) {
@@ -135,7 +158,10 @@ function summarizeHandoff(handoff) {
   const warnings = [];
   if (handoff.readyForAudit === false) warnings.push({ severity: 'warning', code: 'sitebrew_not_ready_for_audit' });
   if (handoff.truthGatePassed === false) warnings.push({ severity: 'warning', code: 'sitebrew_truth_gate_not_passed' });
+  const rawSiteUrl = nonemptyText(handoff.siteUrl);
+  const siteUrl = rawSiteUrl && validateUrl(rawSiteUrl, 'production') ? new URL(rawSiteUrl).href : undefined;
   return { brandEntity, verifiedFacts, locales, warnings,
+    ...(siteUrl && { siteUrl }),
     locale: validators.lang(handoff.locale) ? handoff.locale : undefined,
     readyForAudit: typeof handoff.readyForAudit === 'boolean' ? handoff.readyForAudit : undefined,
     truthGatePassed: typeof handoff.truthGatePassed === 'boolean' ? handoff.truthGatePassed : undefined };
@@ -156,8 +182,13 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
   if (!Object.hasOwn(PRESETS, preset)) throw new ConfigError('Unknown audit preset');
   const overrides = Object.fromEntries(Object.entries(cliOverrides).filter(([, value]) => value !== undefined));
   const defaults = PRESETS[preset];
-  const repo = repoDir ?? (preset === 'preview' && !overrides.noRepo &&
-    (dirname(cwd) !== cwd || existsSync(join(cwd, '.git')) || existsSync(join(cwd, 'package.json'))) ? cwd : null);
+  const explicitRepo = repoDir ?? null;
+  const fallbackRepo = preset === 'preview' && !overrides.noRepo &&
+    (dirname(cwd) !== cwd || existsSync(join(cwd, '.git')) || existsSync(join(cwd, 'package.json'))) ? cwd : null;
+  const preview = preset === 'preview';
+  const { handoff, root } = await readSitebrew(cwd, sitebrewPath,
+    discoverSitebrew ? [overrides.dir, explicitRepo, cwd].map(dir => dir && resolve(cwd, dir)) : []);
+  const repo = overrides.noRepo ? null : (explicitRepo ?? root ?? fallbackRepo);
   const path = resolve(configPath ?? join(repo ?? cwd, 'optbrew.config.json'));
   let project = {};
   try {
@@ -176,9 +207,6 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
     }
   }
 
-  const preview = preset === 'preview';
-  const { handoff, root } = await readSitebrew(cwd, sitebrewPath,
-    discoverSitebrew ? [overrides.dir, repoDir, cwd].map(dir => dir && resolve(cwd, dir)) : []);
   let url = overrides.url ?? (preview ? undefined : project.url);
   if (url && !preview && typeof url === 'string' && !url.includes('://')) url = 'https://' + url;
   if (!preview && url === undefined && handoff?.siteUrl !== undefined) url = handoff.siteUrl;
@@ -189,9 +217,12 @@ export async function loadConfig({ configPath, repoDir, preset = 'audit', cliOve
         'A site on this computer (localhost) or on a private network cannot be checked this way; for a local build use optbrew preview --dir <folder>.\n' +
         '웹사이트 공개 주소(예: https://example.com)를 주세요. 내부망 주소는 검사하지 못합니다. 이 컴퓨터의 빌드 폴더는 optbrew preview --dir <폴더>로 검사합니다.');
   }
-  let dir = overrides.dir;
+  let dir = overrides.dir ? resolve(cwd, overrides.dir) : undefined;
   if (preview && url === undefined && dir === undefined && handoff?.siteDir !== undefined) {
     dir = resolveSiteDir(root, handoff.siteDir);
+  }
+  if (preview && dir !== undefined) {
+    dir = resolvePreviewDir(dir);
   }
   if (preview ? Boolean(dir) === Boolean(url) : !url) {
     throw new ConfigError(preview ? 'Preview requires exactly one loopback URL or build directory' : 'Audit target URL required. Example: optbrew https://example.com (more: optbrew --help)\n검사할 사이트 주소를 주세요. 예: optbrew https://내사이트.com (도움말: optbrew --help)');

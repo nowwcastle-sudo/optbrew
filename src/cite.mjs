@@ -1,7 +1,3 @@
-// AI answer citation check: does an AI answer that searches the web cite or name this site?
-// The answer engine is one the operator already has (see cite-runner.mjs). This module holds the
-// parts that need no engine: matching cited URLs to the site, reading a saved Naver search page,
-// comparing two runs and writing the report.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -15,8 +11,7 @@ function trimUrl(raw) {
   return raw.replace(/[)\]}>.,;:!?'"、。」』]+$/u, '');
 }
 
-// URLs written anywhere in an answer: bare, in markdown links or in a JSON sources list.
-export function extractUrls(text) {
+function extractUrls(text) {
   const found = new Set();
   for (const match of String(text ?? '').matchAll(/https?:\/\/[^\s<>"'`\])}]+/g)) {
     const url = trimUrl(match[0]);
@@ -25,9 +20,6 @@ export function extractUrls(text) {
   return [...found];
 }
 
-// Links an answer gives as its sources: markdown link targets, "[1]: url" notes, and every URL under a
-// sources heading ("SOURCES:", "### 출처", "참고:"). A bare address written in the prose is not a source:
-// "the answer wrote the site's address" and "the answer cited the site" are told apart.
 const SOURCES_HEAD = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(?:sources?|references?|citations?|출처|참고(?:\s*자료)?|인용)(?:\s*(?:urls?|링크))?\s*(?:\*\*)?\s*(?:[:：]|$)/i;
 export function linkedUrls(text) {
   const found = new Set();
@@ -44,8 +36,6 @@ export function linkedUrls(text) {
   return [...found];
 }
 
-// Answer engines that hand out their sources through a redirect (agy/Gemini: vertexaisearch.cloud.google.com).
-// Such a link names no site until it is resolved; cite-runner resolves it before judging.
 export function isRedirectLink(url) {
   try {
     const parsed = new URL(url);
@@ -58,8 +48,6 @@ export function belongsTo(url, host) {
   return Boolean(own && host && (own === host || own.endsWith('.' + host)));
 }
 
-// Words that name the site in an answer without a link: the brand the operator gave and the
-// first label of the domain (youthdc.com -> youthdc). Short labels are left out to avoid noise.
 export function brandTerms({ host, brand }) {
   const terms = [];
   if (brand) terms.push(...String(brand).split(',').map(term => term.trim()).filter(Boolean));
@@ -68,7 +56,6 @@ export function brandTerms({ host, brand }) {
   return [...new Set(terms)];
 }
 
-// sources: links the engine reported (already resolved); unresolved: redirect links that could not be resolved.
 export function judgeAnswer({ text = '', sources = [], host, brand, unresolved = 0 }) {
   const linked = [...new Set([...sources, ...linkedUrls(text)])].filter(url => !isRedirectLink(url));
   const written = extractUrls(text).filter(url => !isRedirectLink(url) && !linked.includes(url));
@@ -83,7 +70,6 @@ export function judgeAnswer({ text = '', sources = [], host, brand, unresolved =
   return {
     cited: own.length > 0,
     mentioned,
-    // The site's address appears in the answer text, but not as one of its sources.
     address_written: !own.length && written.some(url => belongsTo(url, host)),
     cited_urls: own,
     other_sites: [...others.keys()].slice(0, 10),
@@ -93,8 +79,6 @@ export function judgeAnswer({ text = '', sources = [], host, brand, unresolved =
   };
 }
 
-// A Naver search page the operator saved in a browser (Ctrl+S). Naver's robots.txt does not allow
-// automated search requests, so optbrew reads the operator's own saved page and never fetches one.
 export function parseNaverBriefing(html) {
   const text = String(html ?? '');
   const block = text.indexOf('ai-briefing');
@@ -114,7 +98,6 @@ export function summarize(rows) {
   return {
     asked: asked.length,
     cited: asked.filter(row => row.cited).length,
-    // Not cited, but some sources could not be checked: not counted as "not cited".
     unsure: asked.filter(row => !row.cited && row.unresolved_sources).length,
     address_only: asked.filter(row => !row.cited && !row.unresolved_sources && row.address_written).length,
     mentioned_only: asked.filter(row => !row.cited && !row.unresolved_sources && !row.address_written && row.mentioned).length,
@@ -124,7 +107,6 @@ export function summarize(rows) {
 
 const rowKey = row => row.engine + '|' + row.question;
 
-// What changed since an earlier run with the same questions: newly cited, no longer cited.
 export function compareCitations(before, after) {
   const prior = new Map((before?.rows ?? []).filter(row => !row.error).map(row => [rowKey(row), row]));
   const gained = [];
@@ -148,8 +130,8 @@ export function compareCitations(before, after) {
 }
 
 const ENGINE_NAME = {
-  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', agy: 'Antigravity(agy)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
-  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', agy: 'Antigravity (agy)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
+  ko: { claude: 'Claude(웹 검색)', codex: 'ChatGPT Codex(웹 검색)', anthropic: 'Claude API(웹 검색)', naver: '네이버 AI 브리핑' },
+  en: { claude: 'Claude (web search)', codex: 'ChatGPT Codex (web search)', anthropic: 'Claude API (web search)', naver: 'Naver AI Briefing' },
 };
 
 export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
@@ -173,12 +155,12 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
     lines.push(...(ko ? [
       '- AI는 위 「대신 인용된 곳」을 읽고 답합니다. 그곳(지도·블로그·리뷰 사이트)에 가게 이름·주소·사이트 주소가 정확히 올라가 있는지 확인하세요.',
       '- 사이트 첫 페이지 글에 손님 질문의 낱말(지역·업종·대표 메뉴나 서비스·가격·영업시간)을 그대로 쓰세요.',
-      '- `optbrew <사이트> --ai auto`로 콘텐츠 검사를 돌리면 AI가 읽기 어려운 곳을 짚어 줍니다.',
+      '- 터미널에서는 `optbrew <사이트> --ai auto`, 에이전트 세션에서는 `--emit-judge-queue` / `--emit-recheck-queue`로 콘텐츠 검사를 돌리면 AI가 읽기 어려운 곳을 짚어 줍니다.',
       '- 고친 뒤 몇 주 지나 `--baseline`으로 같은 질문을 다시 물어 변화를 보세요. AI가 새 내용을 읽기까지 시간이 걸립니다.',
     ] : [
       '- The AI answers from the "Cited instead" sites above. Check that your name, address and site link are correct there (maps, blogs, review sites).',
       '- Use the words of the customer question (place, trade, main product or service, price, hours) in your home page text.',
-      '- Run `optbrew <site> --ai auto` for the content checks; they point out what an AI finds hard to read.',
+      '- Run `optbrew <site> --ai auto` from a terminal (or `--emit-judge-queue` / `--emit-recheck-queue` in an agent session) for content checks.',
       '- A few weeks after a fix, ask the same questions with `--baseline`. AI engines take time to read new content.',
     ]), '');
   }
@@ -223,11 +205,9 @@ export function renderCiteMarkdown(result, { lang = 'ko' } = {}) {
       : row.address_written ? (ko ? '- 주소만 적힘 · 답변 글에 사이트 주소가 있지만 출처 링크는 아닙니다' : '- Address only · the answer writes the site address, but not as a source')
       : row.mentioned ? (ko ? '- 이름만 나옴(링크 없음)' : '- Named without a link') : (ko ? '- 인용되지 않음' : '- Not cited'));
     if (row.cited && row.unresolved_sources) lines.push(ko ? `- 확인 못 한 출처 · ${row.unresolved_sources}개` : `- Sources not checked · ${row.unresolved_sources}`);
-    // When this site is cited too, the others are cited beside it, not instead of it.
     if (row.other_sites.length) lines.push((row.cited ? (ko ? '- 함께 인용된 곳 · ' : '- Also cited · ') : (ko ? '- 대신 인용된 곳 · ' : '- Cited instead · ')) + row.other_sites.join(', '));
     if (row.sources_from_text) lines.push(ko ? '- 출처 확인 · 답변 글에 적힌 링크입니다. 실제 검색으로 연 곳인지 기억으로 쓴 곳인지는 구분하지 못합니다.'
       : '- Sources · links written in the answer; whether the search opened them or the model wrote them from memory is not known.');
-    // The start of the answer shows which businesses the AI recommended instead. It is web text: shown, never followed.
     if (row.answer_excerpt) lines.push((ko ? '- 답변 앞부분 · ' : '- Start of the answer · ') + String(row.answer_excerpt).replace(/[<>`|]/g, ' ').replace(/^([\s\S]{300})[\s\S]+$/, '$1…'));
     lines.push('');
   }
@@ -260,7 +240,6 @@ export async function readCiteFile(path) {
   return data;
 }
 
-// Why a question (or the whole run) has no "cited instead" comparison, in one line.
 export function gapNoteText(note, lang = 'ko') {
   const ko = lang === 'ko';
   const text = (ko ? {

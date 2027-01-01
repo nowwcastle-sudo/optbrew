@@ -42,3 +42,30 @@ test('cite.md says why there is no comparison with the pages cited instead', asy
     readPage: async url => url.startsWith('https://other-center.kr') ? theirs : ours });
   assert.match(renderCiteMarkdown(same), /실제로 있고 우리 페이지에 없는 문장은 확인되지 않았습니다/);
 });
+
+test('findCitationGaps runs gap comparisons concurrently (up to 3) while preserving question order', async () => {
+  const { findCitationGaps } = await import('../src/cite-gap.mjs');
+  const rows = [
+    { engine: 'claude', question: 'q1', cited: false, other_urls: ['https://other-center.kr/1'] },
+    { engine: 'claude', question: 'q2', cited: false, other_urls: ['https://other-center.kr/2'] },
+    { engine: 'claude', question: 'q3', cited: false, other_urls: ['https://other-center.kr/3'] },
+  ];
+  let active = 0;
+  let peak = 0;
+  const gaps = await findCitationGaps({
+    rows,
+    siteUrl: 'https://youthdc.com',
+    host: 'youthdc.com',
+    readPage: async url => url.startsWith('https://other-center.kr') ? { ...theirs, url } : ours,
+    ask: async prompt => {
+      active++;
+      peak = Math.max(peak, active);
+      const delayMs = prompt.includes('"q1"') ? 40 : prompt.includes('"q2"') ? 20 : 5;
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      active--;
+      return '{"gaps":[{"point":"하루 이용 비용","quote":"본인부담금은 하루 약 1만 원입니다."}]}';
+    },
+  });
+  assert.equal(peak, 3);
+  assert.deepEqual(gaps.map(gap => gap.question), ['q1', 'q2', 'q3']);
+});

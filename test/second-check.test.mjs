@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { renderReportMarkdown } from '../src/report/md.mjs';
 import { runSecondCheck } from '../src/second-check.mjs';
 
 const origin = 'https://shop.example';
@@ -25,4 +26,25 @@ test('a rule finding the AI says its page contradicts goes to the check-by-eye l
   const failed = await runSecondCheck({ checks, anomalies: [], pages, runner: 'claude', ask: async () => { throw new Error('limit'); } });
   assert.equal(failed.checks.filter(row => row.status === 'fail').length, 2);
   assert.match(failed.receipt.failed, /limit/);
+});
+
+test('renderReportMarkdown renders ai_doubt sieve_anomalies cleanly with non-empty, whitespace, and missing review_why', () => {
+  const baseReport = {
+    schema_version: '1.3.0',
+    target: { url: origin + '/', class: 'production', lang: 'en', engines: ['google'] },
+    ship_readiness: 'ready',
+    planes: { plane1_technical: { score: 100, coverage: 100, applicable: 1, unknown: 0, failed: 0 } },
+    clusters: [],
+    pages: [{ url: origin + '/' }],
+    sieve_anomalies: [
+      { check_id: 'title-present-unique', reason: 'title_word_repeated', url: origin + '/', review: true, review_note: 'ai_doubt', review_why: 'Visa code D-2' },
+      { check_id: 'heading-h1-structure', reason: null, url: origin + '/about', review: true, review_note: 'ai_doubt', review_why: '   ' },
+      { check_id: 'meta-description-valid', reason: 'description_missing', url: origin + '/contact', review: true, review_note: 'ai_doubt', review_why: null },
+    ],
+  };
+  const md = renderReportMarkdown(baseReport, { lang: 'en' });
+  assert.match(md, /title\\_word\\_repeated · `https:\/\/shop\.example\/`.*Visa code D-2/);
+  assert.match(md, /Heading structure|heading-h1-structure/);
+  assert.doesNotMatch(md, /:\s*\n/);
+  assert.doesNotMatch(md, /\bundefined\b|\bnull\b/);
 });
