@@ -6,7 +6,7 @@
 
 optbrew is a local-first SEO, NEO (Naver), AEO, GEO, and LLMO audit engine and agent plugin for service websites, local businesses, and online stores. Give it a live URL or a local build folder; in about a minute it inspects every reachable page, pinpoints what blocks search crawlers and AI answer engines, maps findings to your source files or builder menus, and verifies before/after deltas. No sign-up, no telemetry server, and no mandatory API key.
 
-Current version `v1.4.0` · MIT-NC license · Node.js 22.4+ · Claude Code, Codex, Antigravity, Cursor, OpenCode, and Pi
+Current version `v1.4.1` · MIT-NC license · Node.js 22.4+ · Claude Code, Codex, Antigravity, Cursor, OpenCode, and Pi
 
 ```text
 Result: Needs work · 7 pages checked · Technical score 82.8/100
@@ -19,7 +19,7 @@ Look at these first:
 
 - **Three planes in one run.** Measure technical crawlability & headless Chrome Lab Core Web Vitals (`plane1_technical`), catch stale notices and quote-verified content gaps (`plane2_semantic`), and merge real Search Console, Naver Search Advisor, or CrUX/PSI field numbers (`plane3_field`).
 - **Zero-token Deterministic Sieve + quote-locked AI review.** Cross-page phone, address, hours, and schema contradictions are caught deterministically with zero model tokens. Optional `--ai auto` verdicts only count when their exact supporting sentence exists in the fetched HTML.
-- **Closed-loop delta recheck (`<= 20 KB`) & self-improvement.** `--emit-recheck-queue` emits a compact `<= 20 KB` recheck queue targeting up to 200 previously failed URLs so agents verify fixes in seconds without re-crawling clean pages, while `.optbrew/audit-lessons.jsonl` tracks recurring regressions across runs.
+- **Closed-loop finding recheck (`<= 20 KB`) & self-improvement.** `--emit-recheck-queue` emits a compact `<= 20 KB` finding-review queue (up to 10 `absence_items` and `second_check_items` with unseen spans) that pairs with `--recheck-file` to overturn false absences or doubted rule findings without re-crawling, while `.optbrew/audit-lessons.jsonl` tracks recurring regressions across runs.
 - **3-host lifecycle hooks & circuit-breaker.** Built-in `PreToolUse` / `PostToolUse` / `Stop` hooks across Claude Code, Codex (including Windows PowerShell), and Antigravity protect `.optbrew/` state and remind agents to verify modified source files before concluding a turn.
 - **Codebase & builder remediation.** `audit --repo .` maps findings directly to candidate repository files (`Advisory Source Map`), while sites built on Imweb, Cafe24, Godomall, Wix, WordPress, or Shopify receive exact admin-menu paths.
 - **Native Sitebrew handoff.** Automatically reads `.sitebrew/project.json` (`handoff.optbrew`) from any Sitebrew `v2.0+` delivery to seed routes, check unresolved fact placeholders, and upgrade basic metadata to full GEO/NEO readiness.
@@ -39,7 +39,7 @@ Requires **Node.js 22.4 or newer**. Local Chrome or Edge enables JS rendering an
 ### 1. Run an instant audit via `npx`
 
 ```sh
-npx --yes --package optbrew@1.4.0 optbrew audit https://example.com --ai auto --out audit
+npx --yes --package optbrew@1.4.1 optbrew audit https://example.com --ai auto --out audit
 ```
 
 Leave out `--ai auto` if neither `claude`, `codex`, nor `ANTHROPIC_API_KEY` is configured on this machine; Plane 1 and the Plane 2 Deterministic Sieve run completely offline without AI accounts.
@@ -49,13 +49,13 @@ Leave out `--ai auto` if neither `claude`, `codex`, nor `ANTHROPIC_API_KEY` is c
 Register the skill **together with the bundled CLI** for Claude Code, Codex, Antigravity, Cursor, OpenCode, or Pi:
 
 ```sh
-npx --yes --package optbrew@1.4.0 optbrew install --agents claude-code,codex --scope user
+npx --yes --package optbrew@1.4.1 optbrew install --agents claude-code,codex --scope user
 ```
 
 Or install directly as a plugin marketplace in Claude Code or Codex:
 
-- **Claude Code:** `/plugin marketplace add nowwcastle-sudo/optbrew#v1.4.0` then `/plugin install optbrew@optbrew`
-- **Codex:** `codex plugin marketplace add nowwcastle-sudo/optbrew --ref v1.4.0` then `codex plugin add optbrew@optbrew`
+- **Claude Code:** `/plugin marketplace add nowwcastle-sudo/optbrew#v1.4.1` then `/plugin install optbrew@optbrew`
+- **Codex:** `codex plugin marketplace add nowwcastle-sudo/optbrew --ref v1.4.1` then `codex plugin add optbrew@optbrew`
 
 See [AGENT_INSTALL.md](AGENT_INSTALL.md) for all six agent hosts, `doctor` health checks, and `uninstall`.
 
@@ -69,12 +69,12 @@ See [AGENT_INSTALL.md](AGENT_INSTALL.md) for all six agent hosts, `doctor` healt
   optbrew compare --before before/report.json --after after/report.json --out comparison
   ```
   A running dev server also works via loopback (`optbrew preview http://127.0.0.1:3000`).
-- **Compact delta recheck for agents:** Pass `--emit-recheck-queue` after applying fixes from `fixes.md` to re-verify failed URLs through a `<= 20 KB` delta queue.
+- **Compact finding-review recheck for agents:** Pass `--emit-recheck-queue` to generate a `<= 20 KB` review queue of up to 10 `absence_items` and `second_check_items`, review the unseen spans, and rerun with `--recheck-file` to resolve doubted findings without an extra crawl.
 - **Competitor & AI citation benchmark:** Run `--vs https://competitor.example` for a host-isolated benchmark, or `optbrew cite https://example.com` (and `--naver-html saved.html` for Naver AI Briefing) to verify whether AI search answers actually cite your pages.
 - **Interactive single-file report:** Open `report.html` for instant **KO/EN switching**, the prioritized fix board, and the Live Preview Inspector (Google SERP, Naver SERP, Open Graph card, and AI Markdown views).
 - **GitHub Actions deploy gate:**
   ```yaml
-  - uses: nowwcastle-sudo/optbrew@v1.4.0
+  - uses: nowwcastle-sudo/optbrew@v1.4.1
     with:
       url: https://example.com
       fail-on: p0   # p1, regression (with baseline), score:80

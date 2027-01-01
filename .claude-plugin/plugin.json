@@ -1,7 +1,7 @@
 {
   "name": "optbrew",
   "displayName": "optbrew",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "author": {
     "name": "nowwcastle-sudo",

@@ -1,4 +1,4 @@
-# optbrew 1.4.0 release checklist
+# optbrew 1.4.1 release checklist
 
 1. Review the intended source revision, version metadata, and changelog.
    Use Node.js 22.4+.

@@ -1,6 +1,6 @@
 {
   "name": "optbrew",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "license": "LicenseRef-MIT-NC",
