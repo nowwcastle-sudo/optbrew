@@ -6,6 +6,13 @@
 
 - Claude plugin directory copy (`skills/`): the skill no longer asks another AI tool or uses an API key to check citations. It asks the questions with the assistant's own web search, and runs `optbrew cite` only with `--ai none` (Naver search addresses and saved pages). It no longer offers the local monitor or a one-line install command, and its icon is the published 1.2.3 image. The command-line tool is unchanged.
 
+## 1.4.0
+
+- Closed-loop `<= 20 KB` delta recheck queue (`--emit-recheck-queue`, up to 200 failed URLs) and corrupt-resilient `.optbrew/audit-lessons.jsonl` regression tracking.
+- Three-host lifecycle hooks (`hooks.json` and `hooks/hooks.json` with Windows PowerShell `commandWindows`) and `<80` LOC `src/hook-guard.mjs` circuit-breaker.
+- Windows 8.3 shortname (`RUNNER~1`) inode verification in `localPathStat`, UTF-8 `StringDecoder` stream decoding, stale PID-reuse protection in `chrome-cleanup.mjs`, and high-density AI-native skill reference tables.
+- License updated to MIT Non-Commercial License (`MIT-NC` / `LicenseRef-MIT-NC`).
+
 ## 1.3.0
 
 New checks and AI citation comparison

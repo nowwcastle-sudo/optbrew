@@ -1,21 +1,26 @@
 {
   "name": "optbrew",
   "displayName": "optbrew",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
-  "author": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
+  "author": {
+    "name": "nowwcastle-sudo",
+    "url": "https://github.com/nowwcastle-sudo"
+  },
   "homepage": "https://optbrew.abrdns.com/",
   "repository": "https://github.com/nowwcastle-sudo/optbrew",
   "documentationUrl": "https://github.com/nowwcastle-sudo/optbrew#readme",
   "supportUrl": "https://github.com/nowwcastle-sudo/optbrew/issues",
   "privacyPolicyUrl": "https://optbrew.abrdns.com/privacy.html",
   "termsOfServiceUrl": "https://optbrew.abrdns.com/terms.html",
-  "license": "MIT",
+  "license": "MIT-NC",
   "network": {
     "hosts": [
       "chromeuxreport.googleapis.com",
       "pagespeedonline.googleapis.com"
     ]
   },
-  "skills": ["./skills/optbrew"]
+  "skills": [
+    "./skills/optbrew"
+  ]
 }

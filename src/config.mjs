@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { htmlLang, visibleText } from './html.mjs';
 import { createScope } from './scope.mjs';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 export const DEFAULT_LIMITS = Object.freeze({
   timeoutMs: 15000, maxBytes: 5 * 1024 * 1024, maxRedirects: 10,
   maxPages: 50, concurrency: 4, aimdCeiling: 6, retryAfterCapMs: 5000,

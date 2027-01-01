@@ -47,7 +47,7 @@ export async function releaseMetadataErrors(root, version) {
       manifest.repository === repositoryHome;
     expect(manifest.name === 'optbrew' && manifest.displayName === 'optbrew' &&
       manifest.version === version && manifest.description === description &&
-      manifest.license === 'MIT' && hasDirectoryUrls && !('icon' in manifest) &&
+      manifest.license === 'MIT-NC' && hasDirectoryUrls && !('icon' in manifest) &&
       JSON.stringify(manifest.skills) === JSON.stringify([skill]), file);
   }
 
