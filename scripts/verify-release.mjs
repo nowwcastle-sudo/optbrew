@@ -4,8 +4,9 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { crc32, gunzipSync, inflateRawSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import { VERSION } from '../src/config.mjs';
+import { parseZipEntries } from '../src/zip.mjs';
 import { projectRoot, sha256, zipSources } from './build-release.mjs';
 
 const productHome = 'https://optbrew.abrdns.com/';
@@ -15,7 +16,7 @@ const prohibited = /(?:^|\/)(?:\.git|\.optbrew|node_modules|bundle-manifest\.jso
 const requiredSkill = ['SKILL.md', 'agents/openai.yaml', 'references/ai-crawlers.md', 'references/manual-audit.md',
   'references/owner-telemetry.md', 'references/policies.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const requiredNpm = ['bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs', 'skills/optbrew/SKILL.md',
-  'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'TERMS.md',
+  'hooks.json', 'hooks/hooks.json', 'plugin.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md', 'TERMS.md',
   '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'];
 
 export async function releaseMetadataErrors(root, version) {
@@ -64,7 +65,6 @@ export async function releaseMetadataErrors(root, version) {
 
   const yamlFile = 'skills/optbrew/agents/openai.yaml';
   const yaml = (await read(yamlFile)).trimEnd();
-  // This manifest uses three JSON-quoted YAML scalars and no other fields.
   const yamlShape = /^interface:\r?\n  display_name: "optbrew"\r?\n  short_description: ("(?:[^"\\\r\n]|\\.)+")\r?\n  default_prompt: ("(?:[^"\\\r\n]|\\.)+")$/.exec(yaml);
   expect(yamlShape && JSON.parse(yamlShape[1]).trim() && JSON.parse(yamlShape[2]).includes('$optbrew'), yamlFile);
 
@@ -84,42 +84,7 @@ export function npmPack(root, options) {
 }
 
 export function readZipEntries(buffer) {
-  let eocdOffset = -1;
-  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65557); i--) {
-    if (buffer.readUInt32LE(i) === 0x06054b50) { eocdOffset = i; break; }
-  }
-  if (eocdOffset === -1) throw new Error('Invalid ZIP: missing EOCD');
-  const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
-  let cursor = buffer.readUInt32LE(eocdOffset + 16);
-  const entries = [];
-  for (let i = 0; i < totalEntries; i++) {
-    if (buffer.readUInt32LE(cursor) !== 0x02014b50) throw new Error('Invalid ZIP: bad central header');
-    const method = buffer.readUInt16LE(cursor + 10);
-    const expectedCrc = buffer.readUInt32LE(cursor + 16);
-    const compSize = buffer.readUInt32LE(cursor + 20);
-    const nameLen = buffer.readUInt16LE(cursor + 28);
-    const extraLen = buffer.readUInt16LE(cursor + 30);
-    const commentLen = buffer.readUInt16LE(cursor + 32);
-    const extAttr = buffer.readUInt32LE(cursor + 38);
-    const localOffset = buffer.readUInt32LE(cursor + 42);
-    const name = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
-    cursor += 46 + nameLen + extraLen + commentLen;
-    const mode = (extAttr >>> 16) & 0o170000;
-    if (name.endsWith('/') || (mode !== 0 && mode !== 0o100000)) {
-      throw new Error('non-file ZIP member: ' + name);
-    }
-    if (buffer.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('Invalid ZIP: bad local header');
-    const localNameLen = buffer.readUInt16LE(localOffset + 26);
-    const localExtraLen = buffer.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-    const compressed = buffer.subarray(dataStart, dataStart + compSize);
-    const data = method === 0 ? Buffer.from(compressed)
-      : method === 8 ? inflateRawSync(compressed)
-      : (() => { throw new Error('Unsupported ZIP compression method: ' + method); })();
-    if ((crc32(data) >>> 0) !== expectedCrc) throw new Error('ZIP CRC mismatch: ' + name);
-    entries.push([name, data]);
-  }
-  return entries;
+  return parseZipEntries(buffer, { requireFileMode: true });
 }
 
 function parsePaxPath(buf) {
@@ -232,7 +197,7 @@ export async function verifyRelease({ root = projectRoot, dist = path.join(root,
 
     const basename = path.join(dist, 'optbrew-' + version);
     await verifyArchive('zip', basename + '.zip', 'skill_zip', () => zipSources(root),
-      [...requiredSkill, 'package.json', 'bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs'].map(file => 'optbrew/' + file));
+      [...requiredSkill, 'package.json', 'hooks.json', 'hooks/hooks.json', 'bin/optbrew.mjs', 'lib/cli.mjs', 'src/pipeline.mjs'].map(file => 'optbrew/' + file));
 
     const tarball = basename + '.tgz';
     await check(tarball, async () => {

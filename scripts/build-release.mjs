@@ -27,14 +27,13 @@ export async function zipSources(root) {
     listFiles(root, skillRoot, true), listFiles(root, 'lib', false), listFiles(root, 'src', true),
   ]);
   const sources = new Map(skill.map(file => ['optbrew/' + file.slice(skillRoot.length + 1), file]));
-  for (const file of ['THIRD_PARTY_NOTICES.md', 'package.json', 'bin/optbrew.mjs', ...[...lib, ...src].filter(name => name.endsWith('.mjs'))]) {
+  for (const file of ['THIRD_PARTY_NOTICES.md', 'package.json', 'hooks.json', 'hooks/hooks.json', 'bin/optbrew.mjs', ...[...lib, ...src].filter(name => name.endsWith('.mjs'))]) {
     if (sources.has('optbrew/' + file)) throw new Error('Duplicate release path: ' + file);
     sources.set('optbrew/' + file, file);
   }
   return [...sources.keys()].sort().map(name => [name, sources.get(name)]);
 }
 
-// Fixed DOS timestamp: 2026-01-01 00:00:00 -> time=0x0000, date=((2026-1980)<<9)|(1<<5)|1 = 0x5C21.
 const FIXED_DOS_TIME = 0x0000;
 const FIXED_DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 

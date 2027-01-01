@@ -35,6 +35,8 @@
     "skills/optbrew/",
     "skills/.claude-plugin/",
     "skills/README.md",
+    "hooks.json",
+    "hooks/",
     "plugin.json",
     ".codex-plugin/",
     ".claude-plugin/",

@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
-import { crc32, inflateRawSync } from 'node:zlib';
 import { renderContentLoss, visibleText } from '../html.mjs';
 import { createScope } from '../scope.mjs';
+import { parseZipEntries } from '../zip.mjs';
 import { isHtml, pageUrl, result, safeUrl } from './crawl-index.mjs';
 
 export function renderChecks({ pages, rendered }) {
@@ -22,27 +22,19 @@ export function renderChecks({ pages, rendered }) {
     const renderedDomChars = record?.rendered_dom_chars ?? record?.renderedDomChars ?? page.rendered_dom_chars;
     const reason = renderContentLoss(rawChars, renderedChars, renderedDomChars);
     const evidence = { rawChars, renderedChars, ...(Number.isFinite(renderedDomChars) ? { renderedDomChars } : {}) };
-    // Text in the delivered HTML that the drawn page no longer shows is often a template, a hidden tab or a closed menu,
-    // and search engines already read the HTML: the owner should look, but it is no problem to fix.
-    // Only text that appears solely after scripts run (csr_dependency) can stay unread by crawlers.
     const collapsed = reason === 'rendered_content_collapsed';
     const check = collapsed
       ? result('render-content-loss', page, 'pass', reason, evidence, { severity: 'info', applicable: false })
       : result('render-content-loss', page, reason ? 'fail' : 'pass', reason, evidence);
     if (reason) anomalies.push(collapsed ? result('render-content-loss', page, 'fail', reason, evidence) : check);
-    // The browser names the element it painted as largest; lazy loading that image delays the paint itself.
     const element = record?.lcp_element;
     if (element?.tag === 'img') {
       const lazy = element.loading === 'lazy';
-      // Text drawn without the page's own fonts can be smaller than what visitors see, so a picture that is only a
-      // little larger than the page's biggest text may not be largest for visitors: the finding becomes one to check
-      // by eye (the shared gate moves this reason to review). A picture far larger than any text stays a finding.
       const unsure = lazy && record.unloaded_styles > 0 && element.size > 0 && element.text_size >= element.size * 0.75;
       lcpRows.push(result('lcp-image-eager', page, lazy ? 'fail' : 'pass',
         lazy ? unsure ? 'lcp_image_lazy_styles_unloaded' : 'lcp_image_lazy' : null,
         lazy ? { src: element.src, fetchpriority: element.fetchpriority, ...(unsure ? { unloaded_styles: record.unloaded_styles, text_size: element.text_size, size: element.size } : {}) } : null));
     }
-    // Images the server answered with an error status show as a broken picture to every visitor.
     if (Array.isArray(record?.broken_images)) {
       const broken = record.broken_images;
       imageRows.push(result('images-load', page, broken.length ? 'fail' : 'pass', broken.length ? 'image_http_error' : null,
@@ -116,40 +108,8 @@ async function exportBytes(input, literal = false) {
 }
 
 function zipCsv(zip) {
-  let end = zip.length - 22;
-  const oldest = Math.max(0, end - 65535);
-  while (end >= oldest && (zip.readUInt32LE(end) !== 0x06054b50 ||
-    end + 22 + zip.readUInt16LE(end + 20) !== zip.length)) end--;
-  if (end < oldest || zip.readUInt32LE(end + 4) !== 0) throw new Error('invalid ZIP');
-  const total = zip.readUInt16LE(end + 10);
-  let entry = zip.readUInt32LE(end + 16);
-  const directory = entry;
-  const csv = [];
-  let decoded = 0;
-  if (total > 100 || zip.readUInt16LE(end + 8) !== total || entry + zip.readUInt32LE(end + 12) !== end) throw new Error('invalid ZIP');
-  for (let i = 0; i < total; i++) {
-    if (entry + 46 > end || zip.readUInt32LE(entry) !== 0x02014b50) throw new Error('invalid ZIP entry');
-    const flags = zip.readUInt16LE(entry + 8);
-    const method = zip.readUInt16LE(entry + 10);
-    const checksum = zip.readUInt32LE(entry + 16);
-    const length = zip.readUInt32LE(entry + 20);
-    const size = zip.readUInt32LE(entry + 24);
-    const nameLength = zip.readUInt16LE(entry + 28);
-    const local = zip.readUInt32LE(entry + 42);
-    const name = zip.toString('utf8', entry + 46, entry + 46 + nameLength);
-    entry += 46 + nameLength + zip.readUInt16LE(entry + 30) + zip.readUInt16LE(entry + 32);
-    if (entry > end) throw new Error('invalid ZIP entry');
-    if (!/\.csv$/i.test(name)) continue;
-    if ((flags & 1) || local + 30 > directory || zip.readUInt32LE(local) !== 0x04034b50 ||
-      zip.readUInt16LE(local + 8) !== method || decoded + size > exportLimit) throw new Error('invalid ZIP member');
-    const offset = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-    if (offset + length > directory) throw new Error('invalid ZIP member');
-    const bytes = zip.subarray(offset, offset + length);
-    const body = method === 0 ? bytes : method === 8 ? inflateRawSync(bytes, { maxOutputLength: Math.max(1, size) }) : null;
-    if (!body || body.length !== size || crc32(body) !== checksum) throw new Error('invalid ZIP checksum');
-    decoded += size;
-    csv.push({ name, text: utf8.decode(body) });
-  }
+  const csv = parseZipEntries(zip, { maxEntries: 100, maxTotalBytes: exportLimit, filter: name => /\.csv$/i.test(name) })
+    .map(([name, body]) => ({ name, text: utf8.decode(body) }));
   return csv.sort((a, b) => Number(/(?:dates|chart|날짜|차트)\.csv$/i.test(b.name)) - Number(/(?:dates|chart|날짜|차트)\.csv$/i.test(a.name)));
 }
 

@@ -646,30 +646,30 @@ test('installer registers distinct paths, removes only owned targets, and preser
   await uninstall({ home });
 });
 
-test('installer refuses linked ancestors and all Windows project-scope commands fast fail', async t => {
+test('installer refuses linked ancestors and supports cross-platform project-scope lifecycle', async t => {
   const home = await fixture(t);
   const other = join(home, 'outside');
   await mkdir(other);
   await symlink(other, join(home, '.agents'), process.platform === 'win32' ? 'junction' : 'dir');
   const opts = { home, agents: ['codex'] };
-  for (const command of [install, uninstall, doctor]) {
-    await assert.rejects(command({ ...opts, scope: 'project', platform: 'win32' }), { exitCode: 2 });
-  }
   await assert.rejects(install(opts), /Linked or invalid install ancestor/);
   await assert.rejects(doctor(opts), /Linked or invalid install ancestor/);
-  if (process.platform === 'win32') {
-    for (const name of ['install', 'uninstall', 'doctor']) {
-      assert.equal((await cli([name, '--scope', 'project', '--agents', 'codex'])).code, 2);
-    }
-  } else {
-    const ownerScope = await fixture(t);
-    const project = { scope: 'project', projectRoot: ownerScope, agents: ['antigravity'] };
-    const result = await install(project);
-    assert.ok(result.record.targets[0].path.endsWith(join('.agent', 'skills', 'optbrew')));
-    assert.equal((await doctor(project)).ok, true);
-    await uninstall(project);
-    assert.ok(!existsSync(join(ownerScope, '.optbrew', 'installs', 'project')));
-  }
+
+  const ownerScope = await fixture(t);
+  const bundleRoot = join(home, 'project-bundle');
+  await mkdir(bundleRoot);
+  await writeFile(join(bundleRoot, 'SKILL.md'), '# Optbrew');
+  const project = { scope: 'project', projectRoot: ownerScope, bundleRoot, agents: ['antigravity', 'codex'] };
+  const result = await install(project);
+  assert.ok(result.record.targets.some(row => row.path.endsWith(join('.agent', 'skills', 'optbrew'))));
+  assert.ok(result.record.targets.some(row => row.path.endsWith(join('.agents', 'skills', 'optbrew'))));
+  assert.equal((await doctor(project)).ok, true);
+  await uninstall(project);
+  assert.ok(!existsSync(join(ownerScope, '.optbrew', 'installs', 'project')));
+
+  await rm(join(ownerScope, '.agent'), { recursive: true, force: true });
+  await symlink(other, join(ownerScope, '.agent'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(install({ ...project, agents: ['antigravity'] }), /Linked or invalid install ancestor/);
 });
 
 test('command-specific help is safe and useful without starting a session', async () => {

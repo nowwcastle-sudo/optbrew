@@ -1,0 +1,55 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(?:Bash|PowerShell|shell|exec_command|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*optbrew*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hook-guard.mjs\"",
+            "commandWindows": "node -e import(require('url').pathToFileURL([process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT,'.'].find(Boolean)+'/src/hook-guard.mjs').href)",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(?:Write|Edit|MultiEdit|apply_patch|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hook-guard.mjs\"",
+            "commandWindows": "node -e import(require('url').pathToFileURL([process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT,'.'].find(Boolean)+'/src/hook-guard.mjs').href)",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(?:Bash|PowerShell|shell|exec_command|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*optbrew*)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hook-guard.mjs\"",
+            "commandWindows": "node -e import(require('url').pathToFileURL([process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT,'.'].find(Boolean)+'/src/hook-guard.mjs').href)",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hook-guard.mjs\"",
+            "commandWindows": "node -e import(require('url').pathToFileURL([process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT,'.'].find(Boolean)+'/src/hook-guard.mjs').href)",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

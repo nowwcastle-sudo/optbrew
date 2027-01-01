@@ -16,30 +16,23 @@ import { createAimdController, createTransport, fetchScoped } from './transport.
 export function normalizeUrl(raw, base) {
   const url = new URL(raw, base);
   url.hash = '';
-  // %ec and %EC are one byte: one case for escapes, so one address is not counted twice.
   url.pathname = url.pathname.replace(/%[0-9a-f]{2}/gi, escape => escape.toUpperCase());
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_.*|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
   }
   if (url.search) url.searchParams.sort();
-  else url.search = ''; // "/page?" and "/page" are one address.
+  else url.search = '';
   return url.href;
 }
 
-// An href still holding a template placeholder ({{id}}, ${id}, <%= id %>) is markup the site's script fills in before
-// a visitor can click it. As written it is no address, so it is neither followed nor reported as broken.
 export function templateHref(href) {
   return /\{\{|\}\}|%7B%7B|%7D%7D|\$\{|\$%7B|<%|%3C%/i.test(String(href ?? ''));
 }
 
-// Cloudflare's email obfuscation writes a mail link as /cdn-cgi/l/email-protection#…; a script in the visitor's
-// browser turns it back into the address. Fetched directly it is a 404, but no visitor ever opens it as a page.
 export function emailProtectionHref(href) {
   return /(?:^|\/)cdn-cgi\/l\/email-protection(?:[?#]|$)/i.test(String(href ?? ''));
 }
 
-// Child sitemaps read from one sitemap index. A WordPress index lists one per post type and taxonomy (familystudio, 22nd
-// batch: 7). Reading only 5 left the sitemap incomplete, so its deliberate noindex pages were reported as mistakes.
 export const SITEMAP_CHILD_LIMIT = 25;
 
 const mime = {
@@ -55,10 +48,8 @@ function forbidden() {
   return Object.assign(new Error('path outside preview root'), { statusCode: 403 });
 }
 
-function createPreviewFileResolver({ dir, spaFallback = false, strict = false }) {
+function createPreviewFileResolver({ dir, spaFallback = false, strict = false, allowHardlinks = false }) {
   if (strict) {
-    // Resolve trusted OS-level parent aliases (e.g. macOS /var). The selected
-    // directory itself and every descendant must not be a symbolic link.
     if (typeof dir !== 'string' || !dir) throw new Error('static preview directory required');
     const chosen = resolvePath(dir);
     if (dirname(chosen) === chosen) throw forbidden();
@@ -105,8 +96,7 @@ function createPreviewFileResolver({ dir, spaFallback = false, strict = false })
     }
     if (!allowed(relative(root, real))) throw forbidden();
     const stat = statSync(real, {bigint:true});
-    // A hardlinked file may disclose bytes from an unrelated directory.
-    if (stat.isFile() && stat.nlink !== 1n) throw forbidden();
+    if (stat.isFile() && !allowHardlinks && stat.nlink !== 1n) throw forbidden();
     return stat.isFile() ? { real, size: Number(stat.size), dev: stat.dev, ino: stat.ino,
       supported: !strict || ['.html', '.htm', '.txt', '.xml'].includes(extname(real).toLowerCase()) } : null;
   }
@@ -135,17 +125,14 @@ function createPreviewFileResolver({ dir, spaFallback = false, strict = false })
   };
 }
 
-// Open without following a replaced leaf symlink and bind the opened descriptor
-// to the exact file identity observed inside the selected root. Verify pathname
-// and link count again before reading any bytes; this also rejects swapped parents.
-async function openPreviewFile(file) {
+async function openPreviewFile(file, allowHardlinks = false) {
   let handle;
   try {
     handle = await open(file.real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stat = await handle.stat({bigint:true});
     const current = lstatSync(file.real, {bigint:true});
-    if (!stat.isFile() || stat.nlink !== 1n || stat.dev !== file.dev || stat.ino !== file.ino ||
-        realpathSync(file.real) !== file.real || !current.isFile() || current.nlink !== 1n ||
+    if (!stat.isFile() || (!allowHardlinks && stat.nlink !== 1n) || stat.dev !== file.dev || stat.ino !== file.ino ||
+        realpathSync(file.real) !== file.real || !current.isFile() || (!allowHardlinks && current.nlink !== 1n) ||
         current.dev !== stat.dev || current.ino !== stat.ino) throw forbidden();
     return {handle, size:Number(stat.size)};
   } catch (error) {
@@ -155,15 +142,15 @@ async function openPreviewFile(file) {
   }
 }
 
-export async function startPreviewServer({ dir, spaFallback = false }) {
-  const resolveFile = createPreviewFileResolver({dir, spaFallback});
+export async function startPreviewServer({ dir, spaFallback = false, allowHardlinks = false }) {
+  const resolveFile = createPreviewFileResolver({dir, spaFallback, allowHardlinks});
   const server = http.createServer(async (request, response) => {
     const end = status => response.writeHead(status).end();
     if (request.method !== 'GET' && request.method !== 'HEAD') return end(405);
     try {
       const file = resolveFile(request.url, request.headers.accept);
       if (!file) return end(404);
-      const {handle, size} = await openPreviewFile(file);
+      const {handle, size} = await openPreviewFile(file, allowHardlinks);
       try {
         response.writeHead(200, {
           'Content-Type': mime[extname(file.real).toLowerCase()] ?? 'application/octet-stream',
@@ -195,9 +182,8 @@ export async function startPreviewServer({ dir, spaFallback = false }) {
   };
 }
 
-// A synthetic loopback identity is used solely for URL resolution; no server is bound.
-export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs }) {
-  const resolveFile = createPreviewFileResolver({ dir, strict: true });
+export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs, allowHardlinks = false }) {
+  const resolveFile = createPreviewFileResolver({ dir, strict: true, allowHardlinks });
   const url = 'http://127.0.0.1:' + randomInt(40000, 60000);
   const maxBytes = DEFAULT_LIMITS.maxBytes;
   const response = (status, body = Buffer.alloc(0), type) => ({
@@ -212,14 +198,14 @@ export function createStaticPreview({ dir, timeoutMs = DEFAULT_LIMITS.timeoutMs 
       try { file = resolveFile(target.pathname); }
       catch (error) { return response(error.statusCode ?? (error instanceof URIError ? 400 : 500)); }
       if (!file) return response(404);
-      if (!file.supported) return response(415); // deliberately uninspected asset
+      if (!file.supported) return response(415);
       if (file.directoryIndex) {
         return {...response(301), headers:{location: target.pathname + '/' + target.search}};
       }
       if (file.size > maxBytes) return response(413);
       let handle;
       try {
-        const opened = await openPreviewFile(file);
+        const opened = await openPreviewFile(file, allowHardlinks);
         handle = opened.handle;
         const size = opened.size;
         if (size > maxBytes) return response(413);
@@ -252,9 +238,7 @@ function decodeEntities(text) {
   });
 }
 
-// Older Korean sites still send EUC-KR. Read the bytes the way a browser does: the HTTP charset first,
-// then a <meta> charset near the top, else UTF-8. Reading EUC-KR as UTF-8 turns every Korean letter into noise.
-export function decodeHtml(body, contentType = '') {
+function decodeHtml(body, contentType = '') {
   if (!Buffer.isBuffer(body)) return String(body ?? '');
   const head = body.subarray(0, 2048).toString('latin1');
   const label = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1] ??
@@ -263,7 +247,7 @@ export function decodeHtml(body, contentType = '') {
   try { return new TextDecoder(label.toLowerCase()).decode(body); } catch { return body.toString('utf8'); }
 }
 
-export function instantRefresh(html) {
+function instantRefresh(html) {
   for (const content of metaTags(html.slice(0, 65536)).refresh ?? []) {
     const match = /^\s*(\d+(?:\.\d+)?)\s*[;,]\s*(?:url\s*=\s*)?['"]?([^'"\s][^'"]*)/i.exec(content);
     if (match && Number(match[1]) <= 1) return match[2].trim();
@@ -271,8 +255,6 @@ export function instantRefresh(html) {
   return null;
 }
 
-// Links and the base address through the shared reader: a tag written inside an attribute value (an English
-// version of the page kept in data-en, bgbrew 23rd batch) is that value's text, not a link.
 function htmlLinks(html) {
   const base = htmlElements(html, 'base').map(attrs => attrs.href).find(href => href !== undefined);
   const hrefs = htmlElements(html, 'a').filter(attrs => attrs.href !== undefined).map(attrs => attrs.href)
@@ -285,8 +267,6 @@ export function parseRobots(text, agent) {
   return { sitemaps: parsed.sitemaps, allows: url => evalRobots(parsed, agent, url.pathname + url.search).allowed };
 }
 
-// Google also takes an RSS 2.0 or Atom 1.0 feed as a sitemap (WordPress SEO plugins publish sitemap.rss). A feed
-// lists recent pages only, so it adds pages without making the sitemap's list of pages complete.
 function feedLinks(document) {
   const root = /^<(rss|feed)\b[^>]*>[\s\S]*<\/\1\s*>$/i.exec(document)?.[1].toLowerCase();
   if (!root || (root === 'rss' && !/<channel\b/i.test(document))) return null;
@@ -312,8 +292,6 @@ function sitemapLinks(xml) {
   if (!root) return feedLinks(document);
   const links = [...document.matchAll(/<loc\b[^>]*>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/loc\s*>/gi)]
     .map(match => match[1] ?? decodeEntities(match[2]));
-  // The legacy collector still discovers links using its permissive parser.
-  // An absence verdict additionally requires a fully understood core XML document.
   const index = root === 'sitemapindex';
   const body = document.slice(document.indexOf('>') + 1, document.lastIndexOf('</'));
   const entry = index ? 'sitemap' : 'url';
@@ -322,8 +300,6 @@ function sitemapLinks(xml) {
   const opening = new RegExp('<' + entry + '>', 'iy');
   const closing = new RegExp('</' + entry + '\\s*>', 'iy');
   const spacing = /\s*/y;
-  // Namespaced extensions (xhtml:link hreflang alternates, image:image, video:video, news:news) sit beside <loc>
-  // in valid sitemaps: they add to an entry and never change which pages it lists.
   const extension = /<([a-z][\w.-]*:[\w.-]+)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/iy;
   const exact = [];
   let cursor = 0;
@@ -338,18 +314,17 @@ function sitemapLinks(xml) {
   let verifiedStructure = true;
   while (body.slice(cursor).trim()) {
     if (!read(opening)) { verifiedStructure = false; break; }
-    while (read(extension)) { /* extension before <loc> */ }
+    while (read(extension)) {   }
     const match = read(loc);
     if (!match || (!match[1] && /&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[0-9a-f]+;)/i.test(match[2] ?? ''))) {
       verifiedStructure = false;
       break;
     }
     const location = (match[1] ?? decodeEntities(match[2])).trim();
-    while (read(field) || read(extension)) { /* optional metadata and extensions do not affect membership */ }
+    while (read(field) || read(extension)) {   }
     if (!location || !read(closing)) { verifiedStructure = false; break; }
     exact.push(location);
   }
-  // How many listed URLs say when they last changed, and whether those dates are one build stamp.
   const lastmods = index ? [] : [...document.matchAll(/<url\b[^>]*>([\s\S]*?)<\/url\s*>/gi)]
     .map(match => /<lastmod\b[^>]*>\s*([^<]*?)\s*<\/lastmod\s*>/i.exec(match[1])?.[1] ?? null);
   const dated = lastmods.filter(Boolean);
@@ -377,7 +352,6 @@ export async function crawlSite({
 
   function inScope(raw, base) {
     const url = new URL(raw, base);
-    // Preserve raw loopback host spelling through the initial scope check.
     const input = /^https?:\/\//i.test(raw) ? raw : String(raw).startsWith('//') ? url.protocol + raw : url;
     assertAllowedUrl(input, scope);
     if (cacheClass === 'static_file' && url.origin !== new URL(start).origin) throw forbidden();
@@ -410,13 +384,11 @@ export async function crawlSite({
             response.body.toString('utf8') : '';
           let response = await fetchRecord(url);
           let body = read(response);
-          // Bot-check screens come and go: ask once more after a pause, uncached, before giving up on the rules.
           if (response.status === 200 && challengeBody(body)) {
             await (transport.sleep ?? (ms => new Promise(done => setTimeout(done, ms))))(3000);
             response = await fetchScoped({ url, scope, transport, resolve, aimd });
             body = read(response);
           }
-          // A bot-check screen served in place of robots.txt hides the rules: treat it as unavailable, never as "allow all".
           const challenge = response.status === 200 && challengeBody(body);
           const text = challenge ? '' : body;
           const agent = mode === 'competitor' ? '*' : (transport.userAgent ?? 'optbrew').toLowerCase().split('/')[0];
@@ -461,7 +433,6 @@ export async function crawlSite({
       const html = record.decoded_encoding !== false &&
         /(?:text\/html|application\/xhtml\+xml)/i.test(record.headers['content-type'] ?? '') ? decodeHtml(record.body, record.headers['content-type']) : '';
       const finalUrl = normalizeUrl(record.final_url);
-      // An instant <meta http-equiv="refresh"> is a redirect: search engines index its target, not the empty shell.
       const target = refreshHops < 2 && record.status >= 200 && record.status < 300 && instantRefresh(html);
       if (target) {
         let next;
@@ -481,9 +452,6 @@ export async function crawlSite({
     }
   }
 
-  // The same home page answering on both www.example.com and example.com splits search results between two
-  // addresses. One request to the other spelling shows whether it moves visitors over (or points its canonical) or
-  // serves a second copy. The answer is kept apart from the crawled pages.
   async function probeHostVariant(page) {
     if (!page?.html || page.status < 200 || page.status >= 300) return null;
     let alt;
@@ -537,7 +505,6 @@ export async function crawlSite({
     if (url.origin === startOrigin) seedUrls.add(normalizeUrl(url));
   }
   for (const url of seedUrls) enqueue(url, start, 0);
-  // Read robots.txt where the start page actually lives: a site that moves http to https serves the pages from there.
   const siteOrigin = first?.url ? new URL(first.url).origin : new URL(start).origin;
   const { allows: _allows, ...robots } = await (robotsPromise && siteOrigin === new URL(start).origin ? robotsPromise : getRobots(siteOrigin));
   if (mode === 'competitor' && (!first || first.status >= 400)) {
@@ -547,7 +514,6 @@ export async function crawlSite({
   const observedSitemaps = new Set();
   const observedFeeds = new Set();
   const listedUrls = new Set();
-  // Every page address a sitemap names, read in full or not: a removed page it still names is a stale sitemap entry.
   const namedUrls = new Set();
   const sitemapGaps = new Set();
   let oldestObservation = null;
@@ -604,11 +570,10 @@ export async function crawlSite({
       for (const link of parsed.links) {
         if (parsed.index) enqueueSitemap(link, record.final_url, 'child');
         else {
-          try { namedUrls.add(normalizeUrl(link.trim(), record.final_url)); } catch { /* not an address */ }
+          try { namedUrls.add(normalizeUrl(link.trim(), record.final_url)); } catch {   }
           try {
             if (!verifiedLinks.has(link.trim())) { enqueue(link, record.final_url, 0); continue; }
             const absolute = new URL(link, record.final_url);
-            // Keep exact listed identity, rather than the crawler's deduplicated query order and tracking policy.
             assertAllowedUrl(absolute, scope);
             absolute.hash = '';
             listedUrls.add(absolute.href);
@@ -649,7 +614,6 @@ export async function crawlSite({
   if (sitemapQueue.length) await drainSitemaps();
   enqueueSitemap('/sitemap.xml', start, 'fallback');
   if (sitemapCursor < sitemapQueue.length) await drainSitemaps();
-  // Internal evidence only; reports consume allowed verdict fields, not these URL lists.
   const sitemapCoverage = {
     sources: [...observedSitemaps, ...observedFeeds], urls: [...listedUrls], named: [...namedUrls], complete: observedSitemaps.size > 0 && !sitemapGaps.size,
     gaps: [...sitemapGaps], observed_at: oldestObservation,
