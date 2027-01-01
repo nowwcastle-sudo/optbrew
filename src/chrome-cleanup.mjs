@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,8 +36,10 @@ function collectTrackedPidsSync(profile, root, pid, pids) {
   if (profile) add(chromePids.get(profile));
   if (!targets.size) {
     const owner = readOwnerSync(root) ?? (profile && profile !== root ? readOwnerSync(profile) : null);
-    add(owner?.chromePid);
-    for (const item of owner?.chromePids ?? []) add(item);
+    if (owner?.pid === process.pid) {
+      add(owner?.chromePid);
+      for (const item of owner?.chromePids ?? []) add(item);
+    }
   }
   return [...targets];
 }
@@ -52,8 +55,10 @@ async function collectTrackedPids(profile, root, pid, pids) {
   if (profile) add(chromePids.get(profile));
   if (!targets.size) {
     const owner = (await readOwner(root)) ?? (profile && profile !== root ? await readOwner(profile) : null);
-    add(owner?.chromePid);
-    for (const item of owner?.chromePids ?? []) add(item);
+    if (owner?.pid === process.pid) {
+      add(owner?.chromePid);
+      for (const item of owner?.chromePids ?? []) add(item);
+    }
   }
   return [...targets];
 }
@@ -136,10 +141,11 @@ async function sweepWindowsAsync(profile, { spawnImpl = spawn, kill = process.ki
         windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
       });
     } catch { resolve(''); return; }
-    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(out); }, Math.min(timeoutMs, 8_000));
-    child.stdout?.on('data', chunk => { out += chunk; });
+    const dec = new StringDecoder('utf8');
+    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(out + dec.end()); }, Math.min(timeoutMs, 8_000));
+    child.stdout?.on('data', chunk => { out += typeof chunk === 'string' ? chunk : dec.write(chunk); });
     child.once('error', () => { clearTimeout(timer); resolve(''); });
-    child.once('close', () => { clearTimeout(timer); resolve(out); });
+    child.once('close', () => { clearTimeout(timer); resolve(out + dec.end()); });
   });
   const ended = [];
   for (const pid of matchingWindowsProfilePids(profile, listing)) {
@@ -180,10 +186,11 @@ export async function endProfileProcesses(profile, {
         try {
           child = spawnImpl('ps', ['-eo', 'pid=,args='], { stdio: ['ignore', 'pipe', 'ignore'] });
         } catch { resolve([]); return; }
+        const dec = new StringDecoder('utf8');
         const timer = setTimeout(() => child.kill(), timeoutMs);
-        child.stdout.on('data', chunk => { out += chunk; });
+        child.stdout.on('data', chunk => { out += typeof chunk === 'string' ? chunk : dec.write(chunk); });
         child.once('error', () => { clearTimeout(timer); resolve([]); });
-        child.once('close', () => { clearTimeout(timer); resolve(endPosix(profile, out, kill)); });
+        child.once('close', () => { clearTimeout(timer); resolve(endPosix(profile, out + dec.end(), kill)); });
       });
   for (const item of extra) if (!ended.includes(item)) ended.push(item);
   return ended;
@@ -202,7 +209,7 @@ function endProfileProcessesSync(profile, {
     }
     if (root) chromePids.delete(root);
     if (!profile) return ended;
-    if (targets.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
+    if (targets.length > 0 && ended.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
     const extra = platform === 'win32'
       ? sweepWindowsSync(profile, { spawnSyncImpl, kill, isAlive })
       : endPosix(profile, spawnSyncImpl('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? '', kill);
@@ -257,7 +264,7 @@ export async function sweepLeftoverProfiles({ dir = tmpdir(), now = Date.now(), 
     const owner = await readOwner(root);
     if (Number.isInteger(owner?.pid)) {
       if (owner.pid === process.pid || isAlive(owner.pid)) continue;
-      await end(join(root, 'profile'), { pid: owner.chromePid, root });
+      await end(join(root, 'profile'), { root, forceSweep: true });
     } else {
       const info = await stat(root).catch(() => null);
       if (!info?.isDirectory() || now - info.mtimeMs < UNOWNED_AGE_MS) continue;
