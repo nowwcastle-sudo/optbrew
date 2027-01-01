@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -61,12 +62,19 @@ export function pickAiRunner(choice = 'auto', env = process.env) {
   return null;
 }
 
-function endCommand(child) {
-  if (!child.pid) return;
-  if (win) {
-    spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-  } else {
-    child.kill();
+function endCommand(child, matchArg) {
+  if (child.pid) {
+    if (win) {
+      spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+    } else {
+      child.kill();
+    }
+  }
+  if (win && typeof matchArg === 'string' && matchArg.length > 0) {
+    const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.CommandLine -and $_.CommandLine.Contains($env:OPTBREW_KILL_MATCH) } | ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F *> $null }`;
+    spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ps], {
+      windowsHide: true, stdio: 'ignore', env: { ...process.env, OPTBREW_KILL_MATCH: matchArg },
+    }).on('error', () => {});
   }
 }
 
@@ -75,7 +83,7 @@ export function aiTimeoutMs(env = {}, fallback = DEFAULT_TIMEOUT_MS) {
   return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : fallback;
 }
 
-export function runAiCommand(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(env) } = {}) {
+export function runAiCommand(command, args, input, { env, cwd, timeoutMs = aiTimeoutMs(env), matchArg } = {}) {
   return new Promise((resolve, reject) => {
     let launch = { file: command, args, options: {} };
     if (win) {
@@ -99,18 +107,22 @@ export function runAiCommand(command, args, input, { env, cwd, timeoutMs = aiTim
     const tail = () => { const text = commandReason(out, err); return text ? ': ' + text : ''; };
     const timedOutError = () => new Error(command + ' timed out after ' + Math.round(timeoutMs / 1000) + ' s' + tail());
     const timer = setTimeout(() => {
-      endCommand(child);
+      endCommand(child, matchArg);
       grace = setTimeout(() => {
         for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
         finish(timedOutError());
       }, 5000);
       timedOut = true;
     }, timeoutMs);
-    child.stdout.on('data', chunk => { out += chunk; });
-    child.stderr.on('data', chunk => { err += chunk; });
+    const outDec = new StringDecoder('utf8');
+    const errDec = new StringDecoder('utf8');
+    child.stdout.on('data', chunk => { out += typeof chunk === 'string' ? chunk : outDec.write(chunk); });
+    child.stderr.on('data', chunk => { err += typeof chunk === 'string' ? chunk : errDec.write(chunk); });
     child.stdin.on('error', () => {});
     child.on('error', error => finish(error.code === 'ENOENT' ? new Error(command + ' was not found on PATH') : error));
     child.on('close', code => {
+      out += outDec.end();
+      err += errDec.end();
       if (timedOut) finish(timedOutError());
       else if (code === 0) finish(null, out);
       else finish(new Error(command + ' exited with ' + code + tail()));
@@ -158,7 +170,7 @@ export function askCodexCli(prompt, { env = process.env, system, webSearch = 'di
     const last = join(cwd, 'answer.txt');
     try {
       await runAiCommand('codex', codexArgs(last, env, { webSearch }), system + '\n\n' + prompt, {
-        env, cwd, ...(timeoutMs && { timeoutMs }),
+        env, cwd, matchArg: last, ...(timeoutMs && { timeoutMs }),
       });
     } catch (error) {
       if (lateMatch) {
