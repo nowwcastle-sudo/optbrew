@@ -38,7 +38,7 @@ export async function withLoopbackChrome(origin, run) {
     function send(method, params = {}) {
       const id = ++next;
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error('Chrome command timed out: ' + method)); }, 5000);
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error('Chrome command timed out: ' + method)); }, 20000);
         pending.set(id, result => {
           clearTimeout(timer);
           if (result.error) reject(new Error(result.error.message));

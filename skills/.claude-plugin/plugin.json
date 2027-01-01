@@ -1,7 +1,7 @@
 {
   "name": "optbrew",
   "displayName": "optbrew",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
   "author": {
     "name": "nowwcastle-sudo",
@@ -13,7 +13,7 @@
   "supportUrl": "https://github.com/nowwcastle-sudo/optbrew/issues",
   "privacyPolicyUrl": "https://optbrew.abrdns.com/privacy.html",
   "termsOfServiceUrl": "https://optbrew.abrdns.com/terms.html",
-  "license": "MIT",
+  "license": "MIT-NC",
   "keywords": [
     "seo",
     "naver",

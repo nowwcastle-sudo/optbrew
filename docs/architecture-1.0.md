@@ -1,8 +1,8 @@
-# optbrew 1.3.0 Implementation Architecture
+# optbrew 1.4.0 Implementation Architecture
 
-Version: `1.3.0` (release `1.3.0`, evaluation `1.3.0`, render cache `v3`, protocol `1.3.0`)
+Version: `1.4.0` (release `1.4.0`, evaluation `1.4.0`, render cache `v3`, protocol `1.4.0`)
 
-This document is the binding implementation specification for `optbrew 1.3.0` built on [CONTEXT.md](../CONTEXT.md) and ADRs `0001`–`0003`.
+This document is the binding implementation specification for `optbrew 1.4.0` built on [CONTEXT.md](../CONTEXT.md) and ADRs `0001`–`0003`.
 
 ---
 
@@ -16,7 +16,7 @@ optbrew/
 │   └── hooks.json                     # Claude Code ("if": "Bash(*optbrew*)") + Codex (commandWindows) hooks
 ├── docs/
 │   ├── adr/0001..0003.md              # Architecture decision records
-│   └── architecture-1.0.md            # Implementation contract (refreshed for v1.3.0)
+│   └── architecture-1.0.md            # Implementation contract (refreshed for v1.4.0)
 ├── bin/optbrew.mjs                    # CLI binary entrypoint -> lib/cli.mjs
 ├── lib/
 │   ├── cli.mjs                        # Unified CLI parser, in-process agent --ai guard & <= 1 KB JSON receipt

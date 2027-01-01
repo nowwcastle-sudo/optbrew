@@ -35,4 +35,4 @@ It ships as Markdown skill instructions and reference guides that direct Claude 
 - **Support & Issues:** [https://github.com/nowwcastle-sudo/optbrew/issues](https://github.com/nowwcastle-sudo/optbrew/issues)
 - **Privacy Policy:** [https://optbrew.abrdns.com/privacy.html](https://optbrew.abrdns.com/privacy.html)
 - **Terms of Service:** [https://optbrew.abrdns.com/terms.html](https://optbrew.abrdns.com/terms.html)
-- **License:** MIT License (`optbrew/LICENSE`). See [crawler tokens](optbrew/references/ai-crawlers.md) and [policy boundaries](optbrew/references/policies.md) for audit scope rules.
+- **License:** MIT Non-Commercial License (`MIT-NC`, see `optbrew/LICENSE`). See [crawler tokens](optbrew/references/ai-crawlers.md) and [policy boundaries](optbrew/references/policies.md) for audit scope rules.

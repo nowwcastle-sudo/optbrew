@@ -11,7 +11,7 @@ import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
 import { npmPack, readTarGzEntries, readZipEntries, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
 
-const version = '1.3.0';
+const version = '1.4.0';
 const read = file => readFile(path.join(projectRoot, file), 'utf8');
 const run = (command, args) => spawnSync(command, args, { cwd: projectRoot, encoding: 'utf8' });
 
@@ -23,11 +23,11 @@ async function extractEntries(entries, destDir) {
   }
 }
 
-test('1.3.0 package, plugin, marketplace and skill metadata agree', async () => {
+test('1.4.0 package, plugin, marketplace and skill metadata agree', async () => {
   assert.equal(JSON.parse(await read('package.json')).version, version);
   assert.deepEqual(await releaseMetadataErrors(projectRoot, version), []);
   const marketplace = JSON.parse(await read('.agents/plugins/marketplace.json'));
-  assert.match(marketplace.interface?.description ?? '', /1\.3\.0.*readiness/);
+  assert.match(marketplace.interface?.description ?? '', /1\.4\.0.*readiness/);
 });
 
 test('portable manifests validate against the Node schema validator', () => {
@@ -84,7 +84,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     assert.equal(first.version, version);
     assert.deepEqual(second, first);
     const archive = npmPack(projectRoot, ['--pack-destination', outputDir]);
-    assert.equal(archive.filename, 'optbrew-1.3.0.tgz');
+    assert.equal(archive.filename, 'optbrew-1.4.0.tgz');
     const result = await verifyRelease({ dist: outputDir });
     assert.equal(result.status, 'valid', JSON.stringify(result.errors));
     assert.equal(result.checked_files, first.file_count + archive.files.length);
@@ -95,7 +95,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     const skillSource=path.join(projectRoot,'skills','optbrew');
     const requiredSkillFiles=await walkFiles(skillSource);
     for (const [kind, filename, extractedRoot] of [
-      ['zip', 'optbrew-1.3.0.zip', 'optbrew'], ['tar', archive.filename, 'package'],
+      ['zip', 'optbrew-1.4.0.zip', 'optbrew'], ['tar', archive.filename, 'package'],
     ]) {
       const extract = path.join(outputDir, kind);
       await mkdir(extract);
@@ -136,7 +136,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
           for(const file of requiredSkillFiles) assert.deepEqual(await readFile(path.join(target.path,path.relative(skillSource,file))),await readFile(file));
           const versionResult=run(process.execPath,[path.join(target.path,'bin','optbrew.mjs'),'--version']);
           assert.equal(versionResult.status,0,versionResult.stderr);
-          assert.match(versionResult.stdout,/1\.3\.0/);
+          assert.match(versionResult.stdout,/1\.4\.0/);
         }
         call=invoke('uninstall','--agents','codex,claude-code');
         assert.equal(call.status,0,call.stderr);
@@ -286,7 +286,7 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
 
   const servedManifest = JSON.parse(await read('skills/.claude-plugin/plugin.json'));
   assert.equal(servedManifest.version, version);
-  assert.equal(servedManifest.license, 'MIT');
+  assert.equal(servedManifest.license, 'MIT-NC');
   for (const key of ['description', 'author', 'homepage', 'repository', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
     assert.ok(servedManifest[key], `skills/.claude-plugin/plugin.json missing ${key}`);
   }
