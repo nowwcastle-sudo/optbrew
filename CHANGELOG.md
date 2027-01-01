@@ -6,6 +6,11 @@
 
 - Claude plugin directory copy (`skills/`): the skill no longer asks another AI tool or uses an API key to check citations. It asks the questions with the assistant's own web search, and runs `optbrew cite` only with `--ai none` (Naver search addresses and saved pages). It no longer offers the local monitor or a one-line install command, and its icon is the published 1.2.3 image. The command-line tool is unchanged.
 
+## 1.4.1
+
+- Accept prior `1.2.2+` / `1.3.x` / `1.4.x` managed installation records in `lib/installer.mjs` so existing installations can run `doctor`, `uninstall`, and upgrade checks cleanly.
+- Clarify `--emit-recheck-queue` (`<= 20 KB` compact finding-review queue of up to 10 `absence_items` and `second_check_items` paired with `--recheck-file`) in `README.md` and `README.ko.md`.
+
 ## 1.4.0
 
 - Closed-loop `<= 20 KB` delta recheck queue (`--emit-recheck-queue`, up to 200 failed URLs) and corrupt-resilient `.optbrew/audit-lessons.jsonl` regression tracking.

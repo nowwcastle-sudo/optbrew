@@ -1,4 +1,4 @@
-# Install optbrew 1.4.0 for your agent
+# Install optbrew 1.4.1 for your agent
 
 Use Node.js **22.4+**. Chrome or Edge enables rendered measurements. The six
 hosts are Codex, Claude Code, Antigravity, Cursor, OpenCode, and Pi.
@@ -8,9 +8,9 @@ hosts are Codex, Claude Code, Antigravity, Cursor, OpenCode, and Pi.
 From a trusted directory, choose a comma-separated list of hosts.
 
 ```sh
-npx --yes --package optbrew@1.4.0 optbrew install --agents codex,claude-code --scope user --dry-run --json
-npx --yes --package optbrew@1.4.0 optbrew install --agents codex,claude-code --scope user --json
-npx --yes --package optbrew@1.4.0 optbrew doctor --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.4.1 optbrew install --agents codex,claude-code --scope user --dry-run --json
+npx --yes --package optbrew@1.4.1 optbrew install --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.4.1 optbrew doctor --agents codex,claude-code --scope user --json
 ```
 
 Review `targets` from the dry run. After installation, check `node_ok` and
@@ -19,7 +19,7 @@ A new managed installation contains the CLI in each skill directory: `node <skil
 
 The extracted standalone skill ZIP can also run `node optbrew/bin/optbrew.mjs install` with the same options. Its original layout is supported, with only the known skill and executable files copied. Native host import of the ZIP is unchanged.
 
-To target specific hosts, pass `--agents antigravity,cursor,opencode,pi` to `npx --yes --package optbrew@1.4.0 optbrew install`. Windows rejects managed `--scope project`. Use `--scope user` or the native host installer. On POSIX, pass `--scope project --project <dir>` for an owner-controlled project. See [host paths](docs/platforms.md).
+To target specific hosts, pass `--agents antigravity,cursor,opencode,pi` to `npx --yes --package optbrew@1.4.1 optbrew install`. Windows rejects managed `--scope project`. Use `--scope user` or the native host installer. On POSIX, pass `--scope project --project <dir>` for an owner-controlled project. See [host paths](docs/platforms.md).
 
 For optional real-user CrUX/PSI field data in the standalone CLI, set the `OPTBREW_GOOGLE_API_KEY` or `GOOGLE_API_KEY` environment variable in your shell. Optbrew does not store API keys on disk.
 
@@ -28,6 +28,6 @@ For optional real-user CrUX/PSI field data in the standalone CLI, set the `OPTBR
 Use the same agents and scope. Review `--dry-run` first.
 
 ```sh
-npx --yes --package optbrew@1.4.0 optbrew uninstall --agents codex,claude-code --scope user --dry-run --json
-npx --yes --package optbrew@1.4.0 optbrew uninstall --agents codex,claude-code --scope user --json
+npx --yes --package optbrew@1.4.1 optbrew uninstall --agents codex,claude-code --scope user --dry-run --json
+npx --yes --package optbrew@1.4.1 optbrew uninstall --agents codex,claude-code --scope user --json
 ```
