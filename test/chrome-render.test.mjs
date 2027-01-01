@@ -196,3 +196,73 @@ test('createRenderBrowser shares one Chrome session across multiple renderPages 
     await browser.close();
   }
 });
+
+test('production Chrome render loads cross-origin passive CSS via LRU cache, blocks internal SSRF with zero brokenImages/console_errors oracle, and honors blockThirdParty', { timeout: 60_000 }, async () => {
+  const mkDoc = title => `<!doctype html><html lang="ko"><head><title>${title}</title>` +
+    '<link rel="stylesheet" href="https://cdn.example/pretendard.css">' +
+    '<script src="https://cdn.example/tracker.js"></script></head><body>' +
+    `<h1>${title}</h1>` +
+    '<img src="http://127.0.0.1:9/internal-probe.png" alt="probe1">' +
+    '<img src="http://169.254.169.254/latest/meta-data/iam.png" alt="probe2">' +
+    '<img src="https://evil-cdn.example/rebind.png" alt="probe3"></body></html>';
+
+  let cssFetches = 0;
+  let trackerFetches = 0;
+  const resolve = async host => [{
+    address: host === 'evil-cdn.example' ? '10.0.0.42' : '93.184.216.34',
+    family: 4,
+  }];
+  const primaryTransport = {
+    kind: 'direct', timeoutMs: 5000, maxRedirects: 2,
+    async request(url) {
+      const doc = url.pathname === '/two' ? mkDoc('Tab Two') : mkDoc('Tab One');
+      return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from(doc), decoded_encoding: true };
+    },
+  };
+  const passiveTransport = {
+    kind: 'direct', timeoutMs: 4000, maxRedirects: 0,
+    async request(url) {
+      if (url.pathname.endsWith('.js')) trackerFetches++;
+      if (url.pathname === '/pretendard.css') {
+        cssFetches++;
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/css; charset=utf-8', 'set-cookie': 'cdn=1' },
+          body: Buffer.from('h1 { font-size: 48px; color: rgb(11, 92, 144); }'),
+          decoded_encoding: true,
+        };
+      }
+      return { status: 404, headers: { 'content-type': 'text/plain' }, body: Buffer.alloc(0), decoded_encoding: true };
+    },
+  };
+
+  const scope = createScope('production', { targetUrl: 'https://brand.example/' });
+  const pages = [
+    { url: 'https://brand.example/', html: mkDoc('Tab One') },
+    { url: 'https://brand.example/two', html: mkDoc('Tab Two') },
+  ];
+  const browser = createRenderBrowser({ timeoutMs: 15_000 });
+  try {
+    const allowed = await renderPages({
+      pages, scope, resolve, browser, maxRenderPages: 2, tabConcurrency: 1, timeoutMs: 15_000,
+      transport: primaryTransport, passiveTransport,
+    });
+    assert.equal(allowed.available, true);
+    assert.equal(allowed.rendered.length, 2);
+    assert.equal(cssFetches, 1, 'second tab must reuse in-memory 64 MB LRU cache');
+    assert.equal(trackerFetches, 0, 'cross-origin Script must stay air-gapped');
+    for (const rec of allowed.rendered) {
+      assert.equal(rec.unloaded_styles, 0);
+      assert.deepEqual(rec.broken_images, [], 'cross-origin SSRF failures must never enter brokenImages');
+      assert.deepEqual(rec.console_errors, [], 'cross-origin SSRF failures must never enter console_errors');
+    }
+
+    const isolated = await renderPages({
+      pages: [pages[0]], scope, resolve, browser, maxRenderPages: 1, tabConcurrency: 1, timeoutMs: 15_000,
+      blockThirdParty: true, transport: primaryTransport, passiveTransport,
+    });
+    assert.equal(isolated.rendered[0].unloaded_styles, 1, '--block-third-party must block cross-origin CSS');
+  } finally {
+    await browser.close();
+  }
+});

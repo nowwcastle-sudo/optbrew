@@ -12,7 +12,6 @@ import { DEFAULT_LIMITS, VERSION } from './config.mjs';
 import { sha256 } from './cas.mjs';
 import { assertAllowedUrl, assertRedirect, assertResolvedAddresses, unbracket } from './scope.mjs';
 
-// Node's 16 KiB default refuses sites with large security headers (long CSP) that browsers load fine.
 const MAX_HEADER_BYTES = 64 * 1024;
 
 export const USER_AGENT = 'optbrew/' + VERSION + ' (bounded public audit)';
@@ -45,7 +44,6 @@ async function readResponse(response, request, maxBytes, signal) {
   const wireHash = createHash('sha256');
   const chunks = [];
   try {
-    // Bound every intermediate stage as well as the wire and final decoded body.
     const transforms = decoded_encoding ? encodings.reverse().flatMap(value => [
       decoders.get(value)({ maxOutputLength: maxBytes }), byteCounter(maxBytes),
     ]) : [];
@@ -172,7 +170,7 @@ export function createAimdController({ initial = 4, ceiling = 6, sleep = delay }
   };
 }
 
-async function resolvePinned(host, resolve, signal) {
+export async function resolvePinned(host, resolve, signal) {
   if (isIP(host)) return [{ address: host, family: isIP(host) }];
   let abort;
   try {
@@ -216,9 +214,6 @@ export async function fetchScoped({
       try { response = await transport.request(current, { address, family: isIP(address) }, requestSignal); }
       catch (error) {
         aimd?.observe(0);
-        // A dropped connection or a timeout is often one bad moment: ask once more after a pause, never when the
-        // caller stopped the audit. A second failure stands, and the page is reported as not answering. A competitor's
-        // site gets no second request: its request budget is a hard cap.
         if (attempt || signal?.aborted || scope.targetClass === 'competitor') throw error;
         await (transport.sleep ?? delay)(1500);
         continue;

@@ -85,7 +85,7 @@ export const messages = {
     url: 'URL', evidence: '근거', title: '제목', description: '설명',
   },
   lenses: {
-    technical: '기술', naver: '네이버', ai: 'AI 검색 준비(구조화 데이터·날짜)', schema: '구조화 데이터', cwv: '속도',
+    technical: '기술', naver: '네이버', ai: 'AI 검색 준비(구조화 데이터·날짜)', agentic: '에이전트 웹 탐색(llms.txt·ARD·피드)', schema: '구조화 데이터', cwv: '속도',
     links: '링크', facts: '사실 정보', conversion: '문의 경로',
   },
   sourceNames: {
@@ -173,7 +173,13 @@ export const messages = {
     quote_mismatch: '원문 인용 대조 불일치로 미확인 처리',
     invalid_owner_export: '내보내기 파일 형식·기간·수치 검증 실패',
     judge_disabled: '콘텐츠 의미 검사 미실행',
-    chrome_not_found: 'Chrome/Edge 미설치로 렌더링 생략' },
+    chrome_not_found: 'Chrome/Edge 미설치로 렌더링 생략',
+    not_applicable: '해당 없음',
+    llms_txt_html_soft_404: '/llms.txt 주소가 마크다운 대신 HTML 화면(가짜 404)을 돌려줌',
+    llms_txt_invalid_structure: '/llms.txt 파일에 맨 위 # H1 제목이나 올바른 마크다운 링크가 없음',
+    ard_catalog_invalid_json: '/.well-known/ 아래 AI 카탈로그 파일이 올바른 JSON 형식이 아님',
+    ard_catalog_invalid_schema: 'AI 카탈로그 파일에 필수 이름·버전이나 리소스 목록이 빠짐',
+    rss_feed_link_invalid: 'RSS·Atom 피드 연결 태그의 주소(href)가 비어 있거나 올바르지 않음' },
   grades: {
     good: '양호', warn: '주의', poor: '느림 · 개선 필요', blocker: '즉시 확인', clean: '발견 없음',
     lcpGood: '≤2.5초 양호', lcpWarn: '2.5~4초 주의', lcpPoor: '>4초 기준 초과',
@@ -340,6 +346,9 @@ export const messages = {
     'html-lang-declared': ['페이지 언어 표시', '페이지 맨 앞 <html lang>에 본문 언어(한국어는 ko)를 적으세요.'],
     'images-load': ['사진이 안 나옴', '서버가 오류로 답한 사진이 있습니다. 사진 파일을 다시 올리거나 <img src>의 주소를 실제 파일 주소로 고치세요.'],
     'lcp-image-eager': ['첫 화면 큰 사진 늦게 뜸', '첫 화면에서 가장 큰 사진은 「나중에 불러오기」(loading="lazy")를 지우고 「먼저 불러오기」(fetchpriority="high")를 넣으세요.'],
+    'llms-txt-valid': ['llms.txt 마크다운 안내문', '/llms.txt 주소에 HTML 오류 화면 대신 # 큰 제목(H1)과 주요 페이지 마크다운 링크가 담긴 텍스트를 올리세요.'],
+    'ard-catalog-valid': ['AI 리소스 카탈로그(ai-catalog·ard)', '/.well-known/ai-catalog.json 또는 /.well-known/ard.json 파일을 올바른 JSON 형식과 리소스 목록으로 맞추세요.'],
+    'rss-feed-discoverable': ['네이버·구글 RSS/Atom 피드 연결', '<link rel="alternate" type="application/rss+xml|application/atom+xml"> 태그의 href를 실제로 열리는 피드 주소로 맞추세요.'],
     answer_clarity: ['손님 질문에 바로 답하는지', '손님이 이 페이지에서 알고 싶은 것(가격·위치·이용 방법·신청 방법 등)을 첫 부분에 한두 문장으로 바로 적으세요.'],
     claim_support: ['내세운 말에 근거가 있는지', '「최고」「1위」「믿을 수 있는」처럼 내세운 말 옆에 숫자·자격·인증·실제 사례 같은 근거를 함께 적으세요.'],
     freshness_truth: ['지난 내용·틀린 내용이 없는지', '날짜가 지난 공지·가격·행사 글은 지우거나 지금 내용으로 고치세요. 실제와 다른 전화번호·주소·가격·영업시간 같은 내용도 맞게 고치세요.'],

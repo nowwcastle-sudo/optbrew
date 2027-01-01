@@ -4,12 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-// Every optbrew Chrome gets a fresh temp folder: <tmp>/optbrew-chrome-XXXXXX holding owner.json
-// (this node pid and the spawned Chrome pid) and profile/ (Chrome's --user-data-dir).
-// Tracking chromePid directly in owner.json lets cleanup terminate the exact Chrome process tree
-// without scanning system-wide process command lines via PowerShell.
-export const PROFILE_PREFIXES = ['optbrew-chrome-', 'optbrew-pdf-'];
-// A folder from before owner.json existed is treated as left over after this long.
+const PROFILE_PREFIXES = ['optbrew-chrome-', 'optbrew-pdf-'];
 const UNOWNED_AGE_MS = 6 * 60 * 60 * 1000;
 
 const chromePids = new Map();
@@ -63,7 +58,6 @@ async function collectTrackedPids(profile, root, pid, pids) {
   return [...targets];
 }
 
-// POSIX: the process list from ps, matched on --user-data-dir=<profile>, ended with SIGKILL.
 function endPosix(profile, listing, kill) {
   const own = new RegExp(escapeRegExp('--user-data-dir=' + profile) + '(?=[\\s"]|$)');
   const ended = [];
@@ -167,7 +161,7 @@ function sweepWindowsSync(profile, { spawnSyncImpl = spawnSync, kill = process.k
 
 export async function endProfileProcesses(profile, {
   platform = process.platform, spawnImpl = spawn, kill = process.kill, timeoutMs = 15_000,
-  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive,
+  pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive, forceSweep = false,
 } = {}) {
   if (!profile && !pid && !pids?.length) return [];
   const targets = await collectTrackedPids(profile, root, pid, pids);
@@ -177,6 +171,7 @@ export async function endProfileProcesses(profile, {
   }
   if (root) chromePids.delete(root);
   if (!profile) return ended;
+  if (!forceSweep && targets.length > 0 && ended.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
   const extra = platform === 'win32'
     ? await sweepWindowsAsync(profile, { spawnImpl, kill, timeoutMs, isAlive })
     : await new Promise(resolve => {
@@ -194,19 +189,20 @@ export async function endProfileProcesses(profile, {
   return ended;
 }
 
-// The same, blocking: for a signal handler, which has to finish before node exits.
-export function endProfileProcessesSync(profile, {
+function endProfileProcessesSync(profile, {
   platform = process.platform, spawnSyncImpl = spawnSync, kill = process.kill,
   pid, pids, root = profile ? dirname(profile) : undefined, isAlive = alive,
 } = {}) {
   if (!profile && !pid && !pids?.length) return [];
   const ended = [];
   try {
-    for (const targetPid of collectTrackedPidsSync(profile, root, pid, pids)) {
+    const targets = collectTrackedPidsSync(profile, root, pid, pids);
+    for (const targetPid of targets) {
       if (killTreeSync(targetPid, { platform, spawnSyncImpl, kill, isAlive })) ended.push(targetPid);
     }
     if (root) chromePids.delete(root);
     if (!profile) return ended;
+    if (targets.length > 0 && targets.every(targetPid => !isAlive(targetPid))) return ended;
     const extra = platform === 'win32'
       ? sweepWindowsSync(profile, { spawnSyncImpl, kill, isAlive })
       : endPosix(profile, spawnSyncImpl('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? '', kill);
@@ -233,9 +229,6 @@ export function recordChromePid(root, chromePid) {
   } catch {}
 }
 
-// Ctrl+C, closing the console window (SIGHUP on Windows) or a kill request would end node before the finally blocks
-// run. While Chrome runs, those end its processes and remove the folder first, then exit as node would have.
-// Returns the release function.
 const SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGBREAK: 149 };
 export function guardProfile({ root, profile }) {
   const handlers = Object.entries(SIGNALS).map(([signal, code]) => {
@@ -255,8 +248,6 @@ export function guardProfile({ root, profile }) {
   };
 }
 
-// Before a new Chrome starts: folders whose owner process has ended (node was killed) are ended and removed.
-// A folder whose owner is still running belongs to another optbrew run and is left alone.
 export async function sweepLeftoverProfiles({ dir = tmpdir(), now = Date.now(), end = endProfileProcesses, isAlive = alive } = {}) {
   let names;
   try { names = await readdir(dir); } catch { return []; }
@@ -268,8 +259,6 @@ export async function sweepLeftoverProfiles({ dir = tmpdir(), now = Date.now(), 
       if (owner.pid === process.pid || isAlive(owner.pid)) continue;
       await end(join(root, 'profile'), { pid: owner.chromePid, root });
     } else {
-      // No owner file: an older layout where the folder itself was the profile, or a folder another run is creating
-      // right now. Only an old one is treated as left over.
       const info = await stat(root).catch(() => null);
       if (!info?.isDirectory() || now - info.mtimeMs < UNOWNED_AGE_MS) continue;
       await end(root, { root });

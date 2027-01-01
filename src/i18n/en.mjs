@@ -85,7 +85,7 @@ export const messages = {
     url: 'URL', evidence: 'Evidence', title: 'Title', description: 'Desc',
   },
   lenses: {
-    technical: 'Technical', naver: 'Naver', ai: 'AI search readiness (structured data & dates)', schema: 'Structured data', cwv: 'Speed',
+    technical: 'Technical', naver: 'Naver', ai: 'AI search readiness (structured data & dates)', agentic: 'Agentic web discovery (llms.txt, ARD & feeds)', schema: 'Structured data', cwv: 'Speed',
     links: 'Links', facts: 'Facts', conversion: 'Conversion routes',
   },
   sourceNames: {
@@ -173,7 +173,13 @@ export const messages = {
     quote_mismatch: 'Marked unknown because quote could not be verified verbatim',
     invalid_owner_export: 'Owner export could not be validated',
     judge_disabled: 'Content meaning checks not run',
-    chrome_not_found: 'Chrome/Edge not found; rendering skipped' },
+    chrome_not_found: 'Chrome/Edge not found; rendering skipped',
+    not_applicable: 'Not applicable',
+    llms_txt_html_soft_404: '/llms.txt returned an HTML page (soft 404) instead of Markdown',
+    llms_txt_invalid_structure: '/llms.txt lacks a top-level # H1 title or valid Markdown links',
+    ard_catalog_invalid_json: 'AI resource catalog at /.well-known/ is not valid JSON',
+    ard_catalog_invalid_schema: 'AI resource catalog lacks required metadata or resource descriptors',
+    rss_feed_link_invalid: 'RSS/Atom alternate link has an empty or invalid feed URL' },
   grades: {
     good: 'Good', warn: 'Needs work', poor: 'Poor', blocker: 'Check now', clean: 'None found',
     lcpGood: '≤2.5s Good', lcpWarn: '2.5–4s Needs work', lcpPoor: '>4s Poor',
@@ -340,6 +346,9 @@ export const messages = {
     'html-lang-declared': ['Page language', 'Declare the content language accurately in <html lang>.'],
     'images-load': ['Broken images', 'The server answered some images with an error. Upload the image again or point <img src> at the real file.'],
     'lcp-image-eager': ['Lazy-loaded largest image', 'Remove loading="lazy" from the largest above-the-fold image and add fetchpriority="high".'],
+    'llms-txt-valid': ['llms.txt Markdown index', 'Serve /llms.txt as UTF-8 Markdown starting with a # H1 title and Markdown links to key pages (not an HTML error page).'],
+    'ard-catalog-valid': ['AI resource discovery catalog', 'Serve valid JSON at /.well-known/ai-catalog.json or /.well-known/ard.json with site metadata and non-empty resource descriptors.'],
+    'rss-feed-discoverable': ['RSS/Atom feed discovery link', 'Point <link rel="alternate" type="application/rss+xml|application/atom+xml"> to a valid HTTP(S) feed URL.'],
     answer_clarity: ['Answers visitor questions directly', 'Put what visitors come to this page for (price, location, how to use or apply) in the first one or two sentences.'],
     claim_support: ['Evidence behind claims', 'Next to claims such as "best", "No. 1" or "trusted", add evidence: numbers, qualifications, certifications or real cases.'],
     freshness_truth: ['No outdated or wrong information', 'Remove notices, prices or events whose date has passed, or update them. Also correct phone numbers, addresses, prices or opening hours that differ from the real ones.'],
