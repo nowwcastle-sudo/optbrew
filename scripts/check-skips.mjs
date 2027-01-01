@@ -1,12 +1,7 @@
-// Reads the log of `npm test -- --test-reporter=spec` and fails when a test was skipped for a reason nobody expects.
-// scripts/test.mjs prints one summary per phase: first every test file but Chrome's, then the Chrome files.
-//   node scripts/check-skips.mjs <log file>
 import { readFileSync } from 'node:fs';
 
-// The spec reporter prints a skipped test as "﹣ <name> (<ms>) # <reason>" and each phase ends with "ℹ skipped <n>".
 const SKIPPED_TEST = /^\s*﹣ .* # (.*)$/;
 const SUMMARY = /^\S+ skipped (\d+)$/;
-// Discovery can find a standard installation even when the configured executable is missing.
 const ALLOWED_REASONS = [/^standard Chrome\/Edge installation present$/];
 
 const phases = [[]];

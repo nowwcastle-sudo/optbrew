@@ -59,7 +59,7 @@ const pageText = {
     note: 'For the selected GA4 web stream and host. Views count page loads, not visitors, inquiries or orders. Query strings are excluded.',
     empty: 'No page views were recorded in this period.', unknown: 'The response could not be verified, so page views are not shown. This does not mean zero.' },
 };
-export function renderTopPagesHtml(pages, lang = 'en') {
+function renderTopPagesHtml(pages, lang = 'en') {
   if (!pages) return '';
   lang = lang === 'ko' ? 'ko' : 'en';
   const t = pageText[lang], labels = lang === 'ko' ? ko : en;
@@ -139,7 +139,7 @@ export function renderPerformanceHtml(rows, lang = 'en', pages = null) {
     renderStartGuide({ lang, kind: 'performance' }) + '<div id="performance-data">' + (content || '<p>' + esc(labels.no_data) + '</p>') + renderTopPagesHtml(pages, lang) + '</div></main></html>\n';
 }
 
-export async function readAggregateFile(file) {
+async function readAggregateFile(file) {
   const handle = await open(file, 'r');
   let text;
   try {
@@ -161,7 +161,7 @@ export async function readAggregateFile(file) {
 export async function writePerformanceReport({file,outDir,lang}) {
   return writePerformanceRows({rows:await readAggregateFile(file),outDir,lang});
 }
-export async function writePerformanceRows({rows:input,outDir,lang,pages=null}) {
+async function writePerformanceRows({rows:input,outDir,lang,pages=null}) {
   const rows=buildMetricLedger(input);
   const content = renderPerformanceHtml(rows, lang, pages);
   await mkdir(outDir);

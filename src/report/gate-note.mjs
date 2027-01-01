@@ -1,7 +1,6 @@
 import { messages as en } from '../i18n/en.mjs';
 import { messages as ko } from '../i18n/ko.mjs';
 import { isUrgent, problemSource, problemsOf } from './problems.mjs';
-// One wording for a start page that is a login form or a bot check, used by the terminal, report.md and report.html.
 export function entryGateNote(gate, lang = 'en') {
   if (!gate) return null;
   const ko = lang === 'ko';
@@ -14,14 +13,12 @@ export function entryGateNote(gate, lang = 'en') {
     : 'The site shows a bot check to automated visitors first, so its real pages were not checked. No score or fix list was made.';
 }
 
-// The status word shown instead of a readiness verdict when the start page was a gate.
 export function gateStatus(gate, lang = 'en') {
   if (!gate) return null;
   return lang === 'ko' ? '검사 못 함(첫 화면이 ' + (gate.kind === 'login' ? '로그인 창' : '봇 확인 화면') + ')'
     : 'Not checked (the first screen is a ' + (gate.kind === 'login' ? 'login form' : 'bot check') + ')';
 }
 
-// What the owner does next, and the message for whoever runs the site. fixes.md holds this instead of a fix list.
 export function gateNextSteps(gate, url, lang = 'en') {
   if (!gate) return [];
   const ko = lang === 'ko';
@@ -45,7 +42,6 @@ export function gateNextSteps(gate, url, lang = 'en') {
   ];
 }
 
-// A run with --only checks part of the list; its score is not comparable with a full run's, so it is not shown.
 export function partialRunNote(report, lang = 'en') {
   const lens = report.comparison_profile?.lens;
   if (!lens) return null;
@@ -56,7 +52,6 @@ export function partialRunNote(report, lang = 'en') {
     : 'Only part of the checks ran (' + names + '). The score is not comparable with a full run, so it is not shown.';
 }
 
-// A comparison where either run only saw a login or bot-check screen compares those screens, not the site.
 export function compareGateNote(comparison, lang = 'en') {
   const gate = comparison?.entry_gate;
   if (!gate) return null;
@@ -65,12 +60,8 @@ export function compareGateNote(comparison, lang = 'en') {
     : 'A compared run only saw a ' + (gate.kind === 'login' ? 'login form' : 'bot check') + '. This compares those screens and does not tell whether the site improved.';
 }
 
-// What fixing the first problems is worth, said the same way in the terminal, report.md, fixes.md and report.html.
-// Nothing when the score is not shown (a partial run or a login/bot-check first screen) or the numbers are not plain.
 const sourceName = (source, lang) => (lang === 'ko' ? ko : en).sourceNames[source];
 
-// The fixes that would raise the technical score are only the technical problems among the first three; a content
-// or field problem there is named as not counting, so the sentence never says it raises the score.
 export function ifFixedNote(report, lang = 'en') {
   const fixed = report.if_fixed;
   const before = report.planes?.plane1_technical?.score;
@@ -94,7 +85,6 @@ export function ifFixedNote(report, lang = 'en') {
     (skipped ? ' ' + skipped : '');
 }
 
-// Problems further down the list that do not count in the technical score, said where the list says "N more".
 export function outsideScoreNote(problems, lang = 'en') {
   const outside = problems.filter(problem => problemSource(problem.check_id) !== 'technical');
   if (!outside.length) return null;
@@ -103,15 +93,11 @@ export function outsideScoreNote(problems, lang = 'en') {
     : outside.length + ' of them come' + (outside.length === 1 ? 's' : '') + ' from ' + sources + ' and do' + (outside.length === 1 ? 'es' : '') + ' not count in the technical score.';
 }
 
-// The readiness word; under 「급한 문제 없음」 it names the urgent problems the list still has. The verdict itself (exit codes, CI gate) is
-// computed from technical checks only; an urgent problem from the AI content review must still not sit under
-// "no urgent problem".
 export function readinessText(report, lang = 'en', m) {
   const state = report.ship_readiness;
   const base = m?.[state] ?? state;
   const urgent = problemsOf(report).filter(isUrgent);
   const ko = lang === 'ko';
-  // --ai was asked for and no batch came back: "no urgent problem" would read as if the content had been checked too.
   const review = report.ai_review;
   const aiMissed = Boolean(review?.failures?.length) && review.failures.length >= (review.batches ?? review.failures.length);
   if (state === 'ready' && !urgent.length && aiMissed && !report.entry_gate) {

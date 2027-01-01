@@ -1845,16 +1845,12 @@ export function renderReportHtml(report, { lang = report.target?.lang, visuals =
       observations: report.diagnostic_evidence?.observations ?? [],
     }))
     .filter(Boolean);
-  // One pasteable example (or "fix this at the host") per check, so the report alone says how to fix it.
   const howFor = (id, l, page, missing, fix) => placeNote(id, fix, l) ? (l === 'ko' ? '고치는 곳 · ' : 'Where to fix · ') + placeNote(id, fix, l)
     : fixExample(id, l) ? (l === 'ko' ? '고치는 법 (예시) · ' : 'How to fix (example) · ') + fixExample(id, l, { page, missing, noSitemap: fix?.no_sitemap, language: fix?.example_language, sharedShell: fix?.shared_shell, robotsRules: fix?.robots_rules, robotsResourcesOnly: fix?.robots_resources_only, noindexTag: fix?.noindex_tag, canonicalElsewhere: fix?.canonical_elsewhere }) : null;
-  // The page shows one card per problem: fix records of one check (one per page template) are merged,
-  // so the count and the order match the terminal and fixes.md. report.json keeps every record.
   const problems = problemsOf({ ...report, clusters }).map(({ fixes, candidate_files, ...problem }) => ({ ...problem,
     fix_ids: fixes.map(fix => fix.id), fix_spec: { ...problem.fix_spec, candidate_files } }));
   const howTo = Object.fromEntries(problems.map(fix => [fix.check_id,
     { ko: howFor(fix.check_id, 'ko', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix), en: howFor(fix.check_id, 'en', fix.example_url ?? fix.affected_urls[0], fix.missing_tags, fix) }]).filter(([, how]) => how.ko));
-  // A run with --only checks part of the list: like the terminal and report.md, it shows no score.
   const partial = { ko: partialRunNote(report, 'ko'), en: partialRunNote(report, 'en') };
   const planes = partial.en ? Object.fromEntries(Object.entries(rawPlanes).map(([key, plane]) => [key, { ...plane, score: null }])) : report.planes;
   const varied = report.diff?.varied_checks?.length ? report.diff.varied_checks : null;
@@ -1863,10 +1859,7 @@ export function renderReportHtml(report, { lang = report.target?.lang, visuals =
     varied ? (l === 'ko' ? '측정할 때마다 달라질 수 있어 고쳐짐·새로 생김에 넣지 않은 항목 · ' : 'Varies between runs, not counted as fixed or new · ') +
       varied.map(check => (l === 'ko' ? ko : en).checks?.[check]?.[0] ?? check).join(', ') : null,
   ].filter(Boolean)])) } : report.diff;
-  // A gated run checked a login or bot-check screen: show no fix list for it.
   const worth = { ko: ifFixedNote(report, 'ko'), en: ifFixedNote(report, 'en') };
-  // Verdict words for the AI content review table; each AI problem carries the sentence the AI found and why, and a
-  // problem outside the technical score says so, so the list never implies it moves that score.
   const ai_view = { verdicts: Object.fromEntries(['ko', 'en'].map(l => [l, Object.fromEntries(['pass', 'fail', 'partial'].map(status => [status, verdictLabel(status, l)]))])) };
   const pathOf = url => { try { const { pathname, search } = new URL(url); return pathname + search; } catch { return url; } };
   const shown = (report.entry_gate ? [] : problems).map(problem => {
@@ -1877,7 +1870,6 @@ export function renderReportHtml(report, { lang = report.target?.lang, visuals =
       ...(found.length && { ai_evidence: found.map(row => ({ ko: evidenceLine(row, 'ko', pathOf(row.url)), en: evidenceLine(row, 'en', pathOf(row.url)) })) }) };
   });
   const readiness = { ko: readinessText(report, 'ko', ko), en: readinessText(report, 'en', en) };
-  // Failing rows of urgent problems outside the technical score, added to the technical count in the 「급함」 tile.
   const contentP1 = shown.filter(problem => problem.score_note && problem.severity === 'P1').reduce((sum, problem) => sum + problem.affected_urls.length, 0);
   const view = { ...report, ...(planes !== undefined && { planes }), diff, clusters: shown,
     ...(report.semantic_judgments?.length && { ai_view }),

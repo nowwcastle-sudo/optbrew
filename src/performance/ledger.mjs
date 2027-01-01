@@ -35,7 +35,7 @@ function timeZone(value) {
   catch { return null; }
 }
 
-export function normalizeMetricRow(input) {
+function normalizeMetricRow(input) {
   if (input == null || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !FIELDS.has(key))) {
     throw new TypeError('Unexpected aggregate fields');
   }
@@ -105,7 +105,6 @@ export function buildMetricLedger(rows) {
   });
 }
 
-/** A GA4 total does not establish the historical event set or counting method. */
 export const metricIsReferenceOnly = metric => metric === 'analytics_key_events';
 
 export function comparableMetricWindows(before, after) {

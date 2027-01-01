@@ -1,4 +1,3 @@
-// Original audit report tokens: one source for all report surfaces.
 export const reportThemeCss = String.raw`:root {
   color-scheme: light;
   --font-display: 'Newsreader', 'MaruBuri', 'Noto Serif KR', 'AppleMyungjo', Georgia, serif;

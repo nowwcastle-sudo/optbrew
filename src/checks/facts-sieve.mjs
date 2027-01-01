@@ -52,7 +52,6 @@ function nameCompatible(observedNorm, expectedNorm) {
 }
 
 function labels(html) {
-  // Block boundaries keep a labelled value from consuming the next field.
   return extractAiMarkdown(html).split('\n').map(line => line.replace(/^#+\s+|^[-*]\s+/, '').trim());
 }
 
@@ -73,7 +72,6 @@ export function visibleFacts(html) {
   }
   const text = visibleText(html);
   facts.phone.push(...phoneNumbers(text));
-  // A labelled fax number is a second line, not a conflicting phone number.
   facts.fax = [...text.matchAll(new RegExp('(?:fax|팩스|팩시밀리)\\s*[:：.]?\\s*(' + phonePattern.source + ')', 'giu'))]
     .map(match => match[1]);
   const found = text.match(/(?:\bfounded(?: in)?|\bestablished(?: in)?|설립(?:일|연도)?)\s*[:：]?\s*((?:19|20)\d{2})\b/i);
@@ -157,8 +155,6 @@ export function runFactsSieve({ pages, config = {} }) {
       for (const [reason, expected] of [['confirmed_conflict', confirmed[key]], ['inferred_conflict', inferred_summary[key]]]) {
         if (!expected) continue;
         const expectedNorm = normalizeFact(key, expected);
-        // A page that also shows the site's usual number lists another number beside it (a partner,
-        // a public helpline), which is not a conflicting fact.
         const compatible = reason === 'inferred_conflict' && key === 'name' ? nameCompatible(observed, expectedNorm) :
           observed === expectedNorm || (reason === 'inferred_conflict' && key === 'phone' && facts[i].phone.has(expectedNorm));
         if (!compatible) conflicts.push({ reason, field: key, observed: value, expected });

@@ -9,8 +9,6 @@ function normalized(value) {
 const score = report => report.planes?.plane1_technical?.score ?? report.plane1_score ?? null;
 const target = report => report.target?.url ?? report.target_url ?? null;
 const environment = report => report.target?.class ?? report.target_class ?? null;
-// Google field data is a 28-day average that Google may or may not return on a given day; its pass/fail
-// can change between two runs with nothing fixed, so it never counts as fixed, new or worse.
 const VARIED_CHECKS = new Set(['field-cwv-vitals']);
 const isVaried = key => VARIED_CHECKS.has(key.slice(key.lastIndexOf('|') + 1));
 const clusterKey = row => String(row.template_id ?? row.cluster_id ?? '') + '|' + row.check_id;
@@ -105,8 +103,6 @@ export function compareReports(beforeReport, afterReport) {
   const afterMeasured = Array.isArray(afterReport.comparison_measured) ? new Set(afterReport.comparison_measured) : null;
   const sameChecks = !beforeMeasured || !afterMeasured || (beforeMeasured.size === afterMeasured.size &&
     [...beforeMeasured].every(key => afterMeasured.has(key)));
-  // A fix can make a check measurable for the first time (a new sitemap): nothing measured before was lost,
-  // so the two scores still describe the same pages.
   const gainedOnly = Boolean(beforeMeasured && afterMeasured) && [...beforeMeasured].every(key => afterMeasured.has(key));
   const newFindings = new Map();
   const escalations = [];
@@ -136,8 +132,6 @@ export function compareReports(beforeReport, afterReport) {
       (!gainedOnly && (beforeProfile.technical_measured !== afterProfile.technical_measured || !sameChecks)))
       ? 'different_coverage' :
     previous == null || current == null ? 'score_unavailable' : 'comparable';
-  // A cluster key carries the page template, so editing a page can rename its cluster.
-  // Same check still failing on the same pages is the same problem, not a fix plus a new one.
   const checkOf = key => key.slice(key.lastIndexOf('|') + 1);
   const beforeGroups = baseline ? baselineClusters : before.clusters;
   const stillFailing = (groups, key, findings) => {

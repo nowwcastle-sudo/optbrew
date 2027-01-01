@@ -1,6 +1,3 @@
-// The start page's own words for the question writer. An AI engine with only a web search often knows
-// nothing about a small business site (it may even find a domain-sale listing) and writes no questions;
-// with the page text it can. One page, robots.txt obeyed, same address checks as an audit.
 import { crawlSite } from './crawl.mjs';
 import { extractAiMarkdown, metaTags, titleText } from './html.mjs';
 import { createScope } from './scope.mjs';

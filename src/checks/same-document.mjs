@@ -1,18 +1,8 @@
-// Which fetched addresses are pages of their own, and which of them are one document. Every check that compares pages
-// with each other (a title shared by several pages) asks here first, so a copy, a move or a second spelling of an
-// address is settled in one place instead of in each check.
-//   - A page that only sends the visitor on (an alert and a move, or a script that moves at once) is not a page: no
-//     visitor reads it, so page advice and page comparisons leave it out. The link to it is what can be fixed.
-//   - Addresses of one document count once: its canonical names another address, the www and bare (or http and https)
-//     spellings, pages of one list, a form with a date filled in, the same HTML at two addresses, and the same title and
-//     text at one path with and without a folder in front (board software served under / and /gnuboard/, 19th batch
-//     majornusu), a post opened in comment mode and a sign-in page with its return address (20th batch).
 import { normalizeUrl } from '../crawl.mjs';
 import { htmlForms, ownContentText, scriptElements, titleText, visibleText } from '../html.mjs';
 import { isHtml, pageUrl, safeUrl } from './crawl-index.mjs';
 import { alertExitPage, canonicalElsewhere, scriptShell, softErrorPage } from './page-context.mjs';
 
-// Blank strings, template literals, comments and regular expressions, so braces and words inside them are not code.
 function codeOnly(source) {
   let out = '';
   let last = '';
@@ -45,9 +35,6 @@ function codeOnly(source) {
   return out;
 }
 
-// What a block of code is: the body of a function run as the page loads (an immediately called function, a load or
-// DOMContentLoaded handler, jQuery's ready), the body of any other function (run later, on a click), a try block (run
-// as its parent is), or a condition or loop (run only sometimes).
 function blockKind(before) {
   const head = before.slice(-200);
   if (/(?:^|[^\w$.])(?:try|finally)\s*$/.test(head)) return 'run';
@@ -62,8 +49,6 @@ function blockKind(before) {
 
 const MOVE = /(?:(?:window|document|top|self|parent)\s*\.\s*){0,2}location\s*(?:\.\s*(?:replace|assign)\s*\(|(?:\.\s*href)?\s*=(?!=))/g;
 
-// A move that runs every time the page loads: a statement of its own, in code run as the page loads, not inside a
-// condition, a loop or a click handler. A guard that returns early (an editor preview) does not stop it for a visitor.
 function movesOnLoad(script) {
   const code = codeOnly(script);
   const stack = [];
@@ -79,13 +64,8 @@ function movesOnLoad(script) {
   return false;
 }
 
-// The page's own content: its main element, or the body without the site-wide header, menus and footer.
 const OWN_TEXT = 150;
 
-// A page that sends every visitor elsewhere with a script and has next to nothing of its own: a 64-byte page of
-// location.replace('/') (19th batch jjscreen /config), or an old address that says the page moved and moves at once
-// (19th batch cwhearing). A site built by scripts that moves only on a click is still a page.
-// A script element with no type, or a JavaScript or module type, runs; other types (JSON, templates) are data.
 const runsAsScript = type => !type?.trim() || /^(?:(?:text|application)\/(?:java|ecma)script|module)/i.test(type.trim());
 export function scriptMovePage(page) {
   const html = page?.html ?? '';
@@ -94,18 +74,11 @@ export function scriptMovePage(page) {
   return scripts.some(({ attrs, body }) => attrs.src === undefined && runsAsScript(attrs.type) && movesOnLoad(body));
 }
 
-// A page visitors never read: it shows an alert and leaves, or its script moves on at once.
-// Pages that are not pages of their own: an alert that sends the visitor back, a script that moves them on, and an
-// error or notice line served with 200 (its one finding is http-status-ok soft_error_page).
 export const passThrough = page => alertExitPage(page) || scriptMovePage(page) || softErrorPage(page);
 export const passThroughReason = page => alertExitPage(page) ? 'alert_exit_page' : scriptMovePage(page) ? 'script_move_page' :
   softErrorPage(page) ? 'soft_error_page' : null;
 
-// Pages 2, 3... of one list (and the same list sorted another way) share the list's title by design.
-// Paging, sorting and list-size parameters re-order or slice one list (cafe24 sortodr and page_rows, order_by, per_page).
-// The gnuboard board adds its sort, search and category keys (sst, sod, sop, sfl, stx, sca, spt) to every list and post link.
 const LISTING_PARAMS = /^(?:page|p|pg|pageno|page_no|pagenum|cpage|curpage|offset|start|order|limit|rows|per_?page|list_?count|sort\w*|\w*_sort|order_?by|\w*_rows|sst|sod|sop|sfl|stx|sca|spt)$/i;
-// A gnuboard post opened to write or edit a comment (w=c, w=cu with c_id) is the same post (20th batch susun).
 const BOARD_MODE_PARAMS = /^(?:w|c_id)$/i;
 function listingKey(value) {
   const url = safeUrl(value);
@@ -117,8 +90,6 @@ function listingKey(value) {
   return normalizeUrl(url);
 }
 
-// A sign-in form reached with the address to return to afterwards (login.php?url=/shop/) is one sign-in page: the
-// return address only says where the visitor goes next (20th batch susun, dawoohanu).
 const RETURN_PARAMS = /^(?:url|return_?url|returnurl|return_?to|redirect(?:_?(?:to|url|uri))?|next|ret_?url|back_?url|continue)$/i;
 const signIn = html => htmlForms(html ?? '').some(({ controls }) => controls.some(control => /^password$/i.test(control.type ?? '')));
 function returnKey(value, html) {
@@ -127,12 +98,8 @@ function returnKey(value, html) {
   for (const name of [...url.searchParams.keys()]) if (RETURN_PARAMS.test(name)) url.searchParams.delete(name);
   return url.href;
 }
-// The www and bare spellings, and the http and https copies, of one page are one page served twice;
-// canonical-consistent and https-secure report the twin address.
 const spellingKey = key => key.replace(/^https?:\/\/(?:www\.)?/i, '//');
 
-// An entry form (a booking or write form) reached with a date in its address (?select=2026-12-27, ?date=…) is the same
-// form with that day filled in: the date does not make it another page.
 const PREFILL_VALUE = /^\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{8}$/;
 export const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 function entryForm(html) {
@@ -148,11 +115,8 @@ function formKey(value, html) {
   return changed ? url.href : value;
 }
 
-// Text long enough to say the pages show one document, not two short pages that happen to read alike.
 const SAME_TEXT = 200;
 
-// The same address with a folder in front (/gnuboard/bbs/content.php beside /bbs/content.php, /gnuboard/ beside /): board
-// software installed in a folder and also served from the site's root. Two unrelated paths stay two pages.
 const pathOf = key => key.replace(/^\/\/[^/?#]*/, '') || '/';
 function mounted(a, b) {
   const [long, short] = pathOf(a).length >= pathOf(b).length ? [pathOf(a), pathOf(b)] : [pathOf(b), pathOf(a)];
@@ -160,9 +124,6 @@ function mounted(a, b) {
   return /^(?:\/[^/?#]+)+$/.test(long.slice(0, long.length - short.length));
 }
 
-// The document each page is, as a key: pages with one key are one document. Pages visitors never read get no key.
-// A script shell is the same HTML at every address by design and a crawler that does not run scripts sees one title for
-// all of them, so shells are told apart by address only.
 export function documentKeys(pages) {
   const html = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
   const keys = new Map();

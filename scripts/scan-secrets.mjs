@@ -8,9 +8,6 @@ const rules = [
   ['openai_project_key', /sk-proj-[A-Za-z0-9_-]{32,}/g],
   ['github_token', /ghp_[A-Za-z0-9]{36,}/g],
   ['aws_access_key', /AKIA[A-Z0-9]{16}/g],
-  // 'AIza' plus 35 characters of [0-9A-Za-z_-] (39 in all), per Microsoft Purview's Google API key definition.
-  // Keys with the newer 'AQ.' prefix are not scanned: Google has not documented their format
-  // (announcement: discuss.ai.google.dev, 2026-06-12), so no pattern is guessed.
   ['google_api_key', /AIza[0-9A-Za-z_-]{35}/g],
 ];
 
@@ -31,7 +28,7 @@ function scanInputs(inputs) {
   return { checked: inputs.length, checkedPaths: checkedPaths.size, checkedVersions: inputs.length, findings, exitCode: findings.length ? 1 : 0 };
 }
 
-export async function scanSecrets({ root, files }) {
+async function scanSecrets({ root, files }) {
   const inputs = [];
   for (const name of files) {
     const relative = name.replaceAll('\\', '/');
@@ -42,7 +39,7 @@ export async function scanSecrets({ root, files }) {
   return scanInputs(inputs);
 }
 
-export async function readGitScanInputs({ root }) {
+async function readGitScanInputs({ root }) {
   const tracked = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
     .toString('utf8').split('\0').filter(Boolean);
   const entries = [];

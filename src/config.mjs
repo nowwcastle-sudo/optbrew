@@ -85,7 +85,6 @@ async function readSitebrew(cwd, explicit, directories) {
     for (const path of paths) {
       rejectUnsafePath(path);
       if (explicit === undefined && !lstatSync(dirname(path), { throwIfNoEntry: false })) continue;
-      // Check parents before probing the manifest so discovery never follows a linked .sitebrew directory.
       localPathStat(dirname(path));
       if (explicit === undefined && !lstatSync(path, { throwIfNoEntry: false })) continue;
       if (!localPathStat(path).isFile()) throw new ConfigError('Sitebrew manifest must be a file');

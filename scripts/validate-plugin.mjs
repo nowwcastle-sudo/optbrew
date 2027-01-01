@@ -14,7 +14,7 @@ const ALLOWED_AUTHOR_KEYS = new Set(['name', 'email', 'url']);
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function validateAgentPluginManifest(manifest, manifestPath = 'plugin.json') {
+function validateAgentPluginManifest(manifest, manifestPath = 'plugin.json') {
   const errors = [];
   const push = (field, message) => errors.push({ file: manifestPath, path: field, message });
 
@@ -68,7 +68,7 @@ export function validateAgentPluginManifest(manifest, manifestPath = 'plugin.jso
   return errors;
 }
 
-export async function validateAllManifests(root = rootDir) {
+async function validateAllManifests(root = rootDir) {
   const errors = [];
   const checked = [];
   const readJson = async rel => JSON.parse(await readFile(path.join(root, rel), 'utf8'));

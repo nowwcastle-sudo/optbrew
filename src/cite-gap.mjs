@@ -1,7 +1,3 @@
-// What a page the AI cited instead says that the operator's page does not: for a question the site was not
-// cited for, optbrew opens one cited page itself (its own name, robots.txt obeyed, public addresses only) and
-// the operator's page, asks the same AI that answered to list what the cited page answers and ours leaves
-// out, and keeps only points whose quoted sentence is really on the cited page and not on ours.
 import { createScope } from './scope.mjs';
 import { crawlSite, normalizeUrl } from './crawl.mjs';
 import { createTransport } from './transport.mjs';
@@ -15,9 +11,6 @@ const MIN_QUOTE = 12;
 const squash = text => String(text ?? '').normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim();
 const plain = text => squash(text).toLowerCase().replace(/[“”"'‘’`·.,!?()[\]{}:;~\-–—]/g, '').replace(/\s+/g, '');
 
-// One public page, read the way optbrew reads a competitor: its own user agent and robots.txt.
-// For the operator's own site, pages > 1 reads the start page and the pages it links to, so a fact that is on
-// another page of the site (a price page) is not reported as missing.
 export async function readPublicPage(url, { transport, resolve, pages = 1, onFail } = {}) {
   try {
     const start = normalizeUrl(new URL(url));
@@ -30,7 +23,6 @@ export async function readPublicPage(url, { transport, resolve, pages = 1, onFai
       return null;
     }
     const texts = read.map(page => squash(visibleText(page.html)));
-    // The AI sees a share of each page; the check that a quote is not on the site reads every page whole.
     const text = texts.map(page => page.slice(0, pages > 1 ? 2_400 : MAX_TEXT)).join('\n').slice(0, MAX_TEXT * 2);
     if (text.length < 200) onFail?.('too_short');
     return text.length >= 200 ? { url: read[0].url ?? start, text, full: texts.join('\n'), ...(read.length > 1 ? { pages: read.length } : {}) } : null;
@@ -40,7 +32,7 @@ export async function readPublicPage(url, { transport, resolve, pages = 1, onFai
   }
 }
 
-export function gapPrompt(question, theirs, ours) {
+function gapPrompt(question, theirs, ours) {
   return [
     'A customer asked an AI: "' + question + '". The AI cited page A, not page B (the business owner\'s page).',
     'List at most 3 facts on page A that help answer this question and that page B does not give at all:',
@@ -54,7 +46,7 @@ export function gapPrompt(question, theirs, ours) {
   ].join('\n');
 }
 
-export function parseGaps(text) {
+function parseGaps(text) {
   const json = String(text ?? '').match(/\{[\s\S]*\}/)?.[0];
   try {
     const gaps = JSON.parse(json).gaps;
@@ -64,8 +56,6 @@ export function parseGaps(text) {
   }
 }
 
-// An AI can misquote or claim a gap that is not one. A point stays only when its quote is on page A and the
-// quote is not also on page B.
 export function verifyGaps(gaps, theirs, ours) {
   const a = plain(theirs.text);
   const b = plain(ours.full ?? ours.text);
@@ -80,8 +70,6 @@ export function verifyGaps(gaps, theirs, ours) {
   return kept;
 }
 
-// Rows the site was not cited for, each with the pages cited instead. notes gets one reason for every question
-// that ends with no comparison, so the report can say why the section is empty instead of leaving it out.
 export async function findCitationGaps({ rows, siteUrl, host, ask, readPage = readPublicPage, notes = [], concurrency = 3 }) {
   const answered = rows.filter(row => !row.error);
   if (!answered.length) { notes.push({ reason: 'none_answered' }); return []; }

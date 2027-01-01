@@ -22,7 +22,6 @@ export const unbracket = hostname => hostname.replace(/^\[|\]$/g, '');
 const previewHosts = new Set(['localhost', '127.0.0.1', '::1']);
 
 function ipv6Bytes(address) {
-  // WHATWG canonicalization converts a dotted suffix to hexadecimal groups.
   const [head, tail] = unbracket(new URL('http://[' + address + ']').hostname).split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
@@ -44,7 +43,6 @@ export function isBlockedIp(ip) {
       return denied4.check(ipv6Bytes(address).slice(offset, offset + 4).join('.'), 'ipv4');
     }
   }
-  // The allowlist also excludes loopback, local-use NAT64, ULA, link-local, multicast and discard.
   return !global6.check(address, 'ipv6') || denied6.check(address, 'ipv6');
 }
 
@@ -62,7 +60,6 @@ function reject(message, code = 'scope_rejected') {
 
 const localhost = host => host.replace(/\.$/, '').split('.').at(-1) === 'localhost';
 const port = url => url.port || (url.protocol === 'https:' ? '443' : '80');
-// www. and m. (the mobile site a phone visitor is sent to) are the same site as the bare host.
 const bare = host => host.replace(/^(?:www|m)\./, '');
 const scopes = new WeakMap();
 
@@ -102,7 +99,6 @@ export function assertAllowedUrl(input, scope) {
       const sameOrigin = url.protocol === target.protocol && port(url) === port(target);
       const upgrade = scope.targetClass === 'production' && target.protocol === 'http:' && url.protocol === 'https:' &&
         ((!url.port && !target.port) || port(url) === port(target));
-      // HTTPS seeds may still discover HTTP links on the default origin; redirect downgrades are checked separately.
       const defaultTwin = scope.targetClass === 'production' && !url.port && !target.port;
       if (!sameHost || !(sameOrigin || upgrade || defaultTwin)) throw reject('URL outside target origin');
     }
@@ -130,7 +126,6 @@ export function assertRedirect(fromUrl, toUrl, scope, addresses, options) {
   let target = null;
   try { target = new URL(String(toUrl).trim(), from).href; } catch {}
   try { return checkRedirect(from, toUrl, scope, addresses, options); } catch (error) {
-    // Name the refused destination so an operator can choose to audit it as its own target.
     if (target && error.code) error.redirect_to = target;
     throw error;
   }

@@ -9,15 +9,12 @@ import { messages as ko } from '../i18n/ko.mjs';
 import { aiReviewFailureNote, renderSkippedNote } from './terminal.mjs';
 
 const dictionary = lang => lang === 'ko' ? ko : en;
-// Backslash escapes keep Markdown syntax and raw HTML inert while the text stays readable in a plain
-// editor. Entities remain only where a GFM autolink (scheme, www., e-mail) would otherwise form.
 const literal = value => String(value ?? '').replace(/\s+/gu, ' ')
   .replace(/[\\`*_{}\[\]()<>#+!|~&"]/g, char => '\\' + char)
   .replace(/:(?=\/\/)/g, '&#58;').replace(/(^|[^\p{L}\p{N}])(www)\./giu, '$1$2&#46;').replace(/@/g, '&#64;');
 function code(value) {
   const text = String(value ?? '').replace(/\s+/gu, ' ');
   const fence = '`'.repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length)));
-  // Pad only when the text starts or ends with a backtick; otherwise the spaces show in plain-text readers.
   const pad = /^`|`$/.test(text) ? ' ' : '';
   return fence + pad + text + pad + fence;
 }
@@ -29,13 +26,11 @@ function route(value, report) {
     const url = new URL(value);
     if (report.target.preview_source === 'static_files' && ['static-preview.invalid','127.0.0.1','localhost'].includes(url.hostname))
       return code(url.pathname);
-    // Keep unsafe or unexpected URLs in the existing literal encoder.
     if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !/[<>\[\]!`"\s]/u.test(value)) return code(value);
   } catch {}
   return literal(value);
 }
 const checkTitle = (fix,m) => Object.hasOwn(m.checks,fix.check_id) ? m.checks[fix.check_id][0] : literal(fix.check_id);
-// A report may be supplied by the caller, so do not trust a summary unless it exactly matches our dictionary.
 const checkSummary = (fix,m,lang) => Object.hasOwn(m.checks,fix.check_id) && fix['summary_'+lang] === m.checks[fix.check_id][1]
   ? m.checks[fix.check_id][1] : literal(fix['summary_'+lang]);
 function pageMap(report,lang) {
@@ -78,7 +73,6 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     comparison.varied_checks.map(check => m.checks?.[check]?.[0] ?? check).join(', '));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
   const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
-  // Counted in problems, like the terminal; the page-group keys stay in compare.json.
   const changes = problemChanges(comparison);
   const named = check => '- ' + (check && m.checks?.[check] ? m.checks[check][0] : literal(check));
   for (const [key, rows] of [['resolved_clusters', changes.fixed], ['new_clusters', changes.added], ['persisting_clusters', changes.left], ['common_urls', comparison.common_urls]]) {
@@ -107,7 +101,6 @@ function customerPaths(report, lang) {
   return [...lines, ''];
 }
 
-// The sentence the AI quoted and why, with the page as a link-safe route.
 function mdEvidence(row, report, lang) {
   const ko = lang === 'ko';
   return (row.quote ? (ko ? 'AI가 찾은 문장: 「' : 'Sentence the AI found: "') + literal(row.quote) + (ko ? '」' : '"') + ' · ' : '') +
@@ -261,7 +254,6 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   return finish(lines);
 }
 
-// Beside each page, the Open Graph tags that page lacks when pages lack different ones.
 const ogNote = (problem, url, ko) => problem.missing_by_url?.[url] ? (ko ? ' · 빠진 태그: ' : ' · missing: ') + problem.missing_by_url[url].join(', ') : '';
 
 export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
@@ -303,7 +295,6 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
         '  - ' + code(path + ':' + line) + ' · ' + knownText(m.confidences,confidence)));
     }
     lines.push('- ' + (ko ? '고친 뒤 이 문제만 다시 확인' : 'Recheck after fixing') + ' · ' + code(problem.fix_spec.verify_cmd));
-    // Fix record ids (fix-1, fix-6, ...) are for agents and compare.json; one problem can have several.
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
@@ -316,7 +307,6 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     for (const { row, urls, units } of polish.slice(0, 30)) {
       const also = urls.length > 1 ? (ko ? ' · 같은 문장이 ' + urls.length + '쪽에 있음: ' : ' · Same sentence on ' + urls.length + ' pages: ') +
         urls.slice(1, 6).map(url => route(url, report)).join(', ') + (urls.length > 6 ? ' …' : '') : '';
-      // One sentence caught by two checks is one place with both reasons.
       const shown = units.length > 1 ? { ...row, reason: units.map(unit => (ko ? '「' : '"') + (m.checks[unit.unit_id]?.[0] ?? unit.unit_id) + (ko ? '」 ' : '" ') + (unit.reason ?? '')).join(' / ') } : row;
       lines.push('- **' + units.map(unit => unitName(unit.unit_id)).join(' · ') + '** · ' + mdEvidence(shown, report, lang) + also);
     }

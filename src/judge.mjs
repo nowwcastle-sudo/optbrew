@@ -10,8 +10,6 @@ import { drawingsByUrl, fetchedSeenHtml, seenHtml, seenSource } from './page-tex
 export { settleCounters } from './page-text.mjs';
 
 export const EVALUATION_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'freshness_truth', 'source_transparency']);
-// Each unit says what counts as a problem. A fail or partial must name a concrete problem the page itself shows;
-// doubt, or having no outside source to check against, is never a problem by itself.
 const rubric = [
   'answer_clarity: The page directly and clearly answers the relevant user question.',
   '  pass: the answer is stated in plain words. partial: the answer is there but hard to find, vague or only implied.',
@@ -52,15 +50,10 @@ const rubric = [
   '  that links to its own page) belongs to that page. Do not judge or quote its claims or dates here: judge this',
   '  page\'s own content.',
 ].join('\n');
-// An AI verdict's weight in the problem list. Outdated or unsupported content misleads customers: urgent (P1).
-// A missing byline or an answer that is hard to find is worth fixing, not urgent (P2).
 export const UNIT_SEVERITY = Object.freeze({ answer_clarity: 'P2', claim_support: 'P1', freshness_truth: 'P1', source_transparency: 'P2' });
-export const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
+const FRESHNESS_BASES = Object.freeze(['date_passed', 'contradicts_site', 'contradicts_owner_fact']);
 const maxBytes = 24576;
-// An error page (404, 500) shows the server's error template, not the owner's content: nothing there to review.
 const judgeable = page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400 && !emptyBody(page);
-// Only an outdated statement misleads a customer the way a wrong fact does. The other units weigh how well a page
-// argues or explains, where a reader can fairly disagree: their worst verdict is advice to polish, not a problem.
 const ADVISORY_UNITS = new Set(['answer_clarity', 'claim_support', 'source_transparency']);
 const digest = /^[a-f0-9]{64}$/;
 const status = new Set(['pass', 'fail', 'partial', 'unknown']);
@@ -69,16 +62,12 @@ const normalize = value => value.replace(/\s+/gu, ' ').trim();
 const keyFor = identity => sha256(identityFields.map(field =>
   String(identity[field]).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')).join('|'));
 
-// The AI reads the page as Markdown (see extractAiMarkdown), so it may quote a line with its "# " or "- " marker,
-// emphasis or link syntax. Those marks are ours, not the page's: take them off before looking for the quote.
 export function plainQuote(quote) {
   return normalize(String(quote).split('\n').map(line => line
     .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|>\s?|\d{1,3}[.)]\s+)/u, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1').replace(/\*\*|__|`/gu, '')).join('\n'));
 }
 
-// A quote must be text of this page: either its visible text or the text we sent the AI (built from the same page,
-// rendered text included). A quote found in neither was made up, and the verdict becomes unknown.
 function verify(entry, page, text, sent = '') {
   if (!entry || !status.has(entry.verdict)) return { status: 'unknown', reason: 'judgment_missing' };
   if (entry.verdict === 'unknown') return { status: 'unknown', reason: entry.reason || 'judge_unknown' };
@@ -89,9 +78,6 @@ function verify(entry, page, text, sent = '') {
     return { status: 'unknown', reason: 'quote_mismatch' };
   }
   entry = { ...entry, quote: plain || found };
-  // A freshness problem must say what makes the text outdated or wrong. A partial without one of the three bases
-  // names nothing concrete and is not a problem. A fail without one is kept in view as "not determined", with the
-  // model's reason, so a real outdated notice is never turned into a pass.
   if (entry.unit_id === 'freshness_truth' && (entry.verdict === 'fail' || entry.verdict === 'partial') &&
     !FRESHNESS_BASES.includes(entry.basis)) {
     return { status: entry.verdict === 'fail' ? 'unknown' : 'pass', quote: entry.quote,
@@ -124,7 +110,6 @@ function delimited(body, nonce) {
   const end = '\n</OB_PAGE_' + nonce + '>';
   const bytes = Buffer.from(body);
   if (bytes.length <= maxBytes - Buffer.byteLength(start + end)) return start + body + end;
-  // A long page is cut. Say so inside the page text, so the AI does not read the cut as something the page lacks.
   const budget = maxBytes - Buffer.byteLength(start + CUT + end);
   const text = new TextDecoder().decode(bytes.subarray(0, budget), { stream: true });
   return start + text + CUT + end;
@@ -133,12 +118,9 @@ function delimited(body, nonce) {
 const BATCH_PAGES = 3;
 const localDate = () => new Date().toLocaleDateString('sv-SE');
 
-// The shared header and footer are left out of each page's text, so the AI is told once per batch what they say
-// (who runs the site and how to reach them). Short lines are menu items and are left out; the total stays small.
 function siteContext(pages, facts = {}, chrome = new Set()) {
   const counts = new Map();
   for (const page of pages) for (const line of sharedPartsText(page.html)) counts.set(line, (counts.get(line) ?? 0) + 1);
-  // Lines repeated on most pages inside the content are also taken out of each page's text (siteChrome).
   const lines = [...new Set([...counts.keys()].filter(line => pages.length < 3 || counts.get(line) >= pages.length * 0.6)
     .concat([...chrome].map(line => line.replace(/^#+\s+|^[-*]\s+/u, '').trim())))].filter(line => [...line].length >= 8);
   const common = [];
@@ -155,9 +137,6 @@ function siteContext(pages, facts = {}, chrome = new Set()) {
 
 const renderedTextFor = drawingsByUrl;
 
-// A shared line leaves a page's text only when the AI is told it once in site_context (common_lines) or it is a
-// menu item (too short for the summary). A long shared line the summary has no room for stays in every page, so the
-// AI reads what a visitor reads: a notice or an answer repeated on each product page is still on that page.
 function toldChrome(siteChrome, context) {
   const told = new Set(context?.common_lines ?? []);
   return new Set([...siteChrome].filter(line => {
@@ -166,33 +145,23 @@ function toldChrome(siteChrome, context) {
   }));
 }
 
-// A shell page that was not drawn borrows the drawing of a page at the same address whose shell is the same
-// (/inquiry?about=a and /inquiry?about=b), so the form both show reaches the AI without drawing each one.
 function siblingDrawing(page, pages, renderedTexts, siteChrome) {
   const shell = normalize(fetchedAiText(fetchedSeenHtml(page.html), siteChrome));
   if (shell.length >= SHELL_CHARS) return undefined;
   for (const other of pages) {
     const drawn = renderedTexts.get(pageUrl(other));
-    // Only an identical shell is the same page waiting for its script: view.php?id=1 and view.php?id=2 are
-    // different products whose short HTML differs, and one product's drawing would put its name and price on the other.
     if (drawn?.rendered_html && other !== page && addressOf(other) === addressOf(page) &&
       normalize(fetchedAiText(fetchedSeenHtml(other.html), siteChrome)) === shell) return drawn;
   }
   return undefined;
 }
 
-// The AI reads the page as a visitor sees it (see page-text.mjs), through the main-content reading:
-// menus, footer and shared lines stay out.
 function aiBody(page, drawn, siteChrome) {
   const read = html => fetchedAiText(html, siteChrome);
   const source = seenSource(page, drawn, read);
   return source.html !== undefined ? read(source.html) : source.text;
 }
 
-// Pages the AI would get only a script's empty shell for ("loading…"): the main renderer draws one page per
-// template, so the rest of a script-filled template (an inquiry form under many query strings) stays undrawn.
-// The emptiest few are drawn for the AI review alone, one per address before the "?", so it reads what a
-// visitor sees; pages at the same address with the same shell then share that drawing (see aiBody).
 export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limit = 4, clientLimit = 16 } = {}) {
   const drawn = new Set((rendered?.rendered ?? []).map(row => row?.url).filter(Boolean));
   const paths = new Set();
@@ -201,14 +170,10 @@ export function pagesToDraw({ pages = [], rendered, siteChrome = new Set(), limi
     .filter(row => row.size < SHELL_CHARS).sort((a, b) => a.size - b.size)
     .filter(({ page }) => { const path = addressOf(page); return !paths.has(path) && paths.add(path); })
     .slice(0, Math.max(0, limit)).map(row => row.page);
-  // A page whose server gave up drawing its body and left it to the browser shows visitors text its HTML lacks
-  // (designpine, 21st batch: the article only in <noscript>). Those are drawn too, so the AI reads what a visitor reads.
   const client = open.filter(page => !shells.includes(page) && clientDrawn(page.html)).slice(0, Math.max(0, clientLimit));
   return [...shells, ...client];
 }
 
-// Signs that the body is drawn in the browser, not in the HTML: a React boundary the server bailed out of
-// (<!--$!--> with a client-render template) or a <noscript> holding a real body of text.
 export function clientDrawn(html = '') {
   const text = String(html);
   if (/<!--\$!-->/u.test(text) || /BAILOUT_TO_CLIENT_SIDE_RENDERING/u.test(text)) return true;
@@ -241,8 +206,6 @@ export async function buildJudgeQueue({
     schema_version: VERSION, eval_version: config.evalVersion ?? VERSION, judge_mode: judgeMode,
     family_id: config.familyId ?? 'optbrew-semantic', model_id: config.modelId ?? 'agent',
     prompt_hash: sha256(rubric + '\nabsence findings stand only on the drawn page'),
-    // The lines actually left out of the AI text are part of what it judged: a judgment kept from before a line was
-    // let back in does not stand for the page as it is sent now.
     site_chrome_hash: sha256((site_chrome_hash ?? sha256([...siteChrome].sort().join('\n'))) + '\nleft out:\n' + [...chrome].sort().join('\n')),
     slice_hash: sha256(JSON.stringify(context)), rubric, today: config.today ?? localDate(),
     ...(config.lang === 'ko' ? { reason_language: 'Korean' } : {}), site_context, ...context, batches: [], skipped: [], cached: [],
@@ -263,9 +226,6 @@ export async function buildJudgeQueue({
       judgeMode === 'cluster' && !exemplars.has(url) && !flagged.has(url) ? 'skipped_by_cluster' :
         !digest.test(page.decoded_sha256 ?? '') ? 'evidence_unavailable' : null;
   };
-  // Spread the pages evenly over the fewest batches of at most three (5 pages: 3 + 2, 7 pages: 3 + 2 + 2). The AI
-  // review runs batches side by side and a batch's wait grows with its pages, so small, even batches finish together.
-  // Pages reused from the cache only make a batch smaller.
   const candidates = html.filter(page => !skipReason(page)).length;
   const perBatch = candidates ? Math.ceil(candidates / Math.ceil(candidates / BATCH_PAGES)) : BATCH_PAGES;
   for (const page of html) {
@@ -303,9 +263,6 @@ export async function buildJudgeQueue({
   return queue;
 }
 
-// The page as it was before shared lines were taken out (see fetchedAiText), for the second look at a "missing"
-// finding. unseen counts the lines the AI did not get in any form: taken out of this page and not in the site summary
-// it was given (site_context.common_lines). Short lines are menu items.
 const UNSEEN_LINE = 20;
 export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set() } = {}) {
   const renderedTexts = renderedTextFor(rendered);
@@ -318,12 +275,10 @@ export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set()
     const url = pageUrl(page);
     const drawn = renderedTexts.get(url) ?? siblingDrawing(page, html, renderedTexts, siteChrome);
     const full = aiBody(page, drawn, new Set());
-    // What the AI read: the queued text when there is one (a page drawn after the review was read as its HTML).
     const queuedText = queued.get(url)?.text_utf8?.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '');
     const sent = new Set((queuedText ?? aiBody(page, drawn, chrome)).split('\n').map(normalize));
     const unseen = full.split('\n').map(normalize).filter(line => [...line].length >= UNSEEN_LINE && !sent.has(line) &&
       !told.has(line.replace(/^#+\s+|^[-*]\s+/u, '').trim()));
-    // A page whose sent text was already whole is read again as everything a visitor sees on it.
     const whole = normalize(visibleText(seenHtml(page, drawn)));
     bodies.set(url, { full: unseen.length ? full : whole, unseen: unseen.length, drawn: Boolean(drawn?.rendered_html || drawn?.rendered_text?.trim()) });
   }
@@ -331,7 +286,6 @@ export function fullBodies({ queue, pages = [], rendered, siteChrome = new Set()
 }
 
 export async function applyJudgeFile({ queue, judgeFileData, pages = [], cas, evalVersion = queue.eval_version }) {
-  // A quote from the second look at a "missing" finding comes from the page's full text (recheck_utf8).
   const sentText = page => page?.text_utf8 ? normalize(page.text_utf8.replace(/^<OB_PAGE_[0-9a-f]+>|<\/OB_PAGE_[0-9a-f]+>$/gu, '') +
     (page.recheck_utf8 ? '\n' + page.recheck_utf8 : '')) : '';
   const rows = Array.isArray(judgeFileData) ? judgeFileData : judgeFileData?.entries ?? judgeFileData?.judgments ?? [];

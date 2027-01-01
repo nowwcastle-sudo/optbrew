@@ -1,7 +1,7 @@
 import { CHECK_CATALOG } from './checks/index.mjs';
 import { normalizeUrl } from './crawl.mjs';
 
-export const COMPARISON_PROFILE_VERSION = 1;
+const COMPARISON_PROFILE_VERSION = 1;
 const measuredStatuses = new Set(['pass', 'fail', 'partial']);
 const priorities = new Set(['P0', 'P1', 'P2']);
 
@@ -20,7 +20,6 @@ export function buildComparisonEvidence({ checks, target, knownUrls, renderedPag
       measuredStatuses.has(reported) && (reported !== 'fail' || priorities.has(row.severity)) ? reported : 'unknown';
     const observation = { url, check_id: row.check_id, status, ...(status === 'fail' && { severity: row.severity }) };
     const prior = byKey.get(key);
-    // Multiple evaluations of a key cannot fabricate an explicit pass when they disagree.
     if (prior && (prior.observation.status !== status || prior.observation.severity !== observation.severity)) {
       byKey.set(key, { observation: { url, check_id: row.check_id, status: 'unknown' }, technical: false });
     } else if (!prior) {
@@ -46,7 +45,6 @@ export function buildComparisonEvidence({ checks, target, knownUrls, renderedPag
       rendered_pages: renderedPages, technical_measured: technical },
     comparison_measured: measured.sort(),
     comparison_findings: findings,
-    // Unlike failure-only inventories, this independently records explicit pass and partial/unknown states.
     comparison_observations: observations,
   };
 }

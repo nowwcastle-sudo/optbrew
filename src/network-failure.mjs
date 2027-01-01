@@ -1,10 +1,8 @@
-// Why the start page could not be fetched, in words a first-time user can act on. A name that does not resolve is
-// either a typo or no internet at all; one lookup of two well-known names tells the two apart (no page is fetched).
 import { lookup } from 'node:dns/promises';
 
 const PROBES = ['www.google.com', 'www.naver.com'];
 
-export async function internetReachable({ resolve = name => lookup(name), timeoutMs = 3000 } = {}) {
+async function internetReachable({ resolve = name => lookup(name), timeoutMs = 3000 } = {}) {
   const attempt = name => Promise.race([resolve(name).then(() => true, () => false),
     new Promise(done => setTimeout(done, timeoutMs, false).unref?.())]);
   return (await Promise.all(PROBES.map(attempt))).some(Boolean);

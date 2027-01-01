@@ -16,8 +16,6 @@ function resolveGoogleApiKey(env = process.env) {
 
 const cruxMetrics = ['largest_contentful_paint', 'interaction_to_next_paint', 'cumulative_layout_shift'];
 
-// Step 2-1's default transport is GET-only. Use its scoped, pinned request
-// contract for the one fixed Google endpoint that requires POST.
 function cruxTransport(origin, timeoutMs, apiKey) {
   const payload = JSON.stringify({ origin, metrics: cruxMetrics });
   return {

@@ -48,8 +48,6 @@ function buildSemanticSummary(judgeResults = []) {
   };
 }
 
-// Private report only. Group confirmed, actually observed broken links by destination.
-// Never treat a file-resolution status as a live HTTP response or an actual conversion failure.
 function buildPrivateBrokenLinks(pages, checks) {
   const byUrl = new Map(pages.map(page => [normalizeUrl(page.url ?? page.final_url ?? page.normalized_url), page]));
   const groups = new Map();
@@ -70,13 +68,10 @@ function buildPrivateBrokenLinks(pages, checks) {
       const dest = safe(issue.href);
       if (!dest || source.origin !== dest.origin) continue;
       const key = normalizeUrl(dest);
-      // Match the exact observed destination; labels are text, never markup or commands.
       const labels = [...new Set(links.filter(link => {
         const url = safe(link.url);
         return url && normalizeUrl(url) === key;
       }).map(link => link.text.replace(/\s+/gu, ' ').trim().slice(0, 120)).filter(Boolean))].slice(0, 3);
-      // Suppress query/fragment values in these summaries, even in a private report.
-      // Distinct original destinations remain separate internally if their query differs.
       const group = groups.get(key) ?? { destination_path: dest.pathname, status: issue.status, sources: new Map() };
       group.sources.set(normalizeUrl(source), { page_path: source.pathname, labels });
       groups.set(key, group);
@@ -87,32 +82,22 @@ function buildPrivateBrokenLinks(pages, checks) {
   }));
 }
 
-// Broken images by page: the image path and status the site answered. Paths only; query strings stay out.
-// Some checks fail for different reasons that need different advice: a sitemap with almost no dates
-// must not be told to stop stamping one build time on every address.
-// Every Open Graph key some page lacks, in the check's order.
-export function ogMissing(checks = []) {
+function ogMissing(checks = []) {
   return [...new Set(checks.filter(item => item.check_id === 'naver-og-complete' && item.status === 'fail')
     .flatMap(item => item.evidence?.missing ?? []))];
 }
 
-// The Open Graph keys each failing page lacks, by the page's address: pages of one site often lack different keys.
-export function ogMissingByUrl(checks = []) {
-  // A row names its page by the address it answered at and by the one the crawl asked for: either can stand in a fix list.
+function ogMissingByUrl(checks = []) {
   return new Map(checks.filter(item => item.check_id === 'naver-og-complete' && item.status === 'fail' && item.evidence?.missing?.length)
     .flatMap(item => [...new Set([item.url, item.normalized_url].filter(Boolean))].map(key => [key, item.evidence.missing])));
 }
 const ogSetsDiffer = checks => new Set([...ogMissingByUrl(checks).values()].map(keys => [...keys].sort().join(' '))).size > 1;
 
-// A removed page (404, 410) that only the sitemap still lists is fixed where the sitemap is made, not at the host.
-// Every failing address is a missing page (4xx) the site still points to: fixed at the link or the move, not the host.
-// A server error (5xx) or no answer at all stays with the host.
 const missingPagesOnly = checks => {
   const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
   return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap' ||
     (item.reason === 'http_error' && item.evidence?.status >= 400 && item.evidence?.status < 500));
 };
-// The noindex line the example names: the one on the example page, else the first affected page's.
 function noindexExampleTag(checks, example, urls = []) {
   const rows = checks.filter(item => item.check_id === 'index-meta-noindex' && item.status === 'fail');
   const row = rows.find(item => [item.url, item.normalized_url].includes(example)) ??
@@ -125,13 +110,11 @@ const staleSitemapOnly = checks => {
   return failed.length > 0 && failed.every(item => item.reason === 'removed_page_in_sitemap');
 };
 
-// Every failing address answers 200 but holds only an error or notice line (soft 404).
 const softErrorOnly = checks => {
   const failed = checks.filter(item => item.check_id === 'http-status-ok' && item.status === 'fail');
   return failed.length > 0 && failed.every(item => item.reason === 'soft_error_page');
 };
 
-// Every failing canonical row of these addresses names another site's address.
 const crossOriginOnly = (checks, urls = []) => {
   const inCluster = new Set(urls);
   const rows = checks.filter(item => item.check_id === 'canonical-consistent' && item.status === 'fail' &&
@@ -147,7 +130,6 @@ export function reasonSummary(checks = [], check_id, lang) {
   if (check_id === 'http-status-ok' && staleSitemapOnly(checks)) return lang === 'ko'
     ? '지운 글·페이지 주소(404·410)가 사이트맵에 남아 있습니다. 어느 페이지도 이 주소로 링크하지 않으니 손님이 오류를 보지는 않습니다. 사이트맵에서 이 주소를 빼세요. 게시판·플러그인이 사이트맵을 만든다면 그 설정에서 사이트맵을 다시 만드세요.'
     : 'Removed pages (404, 410) are still listed in the sitemap. No page links to them, so visitors do not hit the error. Take these addresses out of the sitemap; if a board or plugin builds the sitemap, rebuild it there.';
-  // Name the keys that are missing when the pages have some of the preview already.
   if (check_id === 'naver-og-complete' && ogSetsDiffer(checks)) return lang === 'ko'
     ? '링크 공유 미리보기(오픈 그래프) 정보가 페이지마다 다르게 빠졌습니다. 아래 목록에서 페이지마다 빠진 태그만 더하고, 이미 있는 태그는 두세요.'
     : 'Pages lack different Open Graph tags. Add to each page only the tags listed beside it below, and keep the tags already there.';
@@ -157,7 +139,6 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '링크 공유 미리보기(오픈 그래프) 정보 중 ' + missing.join(', ') + '이(가) 빠졌습니다. 이미 있는 태그는 두고 빠진 태그만 더하세요.'
       : 'The link preview (Open Graph) lacks ' + missing.join(', ') + '. Keep the tags already there and add only the missing ones.';
   }
-  // robots.txt already lists sitemaps: name the one that does not open instead of asking to publish one.
   if (check_id === 'robots-has-sitemap' && row?.reason === 'sitemap_invalid' && row.evidence?.broken?.length) {
     const declared = new Set(row.evidence.directives ?? []);
     const describe = item => item.url + ' (' + (item.redirect_to ? (lang === 'ko' ? '다른 페이지로 이동: ' : 'moves to ') + item.redirect_to :
@@ -173,7 +154,6 @@ export function reasonSummary(checks = [], check_id, lang) {
       : 'A child sitemap in the sitemap index does not return a sitemap: ' + children.map(describe).join(', ') + '. Fix it or remove it from the index; search engines cannot find its pages through the sitemap.');
     return parts.join(' ');
   }
-  // The www and non-www spellings both serve the home page: say which two addresses and how to join them.
   const host = checks.find(item => item.check_id === check_id && item.status === 'fail' && item.reason === 'host_duplicate');
   if (check_id === 'canonical-consistent' && host) {
     const pair = (host.url ?? host.normalized_url) + ', ' + host.evidence?.duplicate_url;
@@ -187,10 +167,8 @@ export function reasonSummary(checks = [], check_id, lang) {
         : ' Separately, ' + toHome + ' other pages name the home page as canonical, so search engines fold them into it. Give each page its own address as canonical (not one home-page line in a shared header).')
         : rest.length ? (lang === 'ko' ? ' 다른 페이지의 대표 주소 표시도 아래 목록대로 고치세요.' : ' Fix the other pages\' canonical tags as listed too.') : '');
   }
-  // The same check fails for different reasons: say the one the pages have, not the check's general advice.
   const fails = checks.filter(item => item.check_id === check_id && item.status === 'fail');
   const allFor = reason => fails.length > 0 && fails.every(item => item.reason === reason);
-  // Two different titles that each repeat a word are not "the same title".
   if (check_id === 'title-present-unique' && allFor('title_word_repeated')) {
     const words = [...new Set(fails.map(item => item.evidence?.word).filter(Boolean))].slice(0, 3);
     const named = words.length ? (lang === 'ko' ? '(' + words.map(word => '「' + word + '」').join(', ') + ')' : ' (' + words.join(', ') + ')') : '';
@@ -212,9 +190,6 @@ export function reasonSummary(checks = [], check_id, lang) {
       : spam.length + ' board pages carry posts that repeat a phone number that is not the site\'s (' + phones + '). Delete those posts and turn on spam protection for the board (members-only posting, a CAPTCHA). The AI review skipped them.');
     if (parts.length) return parts.join(' ');
   }
-  // The canonical names another site's address. That is right when the other address is the main one (a Korean-letter
-  // domain whose canonical names the English one, 다린 25th batch) and wrong when it was copied from a template. Only
-  // the owner knows which, so both ways are given; telling them to point it here would undo a deliberate main address.
   if (check_id === 'canonical-consistent' && allFor('canonical_cross_origin')) {
     const other = [...new Set(fails.map(item => { try { return new URL(item.evidence?.canonical).origin; } catch { return null; } })
       .filter(Boolean))].slice(0, 2).join(', ');
@@ -222,7 +197,6 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '페이지의 「진짜 주소」 표시(canonical)가 다른 주소(' + other + ')를 가리킵니다. 그 주소가 대표 주소라면 canonical은 그대로 두고, 이 주소로 들어온 손님과 검색엔진을 그 주소로 301 이동시키세요(호스팅·도메인 관리 화면의 리다이렉트 설정). 이 주소가 대표 주소라면 canonical을 이 주소로 고치세요(다른 사이트에서 복사해 온 줄일 수 있습니다).'
       : 'The canonical tag names another address (' + other + '). If that address is the main one, keep the canonical and redirect this address to it with a 301 (the hosting or domain redirect settings). If this address is the main one, change the canonical to this address (the line may have been copied from another site).';
   }
-  // No canonical line at all: there is nothing to "point" elsewhere, a line has to be added.
   if (check_id === 'canonical-consistent' && allFor('canonical_missing')) return lang === 'ko'
     ? '페이지에 「이 페이지의 진짜 주소」 표시(canonical)가 없습니다. 페이지마다 <head> 안에 자기 주소를 적은 canonical 한 줄을 넣으세요.'
     : 'The pages have no canonical tag. Add one line in each page\'s <head> that names the page\'s own address.';
@@ -232,15 +206,12 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '사이트맵에는 들어 있는데 페이지에는 「검색에서 빼 달라」(noindex) 표시가 있어 서로 어긋납니다. 검색에 나와야 하는 페이지면 noindex를 지우고, 일부러 뺀 페이지(안내서·시험 페이지 등)면 사이트맵에서 빼세요.'
       : 'These pages are in the sitemap but carry noindex, so the two signals disagree. Remove noindex if they should appear in search; if they are kept out on purpose, take them out of the sitemap.';
   }
-  // A page found only through the sitemap is not a broken link: say what is missing (a link to it) instead.
   if (check_id === 'internal-links-healthy' && row && checks.every(item => item.check_id !== check_id || item.status !== 'fail' ||
     (item.evidence?.issues ?? []).every(issue => issue.reason === 'orphan_sitemap_page'))) {
     return lang === 'ko'
       ? '사이트맵에는 있지만 사이트의 메뉴·목록 어디에서도 링크하지 않는 페이지가 있습니다. 손님과 검색엔진이 찾을 수 있게 관련 메뉴나 목록에서 링크하세요. 일부러 숨긴 페이지면 사이트맵에서 빼세요.'
       : 'Some pages are in the sitemap but no menu or list on the site links to them. Link them from a related menu or list so visitors and search engines find them, or take them out of the sitemap if they are hidden on purpose.';
   }
-  // A link that runs a script (javascript:goPage(2)) opens for visitors; only search crawlers cannot follow it. Saying
-  // "links that do not open" sent the owner hunting for a broken link (sumteo, 21st batch).
   const scriptIssues = checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail').flatMap(item => item.evidence?.issues ?? []);
   if (check_id === 'internal-links-healthy' && scriptIssues.some(issue => issue.reason === 'javascript_link') &&
     scriptIssues.every(issue => ['javascript_link', 'orphan_sitemap_page'].includes(issue.reason))) {
@@ -248,7 +219,6 @@ export function reasonSummary(checks = [], check_id, lang) {
       ? '일부 링크가 자바스크립트로만 열립니다(예: 목록 쪽 넘김 javascript:…). 손님에게는 열리지만 검색 로봇은 따라가지 못해 그 뒤 쪽을 찾지 못합니다. 같은 주소를 일반 링크(<a href="주소">)로도 걸어 주세요.'
       : 'Some links open only through a script (for example list paging with javascript:…). Visitors can use them, but search crawlers cannot follow them and miss the pages behind them. Link the same addresses with ordinary links (<a href="address">) too.';
   }
-  // A link to a removed post opens only an alert: name the posts, since the page list shows only where the links are.
   const removed = [...new Set(checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail')
     .flatMap(item => (item.evidence?.issues ?? []).filter(issue => issue.reason === 'removed_post_link').map(issue => issue.href)))];
   const linkIssues = checks.filter(item => item.check_id === 'internal-links-healthy' && item.status === 'fail').flatMap(item => item.evidence?.issues ?? []);
@@ -284,9 +254,6 @@ function buildPrivateBrokenImages(checks) {
   return rows.slice(0, 100);
 }
 
-// The example page's HTML is a script shell that other pages serve too (a single-page app): a line pasted into it
-// lands on every one of those pages. The same page under two spellings (/terms and /terms.html, / and /index.html,
-// a list with a query) is one page, not a shared shell, so at least three different paths must share it.
 function sharedShell(pages, url) {
   if (!url) return false;
   const own = pages.find(page => [page.url, page.final_url, page.normalized_url].includes(url));
@@ -299,24 +266,18 @@ function sharedShell(pages, url) {
   return new Set(pages.filter(page => (page.decoded_sha256 ?? page.html) === body && (page.status ?? 200) < 400).map(path)).size >= 3;
 }
 
-// The language the example page (the first listed) is written in, so its <html lang> example is that page's own.
 function exampleLanguage(checks, urls = []) {
   const row = checks.find(item => item.check_id === 'html-lang-declared' && item.status === 'fail' &&
     [item.url, item.normalized_url].includes(urls[0]));
   return row?.evidence?.language ? { example_language: row.evidence.language } : {};
 }
 
-// A canonical example names a page whose own tag is wrong. The home page found at both www and bare addresses is fixed
-// by a redirect, so when other pages fail too the example is one of theirs: an example naming the home page, pasted
-// into a shared header, would point every page at the home page.
 function ownCanonicalExample(checks, urls = []) {
   const failing = new Map(checks.filter(item => item.check_id === 'canonical-consistent' && item.status === 'fail')
     .flatMap(item => [item.url, item.normalized_url].filter(Boolean).map(key => [key, item.reason])));
   return urls.find(url => failing.has(url) && failing.get(url) !== 'host_duplicate') ?? urls[0];
 }
 
-// The robots.txt lines that block the example page, or only its stylesheets and scripts, so the example names the
-// line that is really there instead of a guess built from the page's path.
 function robotsRules(checks, checkId, urls = []) {
   const row = checks.find(item => item.check_id === checkId && item.status === 'fail' && [item.url, item.normalized_url].includes(urls[0]));
   const rules = row?.evidence?.blocked_rules;
@@ -324,7 +285,6 @@ function robotsRules(checks, checkId, urls = []) {
   return { robots_rules: rules.slice(0, 5), ...(row.reason === 'robots_resources_blocked' ? { robots_resources_only: true } : {}) };
 }
 
-// The example names what its own page lacks; when pages lack different keys each address carries its own list.
 function ogTags(checks, urls = []) {
   const byUrl = ogMissingByUrl(checks);
   const own = urls.map(url => [url, byUrl.get(url)]).filter(([, keys]) => keys);
@@ -348,12 +308,7 @@ export function buildReportJson({
       previews: buildPagePreviews({ ...page, render: renderedByUrl.get(url) }, target.url),
     };
   });
-  // A local repo means the source files are the place to fix; the builder's admin screen matters only without one.
   const site_platform = repoDir ? null : detectPlatform(pages);
-  // Checks name a page by the address the crawl asked for; a site that moves http to https serves it at another one.
-  // A pasteable example must use the address the page answered at, or it tells the owner to write http on an https site.
-  // An http address whose https copy also answered (both are served, 19th batch boilermaster) is shown as the https one:
-  // an example or a recheck command must not send the owner back to http.
   const answeredHttps = new Set(pages.filter(page => (page.status ?? 200) < 400 && !page.fetch_failed)
     .map(page => page.url ?? page.final_url ?? page.normalized_url).filter(url => /^https:/i.test(url ?? '')));
   const secure = url => {
@@ -370,8 +325,6 @@ export function buildReportJson({
     const steps = site_platform && platformSteps(site_platform, check_id, 'ko');
     const first = check_id === 'canonical-consistent' ? ownCanonicalExample(checks, affected_urls) : affected_urls?.[0];
     const example_url = first ? servedAt.get(first) ?? first : undefined;
-    // The status summary and where to fix it speak for this cluster's addresses only: a site with both a removed page
-    // and an error page served as 200 gets two clusters with two different fixes.
     const inCluster = new Set(affected_urls ?? []);
     const own = check_id === 'http-status-ok'
       ? checks.filter(item => item.check_id !== check_id || inCluster.has(normalizeUrl(item.normalized_url ?? item.url ?? ''))) : checks;
@@ -397,7 +350,6 @@ export function buildReportJson({
       },
     };
   });
-  // Unknown verdicts stay out, except a "needs fixing" the AI gave without a basis: it is shown so a person checks it.
   const semantic_judgments = judgeResults.filter(row => row && row.status && (row.status !== 'unknown' || row.basis_missing))
     .map(({ url, cluster_id, unit_id, status, quote, reason, basis, basis_missing }) => ({
       url, cluster_id: cluster_id ?? null, unit_id, status, quote: quote ?? '', reason: reason ?? null,

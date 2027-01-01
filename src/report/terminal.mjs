@@ -14,8 +14,6 @@ function shorten(path, cwd) {
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : path;
 }
 
-// One sentence when the AI content review that the operator asked for (--ai) failed for some or all batches.
-// An exit code of 0 is easy to miss, so the terminal, report.md and report.html all say it the same way.
 export function aiReviewFailureNote(review, lang = 'en') {
   const failures = review?.failures ?? [];
   if (!failures.length) return null;
@@ -35,8 +33,6 @@ export function aiReviewFailureNote(review, lang = 'en') {
     'The AI content review failed for ' + failures.length + ' of ' + review.batches + ' batches; their pages have no verdict (' + reason + '). ' + advice;
 }
 
-// Chrome or Edge was not found or would not start, so pages were read as plain HTML only. Easy to miss: the run
-// still ends with a score, so the terminal and report.md say what was left out and how to turn it on.
 export function renderSkippedNote(render, lang = 'en') {
   const reason = render?.available === false ? render.reason : null;
   if (reason !== 'chrome_not_found' && reason !== 'chrome_launch_failed') return null;
@@ -49,15 +45,11 @@ export function renderSkippedNote(render, lang = 'en') {
     : 'Chrome would not start, so pages were not rendered (content drawn by JavaScript, page speed). Run again later, or point OPTBREW_CHROME_PATH to another Chrome or Edge.';
 }
 
-// True when --ai was asked for and not one batch came back.
-export const aiReviewAllFailed = review => Boolean(review?.failures?.length) && review.failures.length >= (review.batches ?? review.failures.length);
+const aiReviewAllFailed = review => Boolean(review?.failures?.length) && review.failures.length >= (review.batches ?? review.failures.length);
 
-// A short plain-text result for people who run the CLI in a terminal and never open a file.
-// Korean owners read [P1]/[P2] as codes; the words are the same as in fixes.md and report.md.
 const severityLabel = (severity, lang) => lang !== 'ko' ? severity : ko.severities[severity] ?? '참고';
 
-// The command that opens a file in the default browser on this computer.
-export function openCommand(path, platform = process.platform) {
+function openCommand(path, platform = process.platform) {
   const quoted = /^[\w./:\\-]+$/.test(path) ? path : '"' + path + '"';
   return platform === 'win32' ? 'start "" ' + quoted : platform === 'darwin' ? 'open ' + quoted : 'xdg-open ' + quoted;
 }
@@ -73,12 +65,10 @@ function fileLines(paths, lang, forAgency) {
   return lines;
 }
 
-// One line on how customers can get in touch, from what the checked pages offer. Owners ask this first.
 export function contactLines(contact, lang = 'en') {
   if (!contact?.pages) return [];
   const ko = lang === 'ko';
   const { phone, inquiry, form } = contact.counts;
-  // Pages a script draws that were not drawn here show no links either way: say that, not "there is no way in".
   const unseen = contact.unseen_pages ?? 0;
   const lines = [ko
     ? '연락 경로(본 ' + contact.pages + '쪽 기준): 전화 ' + phone + '쪽 · 문의·예약 링크 ' + inquiry + '쪽 · 입력 양식 ' + form + '쪽' +
@@ -114,7 +104,6 @@ function renderGatedSummary(report, { lang, paths, m, gateNote }) {
 const pathOf = url => { try { const { pathname, search } = new URL(url); return pathname + search; } catch { return url; } };
 
 export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, cwd } = {}) {
-  // Paths under the folder the command ran in are shown relative to it, so the printed commands stay short.
   const paths = cwd ? Object.fromEntries(Object.entries(given).map(([key, value]) => [key, shorten(value, cwd)])) : given;
   const m = lang === 'ko' ? ko : en;
   const t = {
@@ -144,7 +133,6 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   const technicalPlane = report.planes?.plane1_technical;
   const gateNote = entryGateNote(report.entry_gate, lang);
   const partial = partialRunNote(report, lang);
-  // A gated run checked a login or bot-check screen: no score, no fix list, only what to do next.
   if (gateNote) return renderGatedSummary(report, { lang, paths, m, gateNote });
   const lines = partial ? [partial, t.checked(report.pages?.length ?? 0)] :
     [m.readiness + ': ' + readinessText(report, lang, m) + ' · ' + t.checked(report.pages?.length ?? 0) +
@@ -160,13 +148,11 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
       (report.ship_readiness === 'ready' && problemsOf(report).length && !problemsOf(report).some(isUrgent) ? ' 「급한 문제 없음」이어도 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' : '')
     : '  The technical score is the share of technical checks search engines and AI need that passed. It is not visitors or sales.');
   if ((report.pages?.length ?? 0) === 1 && ['audit', 'pulse', 'ci'].includes(report.mode)) lines.push('※ ' + t.thin);
-  // Without --ai no content check runs at all; say so next to the score, not at the end.
   const semantic = report.planes?.plane2_semantic;
   if (report.ai_skipped) lines.push('※ ' + t.aiSkipped(report.ai_skipped.pages));
   else if (!report.ai_review && semantic && semantic.applicable > 0 && semantic.unknown === semantic.applicable) lines.push('※ ' + t.semantic);
   if (report.site_platform) lines.push((lang === 'ko' ? '사이트 제작 도구: ' + report.site_platform.name_ko + ' (수정 위치를 이 도구의 관리자 화면 기준으로 안내합니다)'
     : 'Site builder: ' + report.site_platform.name_en + ' (fix locations refer to its admin screen)'));
-  // One line per problem; fixes.md and report.md list the same problems in the same order.
   const fixes = problemsOf(report);
   if (!fixes.length) lines.push(t.none);
   else {
@@ -196,11 +182,9 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
 
   if (fixes.length && paths.json && report.target?.url && report.mode && report.target.preview_source !== 'static_files') {
     const quote = value => /^[\w./:@%+=,-]+$/.test(value) ? value : "'" + String(value).replaceAll("'", "'\\''") + "'";
-    // before → before-after → before-after-2: a recheck of a recheck does not grow the name.
     const runDir = paths.json.replace(/[\\/]report\.json$/, '');
     const again = /^(.*-after)(?:-(\d+))?$/.exec(runDir);
     const afterDir = again ? again[1] + '-' + (Number(again[2] ?? 1) + 1) : runDir + '-after';
-    // This run is a recheck: the comparison people want now is with the run before it, which already exists.
     const before = again ? (again[2] ? (Number(again[2]) > 2 ? again[1] + '-' + (Number(again[2]) - 1) : again[1]) : again[1].replace(/-after$/, '')) : null;
     if (before) lines.push((lang === 'ko' ? '이번 검사를 그 전 검사와 비교: ' : 'Compare this run with the one before: ') + cliCommand() + ' compare --before ' +
       quote(join(before, 'report.json')) + ' --after ' + quote(paths.json) + ' --out ' + quote(runDir + '-compare'));
@@ -214,7 +198,6 @@ export function renderTerminalSummary(report, { lang = 'en', paths: given = {}, 
   return lines.join('\n') + '\n';
 }
 
-// Plain-language result of `optbrew compare`: what was fixed, what is new and what remains, by kind of problem.
 export function renderCompareTerminalSummary(comparison, { lang = 'en', paths = {} } = {}) {
   const m = lang === 'ko' ? ko : en;
   const name = check => m.checks[check]?.[0] ?? check;

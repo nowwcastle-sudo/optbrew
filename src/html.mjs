@@ -35,7 +35,6 @@ function attributes(raw) {
 const HTML_CACHE_MAX = 64;
 const htmlCache = new Map();
 
-// One tokenizer for the extractors. Raw-text elements consume their entire body.
 function* tokenize(html) {
   const tags = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
   let cursor = 0;
@@ -104,8 +103,6 @@ function* withoutTokens(allTokens, drop, allowInert) {
       }
       if (emit) yield token;
     } else {
-      // </head> may be left out: <body> ends the head (HTML parsing rules). Without this an unclosed head hid the
-      // whole page (curblhouse, 18th batch: every page read as empty, so the AI review was skipped).
       const head = tag === 'body' ? positions.get('head')?.at(-1) : undefined;
       if (head !== undefined) while (stack.length > head) {
         const removed = stack.pop();
@@ -114,8 +111,6 @@ function* withoutTokens(allTokens, drop, allowInert) {
       }
       const hide = (inert.has(tag) && tag !== allowInert) || Boolean(drop(token, stack));
       if (!hidden && !hide) yield token;
-      // A read-only text box holding text (terms of use in <textarea readonly>, bps2 24th batch) is text the visitor
-      // reads, not a field they fill: its words are page text. An empty or editable box stays out.
       else if (!hidden && tag === 'textarea' && tag !== allowInert && shownTextarea(token) && !drop(token, stack)) {
         yield { raw: '\n' + body + '\n', text: true };
       }
@@ -133,8 +128,6 @@ const getLive = entry => (entry.live ??= [...withoutTokens(entry.tokens, () => f
 
 const without = (html, drop, allowInert) => withoutTokens(tokens(html), drop, allowInert);
 
-// Every tag, comment and text run in order, with its offset. Joined, the raw parts give back the HTML. For code that
-// rewrites the HTML in place; a tag written inside an attribute value stays part of that value (bgbrew, 23rd batch).
 export function* htmlTokens(html) {
   let start = 0;
   for (const token of tokens(html)) {
@@ -143,12 +136,10 @@ export function* htmlTokens(html) {
   }
 }
 
-// The tags of the page outside comments and inert containers (script, style, template, textarea, noscript).
 export function* liveTags(html) {
   for (const token of getLive(getParsed(html))) if (token.tag) yield token;
 }
 
-// Each script with its attributes and code. A script inside a template is not run.
 export function scriptElements(html) {
   const scripts = [];
   let templates = 0;
@@ -159,17 +150,14 @@ export function scriptElements(html) {
   return scripts;
 }
 
-// What each noscript element holds, as HTML.
 export function noscriptBodies(html) {
   return tokens(html).filter(token => token.tag === 'noscript' && !token.close).map(token => token.body ?? '');
 }
 
-// The language the html element declares, or null.
 export function htmlLang(html) {
   return htmlElements(html, 'html')[0]?.lang?.trim() || null;
 }
 
-// The href of every link the HTML holds (shown or hidden), as written.
 export function linkHrefs(html) {
   return htmlElements(html, 'a').map(attrs => attrs.href?.trim()).filter(Boolean);
 }
@@ -178,25 +166,16 @@ export function stripInert(html) {
   return getLive(getParsed(html)).map(token => token.raw).join('');
 }
 
-// A short inline note switched off by class (cafe24 displaynone) or marked hidden when the page was drawn is not shown.
 const INLINE = new Set(['span', 'em', 'strong', 'small', 'b', 'i', 'sup', 'sub', 'label', 'font']);
-// React streams a slow part of the page in a hidden <div id="S:n"> and its script moves it into place at once
-// (lesfleurs 25th batch): that part is the page, not hidden text.
 const streamedPart = ({ tag, attrs }) => tag === 'div' && /^S:\d+$/.test(attrs.id ?? '');
 const hidden = ({ tag, attrs }) => tag === 'head' || tag === 'title' || (Object.hasOwn(attrs, 'hidden') && !streamedPart({ tag, attrs })) ||
   Object.hasOwn(attrs, 'data-ob-hidden') ||
   (INLINE.has(tag) && /(?:^|\s)(?:displaynone|display-none)(?:\s|$)/i.test(attrs.class ?? '')) ||
   attrs['aria-hidden']?.toLowerCase() === 'true' || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '');
-// Site-wide menus, sidebars and footers are left out of the text the AI reads. An aside or footer inside the main
-// content (main or article) belongs to that content: an "event ended" note, a price box, a byline. Keep those.
-// A list of links inside the main content is that page's content (a column index, a hub page's list of services):
-// keep it. Only site-wide menus outside main and article are left out.
 const boilerplate = (token, stack = []) => hidden(token) ||
   (['footer', 'aside', 'nav'].includes(token.tag) || token.attrs.role?.toLowerCase().split(/\s+/).includes('navigation')) &&
     !stack.some(open => open.tag === 'main' || open.tag === 'article');
 
-// Text of the site-wide parts the AI text leaves out: header and footer outside the main content. One entry per
-// block of text, for telling the AI who runs the site and how to reach them.
 export function sharedPartsText(html) {
   const parts = [];
   const open = [];
@@ -204,12 +183,9 @@ export function sharedPartsText(html) {
   let current = '';
   for (const token of without(html, hidden)) {
     const { tag, close, text, raw } = token;
-    // A tag between two pieces of text (「전화</span><span>031…」) keeps them apart as words.
-    // Menus are links, not facts about the site: leave them out.
     if (text) { if (depth && !open.includes('nav')) current += ' ' + decodeEntities(raw); continue; }
     if (!tag) continue;
     if (close) {
-      // Unclosed or self-closed tags (<li>, <path/>) must not hide the end of a header or footer.
       const at = open.lastIndexOf(tag);
       if (at >= 0) for (const gone of open.splice(at)) if (['header', 'footer'].includes(gone) && depth) depth--;
     } else if (!voidTags.has(tag) && !/\/\s*>$/.test(raw ?? '')) {
@@ -217,7 +193,6 @@ export function sharedPartsText(html) {
       open.push(tag);
       if (['header', 'footer'].includes(tag) && !inMain) depth++;
     }
-    // A term and its value (<dt>주소</dt><dd>…</dd>) stay on one line.
     if (depth && blocks.has(tag) && tag !== 'dt' && !(tag === 'dd' && !close) || (close && ['header', 'footer'].includes(tag))) {
       const line = normalize(current);
       if (line) parts.push(line);
@@ -234,7 +209,6 @@ export function visibleText(html) {
     .join('').replace(/\s+/gu, ' ').trim();
 }
 
-// The page's own content: its main elements, or the body without the site-wide header, menus and footer.
 const SITE_PARTS = new Set(['header', 'nav', 'footer', 'aside']);
 const textOf = parts => parts.map(({ tag, text, raw }) => text ? decodeEntities(raw) : blocks.has(tag) ? ' ' : '')
   .join('').replace(/\s+/gu, ' ').trim();
@@ -286,7 +260,7 @@ export function htmlForms(html) {
   return forms;
 }
 
-export function resolveLink(href, base) {
+function resolveLink(href, base) {
   try { return href?.trim() ? new URL(href, base).href : null; } catch { return null; }
 }
 
@@ -323,7 +297,6 @@ export function alternateLinks(html, base) {
 }
 
 export function jsonLdBlocks(html) {
-  // Keep the JSON-LD script itself, but exclude scripts inside other inert containers.
   const entry = getParsed(html);
   if (!entry.jsonLdBlocks) {
     const blocks = [];
@@ -360,7 +333,6 @@ export function titleText(html) {
   return entry.titleText;
 }
 
-// An outline that goes down more than one level at once (H1, then H3).
 export const headingSkip = outline => outline.some(({ level }, i) => i > 0 && level > outline[i - 1].level + 1);
 
 export function headingOutline(html) {
@@ -440,7 +412,6 @@ export function extractAiMarkdown(html) {
   }
   if (pre !== undefined) flushCode();
   flushTable();
-  // Keep indentation and blank lines inside fenced code unchanged.
   const fencePattern = new RegExp('^(' + tick + '{3,})\\n[\\s\\S]*?\\n\\1$', 'gm');
   const markdown = output.join('');
   const clean = part => part.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+\n/g, '\n\n').replace(/\n{3,}/g, '\n\n');

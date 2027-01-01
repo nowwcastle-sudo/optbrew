@@ -1,12 +1,7 @@
-// Why an AI tool (claude, codex or the Anthropic API) failed, in words a first-time user can act on.
-// The tools explain a failure in different places: claude prints its reason in the JSON on standard output
-// (is_error, result) and exits 1; codex writes to standard error; the API answers with a status. The
-// reason is cut short and anything that looks like a key, token or e-mail address is hidden before it is shown.
 import { redact } from './secrets.mjs';
 
 export { redact };
 
-// The reason a finished command gave: claude's JSON result on standard output, else the last lines of either stream.
 export function commandReason(out, err) {
   const parts = [];
   for (const line of String(out ?? '').split('\n').reverse()) {
@@ -27,8 +22,6 @@ export function commandReason(out, err) {
   return redact(parts.join(' | ').replace(/\s+/g, ' ').slice(0, 300));
 }
 
-// auth: not signed in or the key is wrong. quota: a usage or rate limit. missing: the command is not installed.
-// timeout: no answer in time. other: anything else. auth, quota and missing end the same way on every retry.
 export function classifyAiFailure(message) {
   const text = String(message ?? '');
   if (/not (found|recognized) on PATH|ENOENT|command not found|is not recognized/i.test(text)) return 'missing';
@@ -42,8 +35,7 @@ export const isPermanentFailure = kind => kind === 'auth' || kind === 'quota' ||
 
 const TOOLS = ['claude', 'codex', 'anthropic'];
 
-// What to try instead: the other tools, never the one that just failed.
-export function otherTools(runner, tools = TOOLS) {
+function otherTools(runner, tools = TOOLS) {
   return tools.filter(tool => tool !== runner);
 }
 
@@ -67,7 +59,6 @@ export function aiFailureAdvice(kind, runner, lang = 'en', { tools = TOOLS } = {
   return (ko ? '다시 실행해 보세요.' : 'Run again.') + instead;
 }
 
-// "claude: claude exited with 1: Authentication error" → "Authentication error": the tool is named next to it anyway.
 export function plainReason(message) {
   return String(message ?? '').replace(/^(?:(?:claude|codex|Anthropic API)(?::| exited with -?\d+:| timed out after \d+ s:?)\s*)+/i, '').trim() || String(message ?? '');
 }
