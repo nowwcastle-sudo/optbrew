@@ -407,7 +407,7 @@ test('preview directory produces four reports, evidence manifest, queue-only rec
     '--judge', 'all', '--out', 'queue', '--json'], { cwd });
   assert.equal(emitted.code, 0, emitted.stderr);
   const queueReceipt = JSON.parse(emitted.stdout);
-  const queue = await json(queueReceipt.judge_queue);
+  const queue = await json(queueReceipt.queue_paths.judge);
   assert.ok(!existsSync(join(cwd, 'queue', 'report.html')));
   const pending = queue.batches[0].pages[0];
   assert.ok(pending.text_utf8.includes(sampleQuote));

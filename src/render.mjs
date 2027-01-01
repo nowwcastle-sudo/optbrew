@@ -390,9 +390,9 @@ async function renderOne(cdp, page, { scope, transport, passiveTransport, resolv
       if (console_errors.length < 50) console_errors.push(redactSecrets(String(value).slice(0, 1024)));
     };
     async function fulfill({ requestId, request, resourceType }) {
+      let inScope = false;
       try {
         if (request.method !== 'GET') throw new Error('render request method outside scope');
-        let inScope = false;
         try {
           const target = assertAllowedUrl(request.url, scope);
           inScope = !(scope.targetClass === 'preview' && target.origin !== new URL(url).origin);
@@ -426,7 +426,7 @@ async function renderOne(cdp, page, { scope, transport, passiveTransport, resolv
           requestId, responseCode: response.status, responseHeaders, body: response.body.toString('base64'),
         });
       } catch {
-        if (resourceType === 'Font' || resourceType === 'Stylesheet') unloadedStyles++;
+        if (inScope && (resourceType === 'Font' || resourceType === 'Stylesheet')) unloadedStyles++;
         await send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
       }
     }

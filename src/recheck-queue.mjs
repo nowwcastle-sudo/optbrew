@@ -10,9 +10,12 @@ import { markupConfirmed } from './second-check.mjs';
 
 const MAX_ITEMS = 10;
 const MAX_SPAN_CHARS = 1500;
+const MAX_SIBLING_URLS = 5;
+const MAX_URL_CHARS = 512;
 const MAX_QUEUE_BYTES = 20 * 1024;
 const norm = value => String(value ?? '').replace(/\s+/gu, ' ').trim();
 const safeNormUrl = value => { try { return normalizeUrl(value); } catch { return String(value ?? ''); } };
+const capUrl = value => String(value ?? '').slice(0, MAX_URL_CHARS);
 
 function rebindUrl(raw, ephemeralOrigin) {
   if (!ephemeralOrigin || typeof raw !== 'string') return raw;
@@ -92,7 +95,7 @@ function buildSecondGroups({ checks = [], pages = [], rendered, lang = 'ko', clu
       cluster_simhash: cluster.simhash,
       check_id: first.check_id,
       reason: first.reason ?? null,
-      url: first.url,
+      url: capUrl(first.url),
       affected_pages: rows.length,
       finding: String(reasonSummary(rows, first.check_id, lang) ?? first.check_id).slice(0, 240),
       title: page ? titleText(page.html).slice(0, 120) : '',
@@ -117,45 +120,62 @@ export function buildRecheckQueue({
       if (!absGroups.has(gk)) {
         absGroups.set(gk, {
           cluster_simhash: cluster.simhash,
-          url: entry.url,
+          url: capUrl(entry.url),
           unit_id: entry.unit_id,
           trigger: why,
           verdict: entry.verdict,
+          affected_pages: 1,
           reason: entry.reason ? String(entry.reason).slice(0, 240) : null,
           quote: entry.quote ? String(entry.quote).slice(0, 240) : null,
           sibling_urls: [],
           unseen_span: unseenSpanForAbsence(entry.url, queue, bodies, MAX_SPAN_CHARS),
+          seenUrls: new Set([entry.url]),
         });
-      } else if (!absGroups.get(gk).sibling_urls.includes(entry.url) && absGroups.get(gk).url !== entry.url) {
-        absGroups.get(gk).sibling_urls.push(entry.url);
+      } else {
+        const group = absGroups.get(gk);
+        if (!group.seenUrls.has(entry.url)) {
+          group.seenUrls.add(entry.url);
+          group.affected_pages++;
+          if (group.sibling_urls.length < MAX_SIBLING_URLS) group.sibling_urls.push(capUrl(entry.url));
+        }
       }
     }
   }
   const rawSecond = buildSecondGroups({ checks, pages, rendered, lang, clusterMap }).map(({ keys, ...item }) => item);
-  const rawAbs = [...absGroups.values()].map((item, idx) => ({ id: 'abs-' + idx, ...item }));
+  const rawAbs = [...absGroups.values()].map(({ seenUrls, ...item }, idx) => ({ id: 'abs-' + idx, ...item }));
   const absBudget = Math.min(rawAbs.length, Math.max(0, MAX_ITEMS - Math.min(rawSecond.length, 5)));
   const secBudget = Math.min(rawSecond.length, MAX_ITEMS - absBudget);
   let absence_items = rawAbs.slice(0, absBudget);
   let second_check_items = rawSecond.slice(0, secBudget);
 
-  const pack = spanLimit => ({
+  const pack = (spanLimit, siblingLimit = MAX_SIBLING_URLS) => ({
     version: 1,
     report_sha256: reportSha256 ?? null,
-    absence_items: absence_items.map(item => ({ ...item, unseen_span: item.unseen_span.slice(0, spanLimit) })),
-    second_check_items: second_check_items.map(item => ({ ...item, unseen_span: item.unseen_span.slice(0, spanLimit) })),
+    absence_items: absence_items.map(item => ({
+      ...item,
+      sibling_urls: item.sibling_urls.slice(0, siblingLimit),
+      unseen_span: item.unseen_span.slice(0, spanLimit),
+    })),
+    second_check_items: second_check_items.map(item => ({
+      ...item,
+      unseen_span: item.unseen_span.slice(0, spanLimit),
+    })),
   });
 
-  for (const limit of [MAX_SPAN_CHARS, 900, 500, 250]) {
-    const candidate = pack(limit);
-    if (Buffer.byteLength(JSON.stringify(candidate, null, 2) + '\n', 'utf8') <= MAX_QUEUE_BYTES) return candidate;
+  const fits = candidate => Buffer.byteLength(JSON.stringify(candidate, null, 2) + '\n', 'utf8') <= MAX_QUEUE_BYTES;
+  for (const [spanLimit, siblingLimit] of [
+    [MAX_SPAN_CHARS, MAX_SIBLING_URLS], [900, MAX_SIBLING_URLS], [500, 3], [250, 2], [120, 1], [80, 0],
+  ]) {
+    const candidate = pack(spanLimit, siblingLimit);
+    if (fits(candidate)) return candidate;
   }
   while (absence_items.length + second_check_items.length > 1) {
     if (second_check_items.length >= absence_items.length) second_check_items = second_check_items.slice(0, -1);
     else absence_items = absence_items.slice(0, -1);
-    const candidate = pack(250);
-    if (Buffer.byteLength(JSON.stringify(candidate, null, 2) + '\n', 'utf8') <= MAX_QUEUE_BYTES) return candidate;
+    const candidate = pack(80, 0);
+    if (fits(candidate)) return candidate;
   }
-  return pack(200);
+  return pack(40, 0);
 }
 
 export function applyRecheckFile({

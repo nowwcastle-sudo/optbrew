@@ -3,6 +3,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+if (process.env.OPTBREW_DISABLE_HOOKS === '1') {
+  process.stdout.write('{}\n');
+  process.exit(0);
+}
+
 const SHELL_TOOLS = new Set(['run_command', 'Bash', 'PowerShell', 'shell', 'exec_command']);
 const WRITE_TOOLS = new Set([
   'write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content',
@@ -28,8 +33,6 @@ const allow = () => emit(isAgy && (event === 'PreToolUse' || event === 'Stop') ?
 const deny = reason => emit(isAgy ? { decision: 'deny', reason }
   : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 const blockStop = reason => emit(isAgy ? { decision: 'continue', reason } : { decision: 'block', reason });
-
-if (process.env.OPTBREW_DISABLE_HOOKS === '1') allow();
 
 const sid = String(payload.sessionId ?? payload.session_id ?? payload.conversation_id ?? 'default');
 const statePath = join(tmpdir(), 'optbrew-hook-' + createHash('sha256').update(sid).digest('hex').slice(0, 16) + '.json');

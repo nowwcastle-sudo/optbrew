@@ -659,11 +659,18 @@ export async function runAuditPipeline(options = {}) {
       plane2: report.planes?.plane2_semantic?.coverage ?? 0,
       plane3: report.planes?.plane3_field?.coverage ?? 0,
     };
-    const top_fixes = firstThree.slice(0, 3).map(problem => ({
-      check_id: problem.check_id,
-      severity: problem.severity,
-      pages: problem.affected_urls?.length ?? 1,
-    }));
+    const top_fixes = firstThree.slice(0, 3).map(problem => {
+      const file = problem.candidate_files?.[0];
+      const loc = file ? `${file.path}:${file.line}` : (problem.fix_spec?.layer ?? 'page');
+      const action = String(problem[lang === 'ko' ? 'summary_ko' : 'summary_en'] ?? problem.check_id).replace(/\s+/g, ' ').slice(0, 92);
+      const verify = problem.fix_spec?.verify_cmd ? `Verify: ${problem.fix_spec.verify_cmd}` : 'Verify: optbrew compare --before <prev> --after <next>';
+      return {
+        check_id: problem.check_id,
+        severity: problem.severity,
+        pages: problem.affected_urls?.length ?? 1,
+        craft_remediation: `Fix (${loc}): ${action}\n${verify}`,
+      };
+    });
     const queue_paths = {
       judge: receipt.judge_queue ?? null,
       recheck: receipt.recheck_queue ?? null,

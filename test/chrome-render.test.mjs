@@ -261,7 +261,8 @@ test('production Chrome render loads cross-origin passive CSS via LRU cache, blo
       pages: [pages[0]], scope, resolve, browser, maxRenderPages: 1, tabConcurrency: 1, timeoutMs: 15_000,
       blockThirdParty: true, transport: primaryTransport, passiveTransport,
     });
-    assert.equal(isolated.rendered[0].unloaded_styles, 1, '--block-third-party must block cross-origin CSS');
+    assert.equal(cssFetches, 1, '--block-third-party must not fetch cross-origin CSS');
+    assert.equal(isolated.rendered[0].unloaded_styles, 0, 'cross-origin (!inScope) CSS rejection must never leak into unloaded_styles');
   } finally {
     await browser.close();
   }

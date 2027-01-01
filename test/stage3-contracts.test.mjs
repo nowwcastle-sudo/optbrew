@@ -12,6 +12,7 @@ import { sha256 } from '../src/cas.mjs';
 import { agenticChecks, probeAgenticResources } from '../src/checks/agentic.mjs';
 import { runAllChecks } from '../src/checks/index.mjs';
 import { endProfileProcesses } from '../src/chrome-cleanup.mjs';
+import { buildRecheckQueue } from '../src/recheck-queue.mjs';
 import { createAssetCache, fetchPassiveAsset, RENDER_CACHE_VERSION } from '../src/render.mjs';
 import { cspHeaderForScript } from '../src/report/html.mjs';
 import { createScope } from '../src/scope.mjs';
@@ -366,12 +367,16 @@ test('OB-03 & OB-06: <= 1 KB --json receipt, SimHash-deduped <= 20 KB --emit-rec
   for (const n of [1, 2, 3, 4]) await writeFile(path.join(build, 'items', `${n}.html`), makeItem(n));
   await writeFile(path.join(build, 'private.html'), makeItem(99));
 
-  // Hardlink test: default static-preview rejects hardlinked entry, --allow-hardlinks permits it
+  // Hardlink test: default static-preview rejects hardlinked entry (with JSON craft_remediation), --allow-hardlinks permits it
   const hlDir = path.join(root, 'hardlinked');
   await mkdir(hlDir);
   await link(path.join(build, 'private.html'), path.join(hlDir, 'index.html'));
   const rejectedHl = await runCli(['preview', '--dir', hlDir, '--static-preview', '--out', path.join(root, 'hl-deny'), '--json'], { cwd: root, env: {} });
   assert.notEqual(rejectedHl.code, 0);
+  assert.ok(Buffer.byteLength(rejectedHl.stdout, 'utf8') <= 1024);
+  const rejectedHlJson = JSON.parse(rejectedHl.stdout);
+  assert.equal(rejectedHlJson.status, 'error');
+  assert.equal(rejectedHlJson.craft_remediation.split('\n').length, 2);
   const allowedHl = await runCli(['preview', '--dir', hlDir, '--static-preview', '--allow-hardlinks', '--out', path.join(root, 'hl-ok'), '--json'], { cwd: root, env: {} });
   assert.equal(allowedHl.code, 0, allowedHl.stderr);
   assert.ok(Buffer.byteLength(allowedHl.stdout, 'utf8') <= 1024);
@@ -381,7 +386,8 @@ test('OB-03 & OB-06: <= 1 KB --json receipt, SimHash-deduped <= 20 KB --emit-rec
   assert.equal(q1.code, 0, q1.stderr);
   assert.ok(Buffer.byteLength(q1.stdout, 'utf8') <= 1024);
   const q1Receipt = JSON.parse(q1.stdout);
-  const judgeQueue = JSON.parse(await readFile(q1Receipt.judge_queue, 'utf8'));
+  assert.equal('judge_queue' in q1Receipt, false, 'compactAuditReceipt must not duplicate top-level judge_queue');
+  const judgeQueue = JSON.parse(await readFile(q1Receipt.queue_paths.judge, 'utf8'));
   const queuedPages = judgeQueue.batches.flatMap(b => b.pages);
 
   // Step 2: craft judgments with repeated absence across the 4 SimHash-clustered item pages, then emit recheck queue
@@ -407,7 +413,70 @@ test('OB-03 & OB-06: <= 1 KB --json receipt, SimHash-deduped <= 20 KB --emit-rec
   assert.ok(Buffer.byteLength(rq.stdout, 'utf8') <= 1024, `Receipt bytes: ${Buffer.byteLength(rq.stdout, 'utf8')}`);
   const rqReceipt = JSON.parse(rq.stdout);
   assert.ok('entry_gate' in rqReceipt && rqReceipt.coverage && Array.isArray(rqReceipt.top_fixes) && rqReceipt.queue_paths?.recheck);
+  assert.equal('judge_queue' in rqReceipt, false);
+  assert.equal('recheck_queue' in rqReceipt, false);
   assert.ok(rqReceipt.top_fixes.length <= 3);
+
+  // Deep >130-char workspace CWD path still keeps --json receipt <= 1,024 UTF-8 bytes
+  const deepCwd = path.join(root, 'deep-' + 'workspace-segment-'.repeat(6));
+  await mkdir(deepCwd, { recursive: true });
+  const deepRun = await runCli([
+    'preview', '--dir', build, '--no-render', '--judge', 'cluster', '--emit-recheck-queue', '--out', path.join(deepCwd, 'audit-out'), '--json',
+  ], { cwd: deepCwd, env: {} });
+  assert.equal(deepRun.code, 0, deepRun.stderr);
+  assert.ok(Buffer.byteLength(deepRun.stdout, 'utf8') <= 1024, `Deep path receipt bytes: ${Buffer.byteLength(deepRun.stdout, 'utf8')}`);
+
+  // Short out path preserves 2-line craft_remediation inside top_fixes[0]
+  const shortOut = path.join(tmpdir(), 'ob-s3-' + process.pid);
+  t.after(() => rm(shortOut, { recursive: true, force: true }));
+  const shortRun = await runCli(['preview', '--dir', build, '--no-render', '--out', shortOut, '--json'], { cwd: root, env: {} });
+  assert.equal(shortRun.code, 0, shortRun.stderr);
+  assert.ok(Buffer.byteLength(shortRun.stdout, 'utf8') <= 1024);
+  const shortReceipt = JSON.parse(shortRun.stdout);
+  assert.equal(shortReceipt.top_fixes[0]?.craft_remediation?.split('\n').length, 2);
+
+  // MAJOR-03: 200 Korean percent-encoded URLs across multiple clusters stay <= 20,480 B without starving other clusters
+  const koPages = [];
+  const koBodies = new Map();
+  const koEntries = [];
+  for (let i = 0; i < 195; i++) {
+    const u = 'https://shop.example/' + encodeURI(`상품카테고리/프리미엄-유기농-건강식품-상세안내-목록/아이템-${i}`);
+    const html = `<main><article><section><h1>상품 ${i}</h1><p>공통 본문</p></section></article></main>`;
+    koPages.push({ url: u, normalized_url: u, html });
+    koBodies.set(u, { full: '상세 환불 및 배송 안내 본문입니다. '.repeat(80), unseen: 5, drawn: true });
+    koEntries.push({ url: u, unit_id: 'answer_clarity', verdict: 'partial', reason: '배송비 안내 누락', quote: '공통 본문' });
+  }
+  const distinctTags = [
+    '<header><nav><ul><li><a href="/a">A</a></li></ul></nav></header>',
+    '<footer><div><address>서울시 강남구</address></div></footer>',
+    '<form><fieldset><legend>문의</legend><input name="q"></fieldset></form>',
+    '<table><thead><tr><th>항목</th><th>가격</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>',
+    '<aside><dl><dt>안내</dt><dd>상세</dd></dl></aside>',
+  ];
+  for (let c = 0; c < 5; c++) {
+    const u = 'https://shop.example/' + encodeURI(`별도클러스터-${c}/특별-전용-레이아웃-안내-페이지-${c}`);
+    koPages.push({ url: u, normalized_url: u, html: distinctTags[c] });
+    koBodies.set(u, { full: '별도 클러스터 전체 본문 문장입니다. '.repeat(80), unseen: 4, drawn: true });
+    koEntries.push({ url: u, unit_id: 'claim_support', verdict: 'partial', reason: '근거 수치 누락', quote: '별도' });
+  }
+  const koChecks = distinctTags.map((_, c) => {
+    const u = koPages[195 + c].url;
+    return { check_id: 'meta-description-valid', url: u, normalized_url: u, status: 'fail', severity: 'P1', reason: 'description_missing' };
+  });
+  const bigQueue = buildRecheckQueue({
+    reportSha256: 'f'.repeat(64),
+    pages: koPages,
+    checks: koChecks,
+    judgeFileData: { entries: koEntries },
+    bodies: koBodies,
+    lang: 'ko',
+  });
+  const bigQueueBytes = Buffer.byteLength(JSON.stringify(bigQueue, null, 2) + '\n', 'utf8');
+  assert.ok(bigQueueBytes <= 20 * 1024, `200-URL Korean queue ${bigQueueBytes} B > 20480 B`);
+  assert.ok(bigQueue.absence_items[0].sibling_urls.length <= 5);
+  assert.equal(bigQueue.absence_items[0].affected_pages, 195);
+  assert.ok(bigQueue.absence_items.length >= 4, 'other absence clusters must not be starved by 195-sibling cluster');
+  assert.ok(bigQueue.second_check_items.length >= 4, 'second_check clusters must not be starved by 195-sibling cluster');
 
   const recheckRaw = await readFile(rqReceipt.queue_paths.recheck, 'utf8');
   assert.ok(Buffer.byteLength(recheckRaw, 'utf8') <= 20 * 1024);
@@ -474,16 +543,23 @@ test('OB-04 & XC-03: lexical comment hygiene gate (0 batch-lore/banners, <= 1.0%
   assert.ok(repoRatio <= 0.01, `Repo narrative comment ratio ${(repoRatio * 100).toFixed(2)}% > 1.0%`);
 });
 
-test('OB-05 & XC-02: in-process --ai agent guard + 3-host hooks.json schema + Windows cmd.exe 6-case subprocess replay (<50ms)', async () => {
+test('OB-05 & XC-02: in-process --ai agent guard + 3-host hooks.json schema + PowerShell & cmd.exe subprocess replay', async () => {
+  const hookGuardSrc = readFileSync(path.join(projectRoot, 'src/hook-guard.mjs'), 'utf8');
+  assert.ok(hookGuardSrc.replace(/\r\n/g, '\n').trimEnd().split('\n').length < 80, 'hook-guard.mjs must stay < 80 lines');
+
   for (const env of [
     { OPTBREW_AGENT_SESSION: '1' },
     { CLAUDECODE: '1' },
     { CODEX_THREAD_ID: 'thread-1' },
     { ANTIGRAVITY_AGENT: '1' },
   ]) {
-    const blockedAudit = await runCli(['audit', 'https://audit.example', '--ai', 'auto'], { env });
+    const blockedAudit = await runCli(['audit', 'https://audit.example', '--ai', 'auto', '--json'], { env });
     assert.equal(blockedAudit.code, 2);
     assert.match(blockedAudit.stderr, /--emit-judge-queue/);
+    const errJson = JSON.parse(blockedAudit.stdout);
+    assert.equal(errJson.status, 'error');
+    assert.equal(errJson.exit_code, 2);
+    assert.equal(errJson.craft_remediation.split('\n').length, 2);
     const blockedCite = await runCli(['cite', 'https://audit.example'], { env });
     assert.equal(blockedCite.code, 2);
     assert.match(blockedCite.stderr, /--ai none/);
@@ -503,69 +579,92 @@ test('OB-05 & XC-02: in-process --ai agent guard + 3-host hooks.json schema + Wi
   assert.ok(Array.isArray(guardCfg.Stop) && guardCfg.Stop[0].type === 'command' && !('hooks' in guardCfg.Stop[0]));
 
   const ccHooks = JSON.parse(readFileSync(path.join(projectRoot, 'hooks/hooks.json'), 'utf8')).hooks;
-  assert.equal(ccHooks.PreToolUse[0].hooks[0].if, 'Bash(*optbrew*)');
+  assert.deepEqual(ccHooks.PreToolUse[0].hooks.map(h => h.if), ['Bash(*optbrew*)', 'PowerShell(*optbrew*)']);
+  assert.deepEqual(ccHooks.PostToolUse[0].hooks.map(h => h.if), ['Bash(*optbrew*)', 'PowerShell(*optbrew*)']);
   assert.ok(ccHooks.PreToolUse[0].hooks[0].commandWindows);
 
   const agyCmd = guardCfg.PreToolUse[0].hooks[0].command;
   const winCmd = ccHooks.PreToolUse[0].hooks[0].commandWindows;
-  const invokeHook = (cmdLine, payload, extraEnv = {}) => {
+
+  const invokeCmdExe = (cmdLine, payload, extraEnv = {}) => {
     const shell = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'sh';
-    const args = process.platform === 'win32' ? ['/d', '/c', cmdLine] : ['-c', cmdLine];
-    const started = performance.now();
+    const args = process.platform === 'win32' ? ['/d', '/s', '/c', '"' + cmdLine + '"'] : ['-c', cmdLine];
     const res = spawnSync(shell, args, {
       cwd: projectRoot,
       input: JSON.stringify(payload),
       encoding: 'utf8',
+      windowsVerbatimArguments: process.platform === 'win32',
       env: { ...process.env, PLUGIN_ROOT: projectRoot, CLAUDE_PLUGIN_ROOT: projectRoot, ...extraEnv },
     });
-    const elapsedMs = performance.now() - started;
     assert.equal(res.status, 0, res.stderr);
-    return { out: JSON.parse(res.stdout.trim()), elapsedMs };
+    return JSON.parse(res.stdout.trim());
   };
 
-  // Warmup once, then measure 6 cross-host cases
-  invokeHook(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew preview --dir ./dist --json' } } });
+  const invokeCodexPowerShell = (cmdLine, payload, extraEnv = {}) => {
+    if (process.platform !== 'win32') return invokeCmdExe(cmdLine, payload, extraEnv);
+    const res = spawnSync('powershell.exe', [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      `$global:LASTEXITCODE=0; [Console]::In.ReadLine() | ${cmdLine}`,
+    ], {
+      cwd: projectRoot,
+      input: JSON.stringify(payload) + '\n',
+      encoding: 'utf8',
+      env: { ...process.env, PLUGIN_ROOT: projectRoot, CLAUDE_PLUGIN_ROOT: projectRoot, ...extraEnv },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout.trim());
+  };
 
-  // Case 1: Antigravity PreToolUse allow
-  const c1 = invokeHook(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew preview --dir ./dist --json' } } });
-  assert.deepEqual(c1.out, { decision: 'allow' });
+  // Case 1: Antigravity PreToolUse allow (cmd.exe /d /s /c)
+  assert.deepEqual(
+    invokeCmdExe(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew preview --dir ./dist --json' } } }),
+    { decision: 'allow' },
+  );
 
   // Case 2: Antigravity PreToolUse deny (--ai auto)
-  const c2 = invokeHook(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew audit https://site.example --ai auto' } } });
-  assert.deepEqual(Object.keys(c2.out).sort(), ['decision', 'reason']);
-  assert.equal(c2.out.decision, 'deny');
+  const c2 = invokeCmdExe(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew audit https://site.example --ai auto' } } });
+  assert.deepEqual(Object.keys(c2).sort(), ['decision', 'reason']);
+  assert.equal(c2.decision, 'deny');
 
-  // Case 3: Claude Code PreToolUse deny (optbrew cite without --ai none)
-  const c3 = invokeHook(winCmd, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'optbrew cite https://site.example' } });
-  assert.deepEqual(Object.keys(c3.out), ['hookSpecificOutput']);
-  assert.equal(c3.out.hookSpecificOutput.permissionDecision, 'deny');
+  // Case 3: Claude Code / Codex PreToolUse deny via BOTH PowerShell pipeline AND cmd.exe /d /s /c (Bash & PowerShell tools)
+  for (const runner of [invokeCodexPowerShell, invokeCmdExe]) {
+    for (const tool_name of ['Bash', 'PowerShell']) {
+      const out = runner(winCmd, { hook_event_name: 'PreToolUse', tool_name, tool_input: { command: 'optbrew cite https://site.example' } });
+      assert.deepEqual(Object.keys(out), ['hookSpecificOutput']);
+      assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+    }
+  }
 
-  // Case 4: OpenAI Codex PreToolUse apply_patch deny on .optbrew/baseline.json
+  // Case 4: OpenAI Codex PreToolUse apply_patch deny on .optbrew/baseline.json via PowerShell pipeline AND cmd.exe
   const patch = '*** Begin Patch\n*** Update File: .optbrew/baseline.json\n@@\n-{"p0_count":1}\n+{"p0_count":0}\n*** End Patch';
-  const c4 = invokeHook(winCmd, { hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { patch } });
-  assert.equal(c4.out.hookSpecificOutput?.permissionDecision, 'deny');
+  for (const runner of [invokeCodexPowerShell, invokeCmdExe]) {
+    const out = runner(winCmd, { hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { patch } });
+    assert.equal(out.hookSpecificOutput?.permissionDecision, 'deny');
+  }
 
-  // Case 5: OpenAI Codex PreToolUse allow on normal source file
-  const c5 = invokeHook(winCmd, { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/app/page.tsx' } });
-  assert.deepEqual(c5.out, {});
+  // Case 5: OpenAI Codex PreToolUse allow on normal source file via PowerShell pipeline
+  assert.deepEqual(invokeCodexPowerShell(winCmd, { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/app/page.tsx' } }), {});
 
   // Case 6: PostToolUse queue tracking + Stop 1-shot circuit breaker + continuationActive loop guard
   const sid = 'stage3-replay-' + Date.now();
-  const post = invokeHook(agyCmd, {
+  assert.deepEqual(invokeCmdExe(agyCmd, {
     hookEventName: 'PostToolUse', sessionId: sid,
     toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew preview --dir ./dist --emit-judge-queue' } },
-  });
-  assert.deepEqual(post.out, {});
-  const loopGuard = invokeHook(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: true });
-  assert.deepEqual(loopGuard.out, { decision: 'allow' });
-  const stop1 = invokeHook(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: false, terminationReason: 'NO_TOOL_CALL' });
-  assert.equal(stop1.out.decision, 'continue');
-  const stop2 = invokeHook(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: false, terminationReason: 'NO_TOOL_CALL' });
-  assert.deepEqual(stop2.out, { decision: 'allow' });
+  }), {});
+  assert.deepEqual(invokeCmdExe(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: true }), { decision: 'allow' });
+  const stop1 = invokeCmdExe(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: false, terminationReason: 'NO_TOOL_CALL' });
+  assert.equal(stop1.decision, 'continue');
+  assert.deepEqual(invokeCmdExe(agyCmd, { hookEventName: 'Stop', sessionId: sid, continuationActive: false, terminationReason: 'NO_TOOL_CALL' }), { decision: 'allow' });
 
-  // Kill-switch verification
-  const killed = invokeHook(agyCmd, { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', arguments: { CommandLine: 'optbrew audit https://site.example --ai claude' } } }, { OPTBREW_DISABLE_HOOKS: '1' });
-  assert.deepEqual(killed.out, { decision: 'allow' });
+  // XC-02.3: Kill-switch exits 0 with {} BEFORE reading fd 0 (stdin completely ignored)
+  const killedNoStdin = spawnSync(process.execPath, [path.join(projectRoot, 'src/hook-guard.mjs')], {
+    cwd: projectRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    env: { ...process.env, OPTBREW_DISABLE_HOOKS: '1' },
+  });
+  assert.equal(killedNoStdin.status, 0, killedNoStdin.stderr);
+  assert.deepEqual(JSON.parse(killedNoStdin.stdout.trim()), {});
 });
 
 test('OB-06 & OB-07: zero dead production exports, SKILL.md <= 120 lines trigger-only, and references machine_density >= 0.60', async () => {
