@@ -646,6 +646,27 @@ test('installer registers distinct paths, removes only owned targets, and preser
   await uninstall({ home });
 });
 
+test('installer accepts supported historical multi-digit versions and refuses future records', async t => {
+  const home = await fixture(t);
+  const bundleRoot = join(home, 'source');
+  await mkdir(bundleRoot);
+  await writeFile(join(bundleRoot, 'SKILL.md'), '# Optbrew');
+  const opts = { home, bundleRoot, agents: ['codex'] };
+  await install(opts);
+  const path = join(home, '.optbrew', 'installs', 'user', 'install-record.json');
+  const record = await json(path);
+  for (const version of ['1.2.2', '1.2.10', '1.3.0', VERSION]) {
+    await writeFile(path, JSON.stringify({ ...record, schema_version: version, release_version: version }));
+    assert.equal((await doctor(opts)).ok, true, version);
+  }
+  for (const version of ['1.2.1', '1.4.99', '1.99.0', '2.0.0', '1.02.10']) {
+    await writeFile(path, JSON.stringify({ ...record, schema_version: version, release_version: version }));
+    await assert.rejects(doctor(opts), /Invalid install record/, version);
+  }
+  await writeFile(path, JSON.stringify(record));
+  await uninstall(opts);
+});
+
 test('installer refuses linked ancestors and supports cross-platform project-scope lifecycle', async t => {
   const home = await fixture(t);
   const other = join(home, 'outside');
