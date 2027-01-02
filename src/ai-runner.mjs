@@ -134,7 +134,7 @@ export function runAiCommand(command, args, input, { env, cwd, timeoutMs = aiTim
 async function inTempDir(prefix, fn) {
   const cwd = await mkdtemp(join(tmpdir(), prefix));
   try { return await fn(cwd); }
-  finally { await rm(cwd, { recursive: true, force: true }); }
+  finally { await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 }
 
 const CODEX_DEVELOPER = 'This is a one-shot, read-only data task run by a script. Do not run commands, open files ' +
