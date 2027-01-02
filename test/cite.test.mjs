@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareCitations, judgeAnswer, parseNaverBriefing } from '../src/cite.mjs';
-import { askAnthropic, runCite } from '../src/cite-runner.mjs';
+import { askAnthropic, CITE_RUNNERS, CITE_TOOLS, pickCiteRunner, resolveSources, runCite } from '../src/cite-runner.mjs';
 
 test('a citation counts only for the site itself, and a name without a link is told apart', () => {
   const host = 'youthdc.com';
@@ -48,7 +48,7 @@ test('no questions written ends with the engine reason and --question, for every
   const { CiteError } = await import('../src/cite-runner.mjs');
   // As measured with claude on youthdc.com: web search found only a domain-sale listing and no questions came back.
   const empty = '{"questions":[],"note":"이 도메인은 판매 중이라는 목록만 찾았습니다."}';
-  for (const runner of ['claude', 'codex', 'agy', 'anthropic']) {
+  for (const runner of ['claude', 'codex', 'anthropic']) {
     const prompts = [];
     const ask = async prompt => { prompts.push(prompt); return { text: empty, sources: [] }; };
     await assert.rejects(runCite({ url: 'https://youthdc.com', runner, ask, count: 2, readSite: async () => '청춘 주야간보호 · 전주시 노인 돌봄' }),
@@ -72,32 +72,10 @@ test('Claude API sources are the pages the answer cites, not every search result
   assert.deepEqual(answer.sources, ['https://other.example/a']);
 });
 
-test('agy: answer links come from the text, and an empty answer is a failure, not "not cited"', async () => {
-  const { mkdtemp, writeFile, chmod, readFile, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { askEngine, parseAgyOutput } = await import('../src/cite-runner.mjs');
-  // agy 1.6.1 with a denied terminal tool: SUCCESS, exit 0, empty response.
-  assert.throws(() => parseAgyOutput('{"status":"SUCCESS","response":"","denied_actions":["run_command"]}'), /empty answer.*run_command/);
-  assert.throws(() => parseAgyOutput('{"status":"ERROR","error":"not signed in"}'), /not signed in/);
-  // agy 1.6.1 on a user PC: denied actions are objects with a display name.
-  assert.throws(() => parseAgyOutput('{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}'), /denied: Bash\)/);
-  // The fake agy below is a POSIX script; Windows starts agy through its own launcher.
-  if (process.platform === 'win32') return;
-  const dir = await mkdtemp(join(tmpdir(), 'fake-agy-'));
-  try {
-    const log = join(dir, 'log.json');
-    await writeFile(join(dir, 'agy'), `#!/usr/bin/env node
-require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));
-console.log(JSON.stringify({ conversation_id: 'c1', status: 'SUCCESS', response: '추천합니다.\\n\\n### 출처 URL\\n- https://a.com/menu', num_turns: 3 }));`);
-    await chmod(join(dir, 'agy'), 0o755);
-    const answer = await askEngine('agy', '전주 카페 추천해 줘', { env: { ...process.env, PATH: dir + ':' + process.env.PATH } });
-    assert.deepEqual(answer.sources, ['https://a.com/menu']);
-    assert.equal(answer.sources_from_text, true);
-    const args = JSON.parse(await readFile(log, 'utf8'));
-    assert.equal(args[0], '-p');
-    assert.match(args[1], /Do not run terminal commands/);
-  } finally { await rm(dir, { recursive: true, force: true }); }
+test('agy is removed from cite runners and tools', () => {
+  assert.equal(CITE_TOOLS.includes('agy'), false);
+  assert.equal(CITE_RUNNERS.includes('agy'), false);
+  assert.equal(pickCiteRunner('agy', {}), null);
 });
 
 test('an address written in the answer is not a citation, and unresolved redirect sources leave the answer undecided', async () => {
@@ -106,8 +84,8 @@ test('an address written in the answer is not a citation, and unresolved redirec
   // The answer writes the homepage address in its prose; its sources are other sites.
   const prose = judgeAnswer({ host, text: '더청춘(https://youthdc.com)에 문의하세요.\n\n### 출처\n- https://longtermcare.or.kr/x' });
   assert.deepEqual([prose.cited, prose.address_written, prose.other_sites], [false, true, ['longtermcare.or.kr']]);
-  // agy/Gemini sources come as Google redirect links: the Location header names the site, a domain label is the fallback,
-  // and a link with neither is counted as unresolved, so the answer is not judged "not cited".
+  // Grounding redirect sources go through vertexaisearch.cloud.google.com: the Location header names the site,
+  // a domain label is the fallback, and a link with neither is counted as unresolved.
   const redirect = n => 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R' + n;
   const text = '추천합니다.\n\n### 출처\n- [blog](' + redirect(1) + ')\n- [youthdc.com](' + redirect(2) + ')\n- [기사](' + redirect(3) + ')';
   const opened = [];
@@ -117,10 +95,60 @@ test('an address written in the answer is not a citation, and unresolved redirec
     return new Response(null, { status: 500 });
   };
   const ask = async () => ({ text, sources: [], sources_from_text: true });
-  const answer = await askEngine('agy', 'q', { ask, fetchImpl });
+  const answer = await askEngine('claude', 'q', { ask, fetchImpl });
   assert.deepEqual(answer.sources.sort(), ['https://blog.example/post', 'https://youthdc.com/']);
   assert.equal(answer.unresolved, 1);
   assert.ok(opened.every(([, mode]) => mode === 'manual'));
   const unsure = judgeAnswer({ host: 'other.example', text, sources: answer.sources, unresolved: answer.unresolved });
   assert.deepEqual([unsure.cited, unsure.unresolved_sources, unsure.other_sites.includes('vertexaisearch.cloud.google.com')], [false, 1, false]);
+});
+
+test('resolveSources blocks private and loopback SSRF targets directly and in redirect locations', async () => {
+  const redirect = n => 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R' + n;
+  const fetched = [];
+  const fetchImpl = async url => {
+    fetched.push(url);
+    if (url === redirect(1)) return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin' } });
+    if (url === redirect(2)) return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
+    return new Response(null, { status: 302, headers: { location: 'https://public.example/guide' } });
+  };
+  const result = await resolveSources(
+    ['http://127.0.0.1/secret', 'http://169.254.169.254/latest/meta-data/', redirect(1), redirect(2), redirect(3)],
+    '',
+    { fetchImpl },
+  );
+  assert.deepEqual(result.sources, ['https://public.example/guide']);
+  assert.equal(result.unresolved, 2);
+  assert.equal(fetched.some(url => url.includes('127.0.0.1') || url.includes('169.254.169.254')), false);
+});
+
+test('runCite runs questions with bounded concurrency of 3 while preserving row order and stopping on permanent failure', async () => {
+  let active = 0;
+  let peak = 0;
+  const questions = ['q1', 'q2', 'q3', 'q4', 'q5'];
+  const result = await runCite({
+    url: 'https://youthdc.com',
+    runner: 'claude',
+    questions,
+    ask: async prompt => {
+      active++;
+      peak = Math.max(peak, active);
+      const n = Number(prompt.slice(1));
+      await new Promise(resolve => setTimeout(resolve, (6 - n) * 10));
+      active--;
+      return { text: '답변 ' + prompt + '\nSOURCES:\nhttps://youthdc.com/' + n, sources: [] };
+    },
+  });
+  assert.equal(peak, 3);
+  assert.deepEqual(result.rows.map(row => row.question), questions);
+  assert.ok(result.rows.every(row => row.cited));
+
+  const perm = await runCite({
+    url: 'https://youthdc.com',
+    runner: 'claude',
+    concurrency: 1,
+    questions: ['q1', 'q2', 'q3'],
+    ask: async () => { throw new Error('claude exited with 1: Authentication error: not signed in'); },
+  });
+  assert.deepEqual(perm.rows.map(row => Boolean(row.not_asked)), [false, true, true]);
 });

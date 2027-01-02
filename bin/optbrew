@@ -1,3 +1,0 @@
-#!/bin/sh
-# Claude Code puts a plugin's bin/ on PATH; this lets the skill run `optbrew` by name.
-exec node "$(dirname "$0")/optbrew.mjs" "$@"

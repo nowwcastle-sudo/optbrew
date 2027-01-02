@@ -9,39 +9,35 @@ import test from 'node:test';
 import { buildCodexDirectory, directoryManifest } from '../scripts/build-codex-directory.mjs';
 import { buildRelease, projectRoot } from '../scripts/build-release.mjs';
 import { scanTrackedAndStaged } from '../scripts/scan-secrets.mjs';
-import { npmPack, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
+import { npmPack, readTarGzEntries, readZipEntries, releaseMetadataErrors, verifyRelease } from '../scripts/verify-release.mjs';
 
-const version = '1.3.0';
+const version = '1.4.1';
 const read = file => readFile(path.join(projectRoot, file), 'utf8');
 const run = (command, args) => spawnSync(command, args, { cwd: projectRoot, encoding: 'utf8' });
 
-function schemaPython() {
-  const preferred = 'D:/work/optbrew-venv/Scripts/python.exe';
-  const candidates = existsSync(preferred) ? [preferred, 'python'] : ['python'];
-  const failures = [];
-  for (const executable of candidates) {
-    const probe = run(executable, ['-c', 'import jsonschema']);
-    if (probe.status === 0) return executable;
-    failures.push(probe.error?.message ?? probe.stderr.trim());
+async function extractEntries(entries, destDir) {
+  for (const [name, data] of entries) {
+    const dest = path.join(destDir, name);
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, data);
   }
-  assert.fail('Python with jsonschema is required (requirements-dev.txt). ' + failures.join(' | '));
 }
 
-test('1.3.0 package, plugin, marketplace and skill metadata agree', async () => {
+test('1.4.1 package, plugin, marketplace and skill metadata agree', async () => {
   assert.equal(JSON.parse(await read('package.json')).version, version);
   assert.deepEqual(await releaseMetadataErrors(projectRoot, version), []);
   const marketplace = JSON.parse(await read('.agents/plugins/marketplace.json'));
-  assert.match(marketplace.interface?.description ?? '', /1\.3\.0.*readiness/);
+  assert.match(marketplace.interface?.description ?? '', /1\.4\.1.*readiness/);
 });
 
-test('portable manifests validate against the checked-in schema', () => {
-  const python = schemaPython();
-  for (const manifest of ['plugin.json', '.codex-plugin/plugin.json']) {
-    const result = run(python, ['scripts/validate-plugin.py', '--schema', 'docs/validation/plugin.schema.json',
-      '--manifest', manifest]);
-    assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
-    assert.equal(JSON.parse(result.stdout).status, 'valid', manifest);
-  }
+test('portable manifests validate against the Node schema validator', () => {
+  const result = run(process.execPath, ['scripts/validate-plugin.mjs']);
+  assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.status, 'valid');
+  assert.ok(parsed.checked.includes('plugin.json'));
+  assert.ok(parsed.checked.includes('.codex-plugin/plugin.json'));
+  assert.equal(parsed.checked.length, 6);
 });
 
 test('plugin directory ZIP stays inside the OpenAI listing limits and carries a runnable CLI', async t => {
@@ -56,29 +52,12 @@ test('plugin directory ZIP stays inside the OpenAI listing limits and carries a 
 
   const out = await mkdtemp(path.join(tmpdir(), 'optbrew-codex-directory-'));
   t.after(() => rm(out, { recursive: true, force: true }));
-  const built = await buildCodexDirectory({ outputDir: out, python: schemaPython() });
-  const unzip = run(schemaPython(), ['-c', 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', built.zip, out]);
-  assert.equal(unzip.status, 0, unzip.stderr);
+  const built = await buildCodexDirectory({ outputDir: out });
+  await extractEntries(readZipEntries(await readFile(built.zip)), out);
   const skill = path.join(out, 'optbrew', 'skills', 'optbrew');
   assert.ok(existsSync(path.join(skill, 'SKILL.md')) && existsSync(path.join(out, 'optbrew', listing.logo)));
   const cli = run(process.execPath, [path.join(skill, 'bin', 'optbrew.mjs'), '--version']);
   assert.match(cli.stdout, new RegExp(version.replaceAll('.', '\\.')), cli.stderr);
-});
-
-test('PowerShell installer uses the 1.3.0 JSON contract and rejects Windows project scope', async () => {
-  const installer = path.join(projectRoot, 'install.ps1');
-  const bytes = await readFile(installer);
-  assert.ok(bytes.every(byte => byte <= 0x7f), 'installer must be ASCII');
-  assert.notDeepEqual(bytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
-  const script = bytes.toString('ascii');
-  for (const token of ['optbrew@1.3.0', '$plan.targets', '$doctor.ok', '$doctor.runtime_ok']) assert.ok(script.includes(token), token);
-  assert.match(script, /if \(\$Scope -eq 'project' -and .*::Win32NT\) \{\s*throw /);
-  if (process.platform === 'win32') {
-    const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', installer, '-Scope', 'project']);
-    assert.equal(result.status, 1, result.error?.message);
-    assert.match(result.stderr, /Managed project scope is not supported on Windows/);
-  }
 });
 
 test('skill guide and notices ship without the legacy bundle', async () => {
@@ -98,16 +77,15 @@ test('secret scan finds no secrets in index or working tree', async () => {
 });
 
 test('release ZIP is deterministic and both archives match checkout bytes', async () => {
-  const python = schemaPython();
   const outputDir = await mkdtemp(path.join(tmpdir(), 'optbrew-release-'));
   try {
-    const first = await buildRelease({ outputDir, python });
-    const second = await buildRelease({ outputDir, python });
+    const first = await buildRelease({ outputDir });
+    const second = await buildRelease({ outputDir });
     assert.equal(first.version, version);
     assert.deepEqual(second, first);
     const archive = npmPack(projectRoot, ['--pack-destination', outputDir]);
-    assert.equal(archive.filename, 'optbrew-1.3.0.tgz');
-    const result = await verifyRelease({ dist: outputDir, python });
+    assert.equal(archive.filename, 'optbrew-1.4.1.tgz');
+    const result = await verifyRelease({ dist: outputDir });
     assert.equal(result.status, 'valid', JSON.stringify(result.errors));
     assert.equal(result.checked_files, first.file_count + archive.files.length);
     assert.equal(result.artifact_hashes.skill_zip, first.hashes.skill_zip);
@@ -117,13 +95,12 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
     const skillSource=path.join(projectRoot,'skills','optbrew');
     const requiredSkillFiles=await walkFiles(skillSource);
     for (const [kind, filename, extractedRoot] of [
-      ['zip', 'optbrew-1.3.0.zip', 'optbrew'], ['tar', archive.filename, 'package'],
+      ['zip', 'optbrew-1.4.1.zip', 'optbrew'], ['tar', archive.filename, 'package'],
     ]) {
       const extract = path.join(outputDir, kind);
       await mkdir(extract);
-      const unpack = run(python, kind === 'zip' ? ['-m', 'zipfile', '-e', path.join(outputDir, filename), extract]
-        : ['-m', 'tarfile', '-e', path.join(outputDir, filename), extract]);
-      assert.equal(unpack.status,0,unpack.stderr);
+      const archiveBytes = await readFile(path.join(outputDir, filename));
+      await extractEntries(kind === 'zip' ? readZipEntries(archiveBytes) : readTarGzEntries(archiveBytes), extract);
       const source = path.join(extract, extractedRoot);
       const cli = path.join(source, 'bin', 'optbrew.mjs');
       const unexpected = path.join(source, 'unrelated.private.txt');
@@ -159,7 +136,7 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
           for(const file of requiredSkillFiles) assert.deepEqual(await readFile(path.join(target.path,path.relative(skillSource,file))),await readFile(file));
           const versionResult=run(process.execPath,[path.join(target.path,'bin','optbrew.mjs'),'--version']);
           assert.equal(versionResult.status,0,versionResult.stderr);
-          assert.match(versionResult.stdout,/1\.3\.0/);
+          assert.match(versionResult.stdout,/1\.4\.1/);
         }
         call=invoke('uninstall','--agents','codex,claude-code');
         assert.equal(call.status,0,call.stderr);
@@ -186,6 +163,26 @@ test('release ZIP is deterministic and both archives match checkout bytes', asyn
       }
       const oldDoctor=run(process.execPath,[cli,'doctor','--agents','codex','--home',oldHome,'--json']);
       assert.equal(JSON.parse(oldDoctor.stdout).runtime_ok,false);
+      // Prior 1.3.0 / 1.4.0 managed install records must remain inspectable and removable.
+      for (const priorVer of ['1.3.0', '1.4.0']) {
+        const priorHome = path.join(outputDir, kind + '-prior-' + priorVer);
+        const priorManaged = path.join(priorHome, '.optbrew', 'installs', 'user');
+        const priorBundle = path.join(priorManaged, 'bundle');
+        const priorTarget = path.join(priorHome, '.agents', 'skills', 'optbrew');
+        await mkdir(priorBundle, { recursive: true });
+        await writeFile(path.join(priorBundle, 'SKILL.md'), '# Prior ' + priorVer);
+        await mkdir(path.dirname(priorTarget), { recursive: true });
+        await symlink(priorBundle, priorTarget, process.platform === 'win32' ? 'junction' : 'dir');
+        await writeFile(path.join(priorManaged, 'install-record.json'), JSON.stringify({
+          schema_version: priorVer, release_version: priorVer, scope: 'user', scope_root: priorHome,
+          targets: [{ agent: 'codex', path: priorTarget, strategy: 'link' }],
+        }));
+        const priorDoc = run(process.execPath, [cli, 'doctor', '--agents', 'codex', '--home', priorHome, '--json']);
+        assert.equal(priorDoc.status, 0, priorDoc.stderr);
+        const priorUninst = run(process.execPath, [cli, 'uninstall', '--agents', 'codex', '--home', priorHome, '--json']);
+        assert.equal(priorUninst.status, 0, priorUninst.stderr);
+        assert.equal(existsSync(priorTarget), false);
+      }
       // A linked documentation subtree must fail even on preflight. Use a
       // junction on Windows so the test does not demand symlink privileges.
       const refs=path.join(skillRoot,'references'), moved=refs+'-fixture';
@@ -309,7 +306,7 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
 
   const servedManifest = JSON.parse(await read('skills/.claude-plugin/plugin.json'));
   assert.equal(servedManifest.version, version);
-  assert.equal(servedManifest.license, 'MIT');
+  assert.equal(servedManifest.license, 'MIT-NC');
   for (const key of ['description', 'author', 'homepage', 'repository', 'documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
     assert.ok(servedManifest[key], `skills/.claude-plugin/plugin.json missing ${key}`);
   }
@@ -317,12 +314,11 @@ test('Claude plugin directory bundle meets allowlist, compliance, and icon rules
     assert.ok(!(omitted in servedManifest), `skills/.claude-plugin/plugin.json must not declare ${omitted}`);
   }
 
-  const skillsIcon = await readFile(path.join(projectRoot, 'skills/.claude-plugin/icon.png'));
-  // The directory copy keeps the exact bytes of the live 1.2.3 icon: a replaced image can be refused in review.
-  // The root icon (other hosts) may differ.
-  assert.deepEqual([...skillsIcon.subarray(1, 4)], [0x50, 0x4e, 0x47], 'icon must be PNG');
-  const [width, height] = [skillsIcon.readUInt32BE(16), skillsIcon.readUInt32BE(20)];
+  const rootIcon = await readFile(path.join(projectRoot, '.claude-plugin/icon.png'));
+  assert.deepEqual([...rootIcon.subarray(1, 4)], [0x50, 0x4e, 0x47], 'icon must be PNG');
+  const [width, height] = [rootIcon.readUInt32BE(16), rootIcon.readUInt32BE(20)];
   assert.equal(width, height, 'icon must be square');
   assert.ok(width >= 512 && width <= 2048, `icon dimensions out of range: ${width}x${height}`);
-  assert.ok(skillsIcon.length < 2 * 1024 * 1024, 'icon must be under 2 MB');
+  assert.ok(rootIcon.length < 2 * 1024 * 1024, 'icon must be under 2 MB');
+  assert.equal(existsSync(path.join(projectRoot, 'skills/.claude-plugin/icon.png')), false);
 });

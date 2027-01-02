@@ -28,4 +28,4 @@ Managed `--scope project` fails immediately on Windows. Use user scope or
 the host's own project installation. On POSIX, include `--project <dir>` for
 each project-scope command. The installer checks path ancestry and ownership.
 
-See [agent installation](../AGENT_INSTALL.md) for pinned npm and PowerShell commands.
+See [agent installation](../AGENT_INSTALL.md) for pinned npm commands.

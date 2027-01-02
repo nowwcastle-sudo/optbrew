@@ -1,28 +1,11 @@
-// A second look at "missing" findings. The AI reads each page without the lines repeated across the site (menus,
-// footers), so a page whose answer is one of those lines looks like it has none. gukdaesign, 17th batch: the same
-// answer paragraph sat on every product page, was taken out as boilerplate, and the AI said "no answer" 45 times.
-// designpine, 21st batch: a page left undrawn sent the AI its HTML, whose article sat only in <noscript>, and the AI
-// said "no answer" 25 times. So a missing, unsupported or unsourced finding stands only on the page as drawn:
-//   0. a page that was never drawn (the pipeline draws it after the review; drawing failed or was off) cannot show
-//      what a visitor sees, so its finding goes to the check-by-eye list instead of the report;
-//   1. on a drawn page holding lines the AI never saw (taken out, or the page was drawn after the AI read its HTML),
-//      the AI reads the page in full again (see fullBodies in judge.mjs);
-//   2. when the same kind of finding repeats on several pages of one site, which points at how the pages were read
-//      before it points at the site.
-// The AI gets each finding and the page's full text. still keeps the finding; answered drops it, with the sentence that
-// answers, which must be on the page; anything else (unsure, no reply, an error) leaves it unknown, not reported.
 import { randomBytes } from 'node:crypto';
 import { askRunner } from './judge-runner.mjs';
 import { redact } from './ai-failure.mjs';
 import { plainQuote } from './judge.mjs';
 
-export const RECHECK_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'source_transparency']);
-// A freshness finding that one line of the site disagrees with another ("8 kinds", yet the list shows 7) holds only if both
-// were read: a list the AI saw in part looks like a smaller list. signmet, 22nd batch: an undrawn page sent seven of its
-// eight product cards (a script adds the eighth). A date that has passed, or a clash with the owner's facts, is in the
-// quoted sentence itself and needs no second look.
+const RECHECK_UNITS = Object.freeze(['answer_clarity', 'claim_support', 'source_transparency']);
 const PARTIAL_READ_BASES = Object.freeze(['contradicts_site']);
-export const REPEAT_PAGES = 3;
+const REPEAT_PAGES = 3;
 const PAGES_PER_ASK = 3;
 const CONCURRENCY = 3;
 const TEXT_CHARS = 12000;
@@ -42,14 +25,10 @@ const SYSTEM = 'An earlier review read a shortened copy of each page below: line
 export const absent = entry => (RECHECK_UNITS.includes(entry?.unit_id) ||
   (entry?.unit_id === 'freshness_truth' && PARTIAL_READ_BASES.includes(entry.basis))) && (entry.verdict === 'fail' || entry.verdict === 'partial');
 
-// An "I cannot tell" the AI gave from the shortened copy, in its own words (not a skip code such as absence_unverified):
-// mujupension (24th batch) had the room's details in lines taken out as repeated, and the AI said it could not tell.
-// On a page with such lines the full text can settle it, so it gets the same second look.
 const SKIP_CODE = /^[a-z][a-z0-9_]*$/;
 export const undecided = entry => RECHECK_UNITS.includes(entry?.unit_id) && entry.verdict === 'unknown' &&
   typeof entry.reason === 'string' && Boolean(entry.reason.trim()) && !SKIP_CODE.test(entry.reason.trim());
 
-// Which findings get the second look, grouped by page.
 export function recheckPlan(entries = [], bodies = new Map()) {
   const pagesByUnit = new Map();
   for (const entry of entries.filter(absent)) {
@@ -88,8 +67,6 @@ function parse(text) {
   try { return JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1))?.entries ?? []; } catch { return []; }
 }
 
-// Changes judgeFileData.entries in place and sets recheck_utf8 on the queue pages it read again.
-// Findings on pages with no drawing: what a visitor sees there was never read.
 export function undrawnAbsences(entries = [], bodies = new Map()) {
   return entries.filter(entry => absent(entry) && !bodies.get(entry.url)?.drawn);
 }
@@ -130,14 +107,11 @@ export async function recheckAbsences({ judgeFileData, queue, bodies, runner, en
           const before = { verdict: entry.verdict, quote: entry.quote, reason: entry.reason };
           const reasonOf = () => typeof answer?.why === 'string' && answer.why.trim() ? answer.why.trim().slice(0, 300) : null;
           if (why === 'undecided_on_short_copy' && answer?.verdict === 'still' && reasonOf() && quote) {
-            // The full text settles what the shortened copy could not: it is missing. The reason and the sentence it
-            // belongs with are the second look's, read from the full text.
             Object.assign(entry, { verdict: 'partial', quote, reason: reasonOf(), undecided_reason: before.reason });
             receipt.still++;
           } else if (why === 'undecided_on_short_copy' && !(answer?.verdict === 'answered' && quote)) {
             receipt.unverified++;
           } else if (answer?.verdict === 'still') {
-            // The second look read the whole page: its reason replaces the first one, which spoke of the shortened copy.
             if (reasonOf()) Object.assign(entry, { reason: reasonOf(), first_reason: before.reason ?? null });
             receipt.still++;
           } else if (answer?.verdict === 'answered' && quote) {

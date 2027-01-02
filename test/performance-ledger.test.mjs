@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildMetricLedger, comparableMetricWindows } from '../src/performance/ledger.mjs';
+import { buildMetricLedger, comparableMetricWindows, importAggregateMetrics } from '../src/performance/ledger.mjs';
 
 const base = {
   provider: 'google-search-console', account: 'owner-1', asset: 'demo-site',
@@ -51,4 +51,13 @@ test('raw customer fields and invalid dates are refused; ads clicks cannot be re
   assert.throws(() => buildMetricLedger([row({ raw_input: 'private mock text' })]), /Unexpected/);
   assert.throws(() => buildMetricLedger([row({ start: '2026-02-30' })]), /date/);
   assert.throws(() => buildMetricLedger([row({ metric: 'first_visits_confirmed' })]), /provider/);
+});
+
+test('importAggregateMetrics assigns operator_file provenance and validates schema', () => {
+  const { source: _ignored, ...withoutSource } = base;
+  const rows = importAggregateMetrics(JSON.stringify({ version: 1, rows: [withoutSource] }));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, 'operator_file');
+  assert.throws(() => importAggregateMetrics(JSON.stringify({ version: 1, rows: [base] })), /assigned at import/);
+  assert.throws(() => importAggregateMetrics(JSON.stringify({ version: 2, rows: [] })), /schema/);
 });

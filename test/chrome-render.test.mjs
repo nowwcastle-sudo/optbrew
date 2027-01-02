@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import { jsonLdBlocks, metaTags } from '../src/html.mjs';
-import { removeProfile, renderPages } from '../src/render.mjs';
+import { createRenderBrowser, removeProfile, RENDER_CACHE_VERSION, renderPages } from '../src/render.mjs';
 import { createScope } from '../src/scope.mjs';
 
 const article = { '@context': 'https://schema.org', '@type': 'Article', headline: 'Rendered Title' };
@@ -146,5 +146,124 @@ test('a heading that fades in becomes the largest content; a lazy picture withou
     assert.equal(byUrl.get(urls[1])?.lcp_element?.tag, 'img');
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  }
+});
+
+test('createRenderBrowser shares one Chrome session across multiple renderPages calls and enforces RENDER_CACHE_VERSION', { timeout: 60_000 }, async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createCas, sha256 } = await import('../src/cas.mjs');
+  const pageHtml = '<!doctype html><html lang="en"><head><title>Shared</title></head><body><h1>Shared Browser</h1></body></html>';
+  let fetches = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/a' || request.url === '/b') fetches++;
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pageHtml);
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  await once(server, 'listening');
+
+  const cacheDir = await mkdtemp(join(tmpdir(), 'optbrew-render-cas-'));
+  t.after(() => rm(cacheDir, { recursive: true, force: true }));
+  const cas = createCas({ cacheDir });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const urlA = base + '/a';
+  const urlB = base + '/b';
+  const hash = sha256(pageHtml);
+  // Legacy record missing render_schema must be ignored and re-rendered.
+  await cas.putRender({ decoded_sha256: hash, url: urlA, password_inputs: 0, broken_images: [], rendered_text: 'Legacy' });
+
+  const scope = createScope('preview', { targetUrl: base + '/' });
+  const browser = createRenderBrowser({ timeoutMs: 15_000 });
+  try {
+    const first = await renderPages({ pages: [{ url: urlA, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(first.available, true);
+    assert.equal(first.rendered[0].render_schema, RENDER_CACHE_VERSION);
+    assert.equal(first.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 1);
+
+    const second = await renderPages({ pages: [{ url: urlB, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(second.available, true);
+    assert.equal(second.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 2);
+
+    const cached = await renderPages({ pages: [{ url: urlA, html: pageHtml, decoded_sha256: hash }], scope, cas, browser, maxRenderPages: 1, timeoutMs: 15_000 });
+    assert.equal(cached.available, true);
+    assert.equal(cached.rendered[0].rendered_text.trim(), 'Shared Browser');
+    assert.equal(fetches, 2);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('production Chrome render loads cross-origin passive CSS via LRU cache, blocks internal SSRF with zero brokenImages/console_errors oracle, and honors blockThirdParty', { timeout: 60_000 }, async () => {
+  const mkDoc = title => `<!doctype html><html lang="ko"><head><title>${title}</title>` +
+    '<link rel="stylesheet" href="https://cdn.example/pretendard.css">' +
+    '<script src="https://cdn.example/tracker.js"></script></head><body>' +
+    `<h1>${title}</h1>` +
+    '<img src="http://127.0.0.1:9/internal-probe.png" alt="probe1">' +
+    '<img src="http://169.254.169.254/latest/meta-data/iam.png" alt="probe2">' +
+    '<img src="https://evil-cdn.example/rebind.png" alt="probe3"></body></html>';
+
+  let cssFetches = 0;
+  let trackerFetches = 0;
+  const resolve = async host => [{
+    address: host === 'evil-cdn.example' ? '10.0.0.42' : '93.184.216.34',
+    family: 4,
+  }];
+  const primaryTransport = {
+    kind: 'direct', timeoutMs: 5000, maxRedirects: 2,
+    async request(url) {
+      const doc = url.pathname === '/two' ? mkDoc('Tab Two') : mkDoc('Tab One');
+      return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from(doc), decoded_encoding: true };
+    },
+  };
+  const passiveTransport = {
+    kind: 'direct', timeoutMs: 4000, maxRedirects: 0,
+    async request(url) {
+      if (url.pathname.endsWith('.js')) trackerFetches++;
+      if (url.pathname === '/pretendard.css') {
+        cssFetches++;
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/css; charset=utf-8', 'set-cookie': 'cdn=1' },
+          body: Buffer.from('h1 { font-size: 48px; color: rgb(11, 92, 144); }'),
+          decoded_encoding: true,
+        };
+      }
+      return { status: 404, headers: { 'content-type': 'text/plain' }, body: Buffer.alloc(0), decoded_encoding: true };
+    },
+  };
+
+  const scope = createScope('production', { targetUrl: 'https://brand.example/' });
+  const pages = [
+    { url: 'https://brand.example/', html: mkDoc('Tab One') },
+    { url: 'https://brand.example/two', html: mkDoc('Tab Two') },
+  ];
+  const browser = createRenderBrowser({ timeoutMs: 15_000 });
+  try {
+    const allowed = await renderPages({
+      pages, scope, resolve, browser, maxRenderPages: 2, tabConcurrency: 1, timeoutMs: 15_000,
+      transport: primaryTransport, passiveTransport,
+    });
+    assert.equal(allowed.available, true);
+    assert.equal(allowed.rendered.length, 2);
+    assert.equal(cssFetches, 1, 'second tab must reuse in-memory 64 MB LRU cache');
+    assert.equal(trackerFetches, 0, 'cross-origin Script must stay air-gapped');
+    for (const rec of allowed.rendered) {
+      assert.equal(rec.unloaded_styles, 0);
+      assert.deepEqual(rec.broken_images, [], 'cross-origin SSRF failures must never enter brokenImages');
+      assert.deepEqual(rec.console_errors, [], 'cross-origin SSRF failures must never enter console_errors');
+    }
+
+    const isolated = await renderPages({
+      pages: [pages[0]], scope, resolve, browser, maxRenderPages: 1, tabConcurrency: 1, timeoutMs: 15_000,
+      blockThirdParty: true, transport: primaryTransport, passiveTransport,
+    });
+    assert.equal(cssFetches, 1, '--block-third-party must not fetch cross-origin CSS');
+    assert.equal(isolated.rendered[0].unloaded_styles, 0, 'cross-origin (!inScope) CSS rejection must never leak into unloaded_styles');
+  } finally {
+    await browser.close();
   }
 });

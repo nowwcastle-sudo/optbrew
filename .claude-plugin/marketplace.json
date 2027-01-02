@@ -1,6 +1,15 @@
 {
   "name": "optbrew",
-  "description": "optbrew 1.3.0 — Website readiness, customer journeys, and performance audit CLI and skill",
-  "owner": { "name": "nowwcastle-sudo", "url": "https://github.com/nowwcastle-sudo" },
-  "plugins": [{ "name": "optbrew", "source": "./", "description": "Website readiness, customer journeys, and performance audit CLI and skill" }]
+  "description": "optbrew 1.4.1 — Website readiness, customer journeys, and performance audit CLI and skill",
+  "owner": {
+    "name": "nowwcastle-sudo",
+    "url": "https://github.com/nowwcastle-sudo"
+  },
+  "plugins": [
+    {
+      "name": "optbrew",
+      "source": "./",
+      "description": "Website readiness, customer journeys, and performance audit CLI and skill"
+    }
+  ]
 }

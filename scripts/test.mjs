@@ -1,4 +1,3 @@
-// Runs the test suite: Chrome test files one at a time after all other files.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';

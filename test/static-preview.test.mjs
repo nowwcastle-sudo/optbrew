@@ -67,12 +67,12 @@ test('static pipeline never calls sockets, network, DNS, browser field data', as
     assert.equal(report.render.reason,'static_preview_no_render');
     assert.ok(report.clusters.some(row=>row.check_id==='internal-links-healthy'));
     assert.ok(!report.comparison_measured.some(row=>row.endsWith('|http-status-ok')));
+    assert.equal(first.reports.evidence, undefined);
     assert.match(await readFile(first.reports.html,'utf8'),/Static file audit: no HTTP/);
-    assert.match(await readFile(first.reports.evidence,'utf8'),/Static files only/);
     assert.equal(report.target.url, 'https://static-preview.invalid/');
     assert.ok(report.pages.every(page => page.url.startsWith('https://static-preview.invalid/')));
     assert.ok(!JSON.stringify(report).includes('http://127.0.0.1:'));
-    for (const path of [first.reports.html,first.reports.md,first.reports.evidence]) {
+    for (const path of [first.reports.html,first.reports.md]) {
       assert.ok(!(await readFile(path,'utf8')).includes('http://127.0.0.1:'));
     }
     await assert.rejects(access(join(dir,'.optbrew')), /ENOENT/);
@@ -140,14 +140,12 @@ test('static directory routes resolve relative links and distinguish local absen
     assert.ok(links.evidence.issues.some(i=>i.reason==='malformed_link'));
     const result=await runAuditPipeline({mode:'preview',dir:build,staticPreview:true,cwd:dir,lang:'en'});
     const report=JSON.parse(await readFile(result.reports.json,'utf8'));
-    const find=(id)=>report.diagnostic_evidence.observations.filter(row=>row.check_id===id);
-    assert.ok(find('internal-links-healthy').some(row=>row.status==='confirmed_issue'));
-    assert.ok(find('index-meta-noindex').some(row=>row.status==='unknown' && row.reason==='static_noindex_intent_unverified'));
+    const find=(id)=>report.comparison_observations.filter(row=>row.check_id===id);
+    assert.ok(find('internal-links-healthy').some(row=>row.status==='fail'));
+    assert.ok(find('index-meta-noindex').some(row=>row.status==='unknown'));
     assert.ok(!report.clusters.some(row=>row.check_id==='index-meta-noindex'));
-    assert.ok(find('sitemap-url-coverage').every(row=>row.status==='unknown'));
-    assert.ok(find('engine-index-status').every(row=>row.status==='unknown'));
-    assert.ok(!find('robots-allow-google').some(row=>row.status==='confirmed_issue'));
-    assert.ok(!find('robots-has-sitemap').some(row=>row.status==='confirmed_issue'));
+    assert.ok(!find('robots-allow-google').some(row=>row.status==='fail'));
+    assert.ok(!find('robots-has-sitemap').some(row=>row.status==='fail'));
     await assert.rejects(access(join(dir,'.optbrew')),/ENOENT/);
   } finally { await rm(dir,{recursive:true,force:true}); }
 });
@@ -186,4 +184,31 @@ test('HTTP preview denies sensitive file names and hardlinks without serving SPA
     }
     assert.equal((await fetch(server.url+'/')).status,200);
   } finally { await server?.close();await rm(dir,{recursive:true,force:true}); }
+});
+
+test('zero-config preview resolves .sitebrew/static-preview and out/ and exempts staticPreview from https-secure P1', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'static-preview-zeroconfig-'));
+  try {
+    const project = join(dir, 'sitebrew-app');
+    const staticDir = join(project, '.sitebrew', 'static-preview');
+    await mkdir(staticDir, { recursive: true });
+    const cleanHtml = '<html lang="en"><head><title>Solbit Clinic</title><meta name="description" content="Trusted neighborhood clinic in Seoul."><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Solbit Clinic</h1></body></html>';
+    await writeFile(join(staticDir, 'index.html'), cleanHtml);
+
+    const staticRun = await runAuditPipeline({ mode: 'preview', dir: project, staticPreview: true, cwd: dir, lang: 'en' });
+    const staticReport = JSON.parse(await readFile(staticRun.reports.json, 'utf8'));
+    assert.equal(staticReport.p0_fail_count, 0);
+    assert.equal(staticReport.p1_fail_count, 0);
+    assert.ok(!staticReport.comparison_measured.some(row => row.endsWith('|https-secure')));
+    assert.equal(staticReport.comparison_observations.find(row => row.check_id === 'https-secure')?.status, 'unknown');
+
+    // out/ takes precedence over .sitebrew/static-preview/ when both exist.
+    const outDir = join(project, 'out');
+    await mkdir(outDir, { recursive: true });
+    await writeFile(join(outDir, 'index.html'), cleanHtml.replace('Solbit Clinic', 'Built Out Clinic'));
+    const outRun = await runAuditPipeline({ mode: 'preview', dir: project, staticPreview: true, cwd: dir, lang: 'en' });
+    const outReport = JSON.parse(await readFile(outRun.reports.json, 'utf8'));
+    assert.equal(outReport.pages[0].previews.google_serp.title, 'Built Out Clinic');
+    assert.equal(outReport.p1_fail_count, 0);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -2,15 +2,12 @@ import { normalizeUrl } from '../crawl.mjs';
 import { alternateLinks, anchorTexts, headingOutline, headingSkip, htmlForms, jsonLdBlocks, metaTags, titleText, visibleText } from '../html.mjs';
 import { addressText, entityType, normalizeFact, phonePattern, schemaNodes, visibleFacts } from './facts-sieve.mjs';
 import { isHtml, pageIndex, pageUrl, result, safeUrl } from './crawl-index.mjs';
-import { documentKeys } from './same-document.mjs';
+import { documentKeys, queryName } from './same-document.mjs';
 import { seenOf } from '../page-text.mjs';
 
-const queryName = /^(?:q|s|query|search|search[-_]?term|keyword|keywords|검색어)$/i;
 const inquiry = /(?:\b(?:contact(?:[-_ ]us)?|inquir(?:y|ies)|enquir(?:y|ies)|request[-_ ](?:a[-_ ])?quote|book[-_ ]now)\b|문의|상담|예약)/i;
 const bookingHost = /^(?:[\w-]+\.)*(?:calendly\.com|cal\.com|wa\.me|pf\.kakao\.com|open\.kakao\.com|talk\.kakao\.com|channel\.kakao\.com|booking\.naver\.com|talk\.naver\.com)$/i;
 
-// Which ways to reach the business a page offers: a phone link or number, an inquiry/booking link, a form.
-// The terminal reports these for every audit, because "can a customer get in touch" is what owners ask first.
 export function contactSignals(html, url) {
   const kinds = new Set();
   if (visibleText(html).match(phonePattern)) kinds.add('phone');
@@ -29,7 +26,6 @@ export function contactSignals(html, url) {
   return kinds;
 }
 
-// A path that looks like the page customers use to ask, book or order.
 export const contactPathPattern = inquiry;
 
 function hasConversionRoute(html, url) {
@@ -69,8 +65,6 @@ export function validLanguage(tag) {
 function repeatedWord(title) {
   const words = new Map();
   for (const word of title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
-    // Numbers are figures, not keywords: 「1:1·2:1 수업」 names two class sizes.
-    // A single letter is a code's prefix (the D of visa types D-2·D-4·D-10), not a keyword.
     if (!/\p{L}/u.test(word) || [...word].length < 2) continue;
     const count = (words.get(word) ?? 0) + 1;
     if (count >= 3) return word;
@@ -79,8 +73,6 @@ function repeatedWord(title) {
   return null;
 }
 
-// "블루타이어" and "(주)블루타이어 본사" name one business: a name matches when one contains the other without spaces,
-// or most words of the shorter name appear in the longer.
 function sameName(a, b) {
   const x = a.replaceAll(' ', ''), y = b.replaceAll(' ', '');
   if (!x || !y) return false;
@@ -96,14 +88,11 @@ function shownStreet(address, compactText) {
   return value.length >= 4 && compactText.includes(value);
 }
 
-// One address written two ways: 「경기도 고양시 덕양구 화정로 53-1, 501호」 in the code and 「경기 고양시 덕양구 화정로
-// 53-1 (화정동) 501호」 on the page (sumteo, 21st batch). The dong name in brackets, the postal code, the country and the
-// long or short province name are left out before the two are compared.
 const PROVINCES = [['서울특별시', '서울'], ['부산광역시', '부산'], ['대구광역시', '대구'], ['인천광역시', '인천'], ['광주광역시', '광주'],
   ['대전광역시', '대전'], ['울산광역시', '울산'], ['세종특별자치시', '세종'], ['경기도', '경기'], ['강원특별자치도', '강원'], ['강원도', '강원'],
   ['충청북도', '충북'], ['충청남도', '충남'], ['전북특별자치도', '전북'], ['전라북도', '전북'], ['전라남도', '전남'], ['경상북도', '경북'],
   ['경상남도', '경남'], ['제주특별자치도', '제주']];
-export function addressCore(value) {
+function addressCore(value) {
   let text = String(value ?? '').normalize('NFKC').replace(/\([^)]*\)/gu, ' ').replace(/\b\d{5}\b/gu, ' ')
     .replace(/대한민국|\bkorea\b|\bkr\b/giu, ' ');
   for (const [long, short] of PROVINCES) text = text.replaceAll(long, short);
@@ -118,8 +107,6 @@ export function sameAddress(visible, claim) {
 function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
   const seen = visibleFacts(html);
   const text = visibleText(html);
-  // The page's own words with spaces and marks removed: a claimed street address printed anywhere on the page
-  // (its header or footer included, which the labelled facts leave out) is the business's address, shown.
   const compactText = normalizeFact('address', text).replace(/ /g, '');
   const visiblePrices = text.match(/(?:[$₩€£]\s*\d[\d,.]*|\d[\d,.]*\s*원)/g) ?? [];
   const price = value => {
@@ -148,15 +135,10 @@ function schemaIssues(html, blocks, { siteAddresses = [] } = {}) {
         const values = claims.filter(value => typeof value === 'string' || typeof value === 'number');
         if (!actual.length) continue;
         if (key === 'price' && !seen.price.length && new Set(actual).size > 1) continue;
-        // A page that shows several addresses or phone numbers lists other places (partner lodgings, branches,
-        // venues, a branch's line): none of them is known to be the business's own, so a claim that matches none is
-        // unconfirmed, not contradicted (wonjokongju, 23rd batch: ten branch numbers on one store list).
         if ((key === 'address' || key === 'phone') && new Set(actual).size > 1) continue;
         const contradicts = values.length && values.every(value => {
           const claim = normalize(value);
           if (key === 'price' && !Number.isFinite(claim) || !claim && key !== 'price') return false;
-          // The business address shown on another page of the site (its footer, contact page) confirms the claim even
-          // where this page lists other addresses (branches, partners, venues).
           if (key === 'address' && siteAddresses.some(visible => visible.includes(claim) || claim.includes(visible))) return false;
           if (key === 'address' && shownStreet(node.address, compactText)) return false;
           if (key === 'address' && observations.some(visible => sameAddress(visible, value))) return false;
@@ -182,15 +164,12 @@ function landingPage(page, startUrl) {
     /(?:^|\/)(?:index|home|contact(?:-us)?|landing|pricing|book|booking|inquiry|문의|상담|예약)(?:\/|\.html?$|$)/i.test(path);
 }
 
-export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl }) {
+export function contentMetaChecks({ pages, engines, goals, enabled, only, startUrl, targetClass, intendedSiteUrl = null }) {
   const checks = [];
   const add = (...args) => { if (enabled(args[0])) checks.push(result(...args)); };
-  // An error page (404, 500) or a page that could not be read is reported once by http-status-ok; its title, meta and
-  // headings are the server's error template, not the owner's page.
+  const intendedOrigin = targetClass === 'preview' && intendedSiteUrl ? safeUrl(intendedSiteUrl)?.origin ?? null : null;
   const htmlPages = pages.filter(page => isHtml(page) && !page.fetch_failed && (page.status ?? 200) < 400);
   const titles = new Map(htmlPages.map(page => [page, titleText(page.html)]));
-  // Each document counts once however many addresses serve it, and a page visitors never read (it moves on at once)
-  // counts not at all: same-document.mjs settles both for every check that compares pages.
   const documents = documentKeys(pages);
   const occurrences = new Map();
   for (const [page, title] of titles) {
@@ -225,7 +204,6 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     add('meta-description-valid', page, descIssue ? 'fail' : 'pass', descIssue, descIssue && description ? { description } : null);
     if (engines.includes('naver') && enabled('naver-og-complete')) {
       const missing = ogRequired.filter(key => !meta[key]?.some(Boolean));
-      // mobile-viewport owns the viewport finding (it also knows separate m. sites); report it here only when that check is off.
       if (!enabled('mobile-viewport') && !meta.viewport?.some(Boolean)) missing.push('viewport');
       add('naver-og-complete', page, missing.length ? 'fail' : 'pass', missing.length ? 'naver_meta_missing' : null,
         missing.length ? { missing } : null);
@@ -234,7 +212,6 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
       const headings = headingOutline(html);
       const count = headings.filter(heading => heading.level === 1).length;
       const jump = headingSkip(headings);
-      // Several h1 elements are valid HTML and accepted by search engines; a page without one is the gap.
       const issue = count === 0 ? 'h1_count' : jump ? 'heading_level_skipped' : null;
       add('heading-h1-structure', page, issue ? 'fail' : 'pass', issue, issue ? { h1_count: count } : null);
     }
@@ -243,16 +220,21 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
       if (alternates.length) {
         const issues = [];
         let self = false;
+        const previewOrigin = safeUrl(url)?.origin ?? null;
         for (const link of alternates) {
           const href = safeUrl(link.url);
           const valid = validLanguage(link.hreflang);
           if (!valid) issues.push({ reason: 'hreflang_invalid_tag', ...link });
           const key = href && normalizeUrl(href);
-          const target = key && index.get(key);
+          const localHref = href && intendedOrigin && previewOrigin && href.origin === intendedOrigin
+            ? safeUrl(href.pathname + href.search, previewOrigin) : null;
+          const localKey = localHref && normalizeUrl(localHref);
+          const target = key && (index.get(key) ?? (localKey ? index.get(localKey) : undefined));
           if (!key || (target && (target.status >= 400 || target.error || target.fetch_failed))) {
             issues.push({ reason: 'hreflang_broken_href', ...link });
           }
-          if (valid && link.hreflang.toLowerCase() !== 'x-default' && key === normalizeUrl(url)) self = true;
+          if (valid && link.hreflang.toLowerCase() !== 'x-default' &&
+              (key === normalizeUrl(url) || (localKey && localKey === normalizeUrl(url)))) self = true;
         }
         if (!self) issues.push({ reason: 'hreflang_self_reference_missing' });
         add('hreflang-valid', page, issues.length ? 'fail' : 'pass', issues[0]?.reason, issues.length ? { issues } : null);
@@ -261,9 +243,6 @@ export function contentMetaChecks({ pages, engines, goals, enabled, only, startU
     if (enabled('jsonld-valid-truth')) {
       const blocks = jsonLdBlocks(html);
       if (blocks.length || only.includes('schema')) {
-        // A phone the page shows that no other page shows belongs to that page (a lawyer's direct line, a branch),
-        // not to the business the site-wide JSON-LD describes. Only a number shown site-wide, on the home or
-        // contact page, or beside the business's labelled name can contradict the JSON-LD telephone.
         const issues = schemaIssues(seenOf(page), blocks, { siteAddresses }).filter(issue => issue.field !== 'telephone' || landingPage(page, seed) ||
           visibleFacts(seenOf(page)).name.length > 0 ||
           issue.observed.some(value => (sitePhones.get(normalizeFact('phone', value)) ?? 0) >= sharedPhoneMin));

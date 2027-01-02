@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
-import { renderEvidenceHtml } from '../src/report/evidence-html.mjs';
+import { VIEWER_SCRIPT, renderReportHtml } from '../src/report/html.mjs';
 import { approvedVisualCrop } from '../src/report/visual-crops.mjs';
 
 function chunk(type, bytes) {
@@ -14,8 +15,31 @@ function chunk(type, bytes) {
   return Buffer.concat([header, bytes, check]);
 }
 
+function viewerHarness(html) {
+  const data = html.match(/<script id="optbrew-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.attributes = {}; this.className = ''; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
+    hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
+    addEventListener(name, action) { this.events[name] = action; }
+    focus() {}
+  }
+  const root = new Element('div');
+  const document = {
+    documentElement: new Element('html'),
+    createElement: name => new Element(name),
+    getElementById: name => name === 'optbrew-data' ? { textContent: data } : root,
+  };
+  runInNewContext(VIEWER_SCRIPT, { document, URL, navigator: { clipboard: { writeText: async () => {} } } });
+  const descendants = node => [node, ...node.children.flatMap(child => typeof child === 'object' && child ? descendants(child) : [])];
+  return { parsed: JSON.parse(data), nodes: () => descendants(root) };
+}
+
 const base = { run_id: 'fixture-run', target: { class: 'preview' },
-  diagnostic_evidence: { observations: [{ check_id: 'render-content-loss', page_index: 0, status: 'confirmed_issue' }] } };
+  diagnostic_evidence: { version: 1, observations: [{ check_id: 'render-content-loss', page_index: 0, status: 'confirmed_issue' }] } };
 const header = Buffer.from('00000002000000010802000000', 'hex');
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
   chunk('tEXt', Buffer.from('key\0mock-private-metadata')), chunk('IDAT', deflateSync(Buffer.from([0, 123, 45, 67, 123, 45, 67]))),
@@ -23,21 +47,33 @@ const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR',
 const proof = { approved: true, private_pixels_reviewed: true, run_id: 'fixture-run', phase: 'before',
   environment: 'preview', check_id: 'render-content-loss', page_index: 0,
   width: 2, height: 1, original_sha256: createHash('sha256').update(png).digest('hex') };
-test('a reviewed crop of the exact observed issue can appear offline without source metadata', () => {
-  const html = renderEvidenceHtml(base, { visuals: [{ bytes: png, proof }] });
-  const image = /src="data:image\/png;base64,([^"]+)"/.exec(html);
-  assert.ok(image);
-  assert.doesNotMatch(Buffer.from(image[1], 'base64').toString('latin1'), /mock-private-metadata|tEXt/);
-  assert.match(html, /Before/);
-  assert.doesNotMatch(html, /<script|https?:\/\//);
+
+test('a reviewed crop of the exact observed issue renders inside report.html without source metadata or evidence.html', () => {
+  const html = renderReportHtml(base, { visuals: [{ bytes: png, proof }], lang: 'en' });
+  assert.doesNotMatch(html, /evidence\.html/);
+  const view = viewerHarness(html);
+  assert.equal(view.parsed.visualCrops.length, 1);
+  assert.equal(view.parsed.report.visualCrops, undefined);
+  assert.doesNotMatch(Buffer.from(view.parsed.visualCrops[0].png, 'base64').toString('latin1'), /mock-private-metadata|tEXt/);
+  const img = view.nodes().find(node => node.tag === 'img' && node.className === 'evidence-img');
+  assert.ok(img);
+  assert.match(img.src, /^data:image\/png;base64,/);
+  const figcaption = view.nodes().find(node => node.tag === 'figcaption');
+  assert.equal(figcaption?.textContent, 'Before');
 });
+
 test('absent review, changed bytes or unpaired observation never add an image', () => {
   for (const bad of [
     { bytes: png, proof: { ...proof, private_pixels_reviewed: false } },
     { bytes: Buffer.concat([png, Buffer.from('extra')]), proof },
     { bytes: png, proof: { ...proof, page_index: 1 } },
     { bytes: png, proof: { ...proof, environment: 'production' } },
-  ]) assert.doesNotMatch(renderEvidenceHtml(base, { visuals: [bad] }), /<img/);
+  ]) {
+    const html = renderReportHtml(base, { visuals: [bad], lang: 'en' });
+    const view = viewerHarness(html);
+    assert.deepEqual(view.parsed.visualCrops, []);
+    assert.equal(view.nodes().some(node => node.tag === 'img'), false);
+  }
 });
 
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -128,12 +164,11 @@ test('missing, null, mismatched, duplicate or ambiguous evidence fails closed wi
     [context.observations[0], context.observations[0]], [context.observations[0], { ...context.observations[0], status: 'pass' }]]) {
     assert.equal(crop(bytes, {}, { ...context, observations }), null);
   }
-  assert.doesNotMatch(renderEvidenceHtml(base, { visuals: [null] }), /<img/);
-  assert.doesNotMatch(renderEvidenceHtml({ ...base, diagnostic_evidence: { observations: [null] } }, { visuals: [{ bytes: png, proof }] }), /<img/);
+  assert.equal(viewerHarness(renderReportHtml(base, { visuals: [null], lang: 'en' })).nodes().some(node => node.tag === 'img'), false);
+  assert.equal(viewerHarness(renderReportHtml({ ...base, diagnostic_evidence: { version: 1, observations: [null] } }, { visuals: [{ bytes: png, proof }], lang: 'en' })).nodes().some(node => node.tag === 'img'), false);
 });
 
 test('canonical opaque RGB output preserves pixels across every PNG filter and strips text metadata', () => {
-  // Each row has identical RGB pixels. Filter choice should not alter the canonical image.
   const rows = Buffer.from([
     0, 10, 20, 30, 40, 50, 60,
     1, 10, 20, 30, 30, 30, 30,

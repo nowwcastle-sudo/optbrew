@@ -1,11 +1,11 @@
 # Terms of Service — optbrew
 
-Last updated: 2026-12-11
+Last updated: 2027-01-01
 
 By installing or using **optbrew**, you agree to the following terms:
 
-## 1. Open-Source License & Warranty
-optbrew is licensed under the MIT License (see [LICENSE](LICENSE)). The software is provided "AS IS", without warranty of any kind, express or implied, including fitness for a particular purpose or non-infringement.
+## 1. Non-Commercial License & Warranty
+optbrew is licensed under the MIT Non-Commercial License (`MIT-NC`, see [LICENSE](LICENSE)). Free use is permitted for personal, educational, research, and non-commercial purposes; commercial use or paid service hosting requires prior written permission. The software is provided "AS IS", without warranty of any kind, express or implied, including fitness for a particular purpose or non-infringement.
 
 ## 2. Authorized Use
 - You are solely responsible for ensuring that you own or have authorization to audit any website, preview environment, or local repository you target with optbrew.

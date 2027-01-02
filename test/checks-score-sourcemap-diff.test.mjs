@@ -190,7 +190,7 @@ test('content checks cover duplicates, repeated words, Naver tags, headings, hre
       '<p>Address: 100 Main Street</p><p>Price: $35</p><script type=application/ld+json>' +
       '{"@type":"Dentist","name":"Bravo Cafe","telephone":"02-4321-8765","address":{"streetAddress":"33 Side Street"},"price":"70"}</script>'),
   ];
-  assert.equal(Object.keys(CHECK_CATALOG).length, 31);
+  assert.equal(Object.keys(CHECK_CATALOG).length, 34);
   const audit = await runAllChecks({ pages, config: defaults });
   assert.equal(find(audit, 'title-present-unique', '/').reason, 'title_duplicate');
   assert.equal(find(audit, 'title-present-unique', '/repeated').reason, 'title_word_repeated');
@@ -922,4 +922,35 @@ test('text a script draws inside main reaches the AI, but the drawn menu does no
   assert.match(text, /보호자 휴대전화번호/);
   assert.match(text, /90일 뒤 지웁니다/);
   assert.doesNotMatch(text, /메뉴 홈/);
+});
+
+test('Source Map maps Sitebrew global site-model.json and design/ templates while ignoring .sitebrew cache', async t => {
+  const root = await scratch(t);
+  const project = join(root, 'sitebrew-site');
+  await mkdir(join(project, 'lib'), { recursive: true });
+  await mkdir(join(project, 'design', 'a'), { recursive: true });
+  await mkdir(join(project, '.sitebrew', 'static-preview'), { recursive: true });
+  await writeFile(join(project, 'lib', 'site-model.json'), '{"title":"Global Site Model Title"}');
+  await writeFile(join(project, 'design', 'a', 'index.html'), '<title>Design Candidate Title</title>');
+  await writeFile(join(project, '.sitebrew', 'static-preview', 'index.html'), '<title>Global Site Model Title</title>');
+
+  const pages = ['/', '/services', '/contact'].map(path => page(path, '<title>Global Site Model Title</title>'));
+  const clusters = [
+    { check_id: 'title-present-unique', affected_urls: pages.map(p => p.url), evidence: [{ title: 'Global Site Model Title' }] },
+    { check_id: 'meta-description-valid', affected_urls: [pages[0].url, pages[1].url], evidence: [{ description: 'Design Candidate Title' }] },
+  ];
+  const mapped = enrichSourceMap({
+    repoDir: project,
+    clusters,
+    pages,
+    config: { ...defaults, targetClass: 'preview', staticPreview: true, cwd: project, dir: join(project, '.sitebrew', 'static-preview') },
+  });
+  assert.equal(mapped.clusters[0].fix_spec.layer, 'global');
+  assert.deepEqual(mapped.clusters[0].fix_spec.candidate_files[0], {
+    path: 'lib/site-model.json', line: 1, confidence: 'exact',
+  });
+  assert.ok(!mapped.clusters[0].fix_spec.candidate_files.some(file => file.path.startsWith('.sitebrew/')));
+  assert.equal(mapped.clusters[0].fix_spec.verify_cmd, 'optbrew preview --dir .sitebrew/static-preview --static-preview --only technical');
+  assert.equal(mapped.clusters[1].fix_spec.layer, 'template');
+  assert.equal(mapped.clusters[1].fix_spec.candidate_files[0].path, 'design/a/index.html');
 });

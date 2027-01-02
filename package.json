@@ -1,9 +1,9 @@
 {
   "name": "optbrew",
-  "version": "1.3.0",
+  "version": "1.4.1",
   "type": "module",
   "description": "Website readiness, customer journeys, and performance audit CLI and skill",
-  "license": "MIT",
+  "license": "LicenseRef-MIT-NC",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nowwcastle-sudo/optbrew.git"
@@ -35,6 +35,8 @@
     "skills/optbrew/",
     "skills/.claude-plugin/",
     "skills/README.md",
+    "hooks.json",
+    "hooks/",
     "plugin.json",
     ".codex-plugin/",
     ".claude-plugin/",
@@ -42,7 +44,6 @@
     "README.md",
     "README.ko.md",
     "AGENT_INSTALL.md",
-    "CHANGELOG.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "PRIVACY.md",

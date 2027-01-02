@@ -1,7 +1,3 @@
-// Who a site's structured data can name as its owner: a Person, an Organization, or any of the Organization's kinds in
-// schema.org (LocalBusiness and its Bakery, Restaurant, Dentist, ...). A name pattern missed the kinds whose names do not
-// end in Business or Store: suede, 22nd batch, is a Bakery whose sameAs already listed its channels.
-// From https://schema.org/version/latest/schemaorg-current-https-types.csv (Organization and every type below it), 2026-12.
 const ORGANIZATION_TYPES = new Set([
   'AccountingService', 'AdultEntertainment', 'Airline', 'AmusementPark', 'AnimalShelter', 'ArchiveOrganization',
   'ArtGallery', 'Attorney', 'Audiology', 'AutoBodyShop', 'AutoDealer', 'AutoPartsStore', 'AutoRental', 'AutoRepair',
@@ -36,6 +32,5 @@ const ORGANIZATION_TYPES = new Set([
 
 const bare = type => String(type ?? '').split(/[/#:]/).at(-1);
 
-// A type of the site's own vocabulary named like one (MyStore, LocalBusiness-like names) is read the same way.
 export const ownerType = type => bare(type) === 'Person' || ORGANIZATION_TYPES.has(bare(type)) ||
   /(?:Business|Store|Organization)$/.test(bare(type));

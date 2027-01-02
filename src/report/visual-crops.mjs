@@ -27,9 +27,6 @@ function paeth(a, b, c) {
   return da <= db && da <= dc ? a : db <= dc ? b : c;
 }
 
-// Decode to the actual opaque RGB pixels, using a single canonical filter (None).
-// Rewriting both filter choices and zlib bytes prevents preserving unreviewed
-// compression data while retaining the same decoded pixels.
 function canonicalScanlines(filtered, stride, height) {
   const output = Buffer.alloc(stride * height);
   for (let row = 0; row < height; row++) {
@@ -49,13 +46,6 @@ function canonicalScanlines(filtered, stride, height) {
   return output;
 }
 
-/**
- * Receives a human-reviewed crop from the trusted visual review path. This cannot
- * determine whether pixels disclose personal data; without that separate attestation
- * no image is returned. Only an 8-bit, noninterlaced, opaque RGB PNG with no ambiguous
- * rendering metadata is accepted. Unsupported crops require re-export and a new review
- * of the resulting bytes, not reuse of the old approval.
- */
 export function approvedVisualCrop(input, context) {
   if (!record(input) || !record(context) || !record(input.proof)) return null;
   const { bytes, proof } = input;
@@ -83,7 +73,6 @@ export function approvedVisualCrop(input, context) {
     const end = offset + 12 + size;
     if (end > bytes.length) return null;
     const name = bytes.subarray(offset + 4, offset + 8);
-    // Buffer's ASCII decoder masks the high bit, so validate raw bytes instead.
     if (!name.every(letter) || !upper(name[2]) ||
         crc32(bytes.subarray(offset + 4, end - 4)) !== bytes.readUInt32BE(end - 4)) return null;
     const type = name.toString('ascii');
@@ -104,9 +93,6 @@ export function approvedVisualCrop(input, context) {
       finished = true;
       break;
     } else {
-      // Text and time cannot affect appearance and are discarded. Reject every
-      // other extension rather than stripping unknown color, alpha, orientation,
-      // palette, animation, pixel-aspect or rendering semantics.
       if (type === 'tIME') {
         if (hasTime || size !== 7) return null;
         hasTime = true;

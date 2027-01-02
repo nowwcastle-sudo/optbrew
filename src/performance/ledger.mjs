@@ -35,7 +35,7 @@ function timeZone(value) {
   catch { return null; }
 }
 
-export function normalizeMetricRow(input) {
+function normalizeMetricRow(input) {
   if (input == null || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !FIELDS.has(key))) {
     throw new TypeError('Unexpected aggregate fields');
   }
@@ -105,7 +105,6 @@ export function buildMetricLedger(rows) {
   });
 }
 
-/** A GA4 total does not establish the historical event set or counting method. */
 export const metricIsReferenceOnly = metric => metric === 'analytics_key_events';
 
 export function comparableMetricWindows(before, after) {
@@ -116,4 +115,17 @@ export function comparableMetricWindows(before, after) {
     if (a.state !== 'complete' || b.state !== 'complete' || identity(a, false) !== identity(b, false)) return false;
     return date(b.start) - date(a.end) === DAY && date(b.end) - date(b.start) === date(a.end) - date(a.start);
   } catch { return false; }
+}
+
+export function importAggregateMetrics(content) {
+  if (typeof content !== 'string' || Buffer.byteLength(content) > 1_000_000) throw new TypeError('Aggregate file exceeds limits');
+  const packet = JSON.parse(content.replace(/^\uFEFF/, ''));
+  if (packet?.version !== 1 || !Array.isArray(packet.rows) || packet.rows.length > 10_000 ||
+      Object.keys(packet).some(key => !['version', 'rows'].includes(key))) throw new TypeError('Invalid aggregate file schema');
+  return packet.rows.map(row => {
+    if (!row || typeof row !== 'object' || Object.hasOwn(row, 'source')) {
+      throw new TypeError('The file source is assigned at import');
+    }
+    return normalizeMetricRow({ ...row, source: 'operator_file' });
+  });
 }

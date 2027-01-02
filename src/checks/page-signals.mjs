@@ -4,9 +4,6 @@ import { schemaNodes } from './facts-sieve.mjs';
 import { isHtml, pageUrl, result, safeUrl } from './crawl-index.mjs';
 import { validLanguage } from './content-meta.mjs';
 
-// Page signals that search engines and AI answer engines read directly from the markup:
-// whether a passage may be quoted, whether dated content says when it changed, and whether the page
-// is usable on a phone, served securely and labelled with its language.
 
 const snippetAgents = ['robots', 'googlebot', 'yeti'];
 
@@ -27,8 +24,6 @@ export function snippetDirectives(page) {
 const ARTICLE_TYPES = new Set(['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'Report', 'ScholarlyArticle']);
 const isoDate = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
-// An article node whose address names another page (a newspaper story the page cites, or one entry of a list of posts
-// that each carry their own dates) is not this page's article: its dates are that page's business.
 const samePage = (a, b) => {
   const key = value => { const url = new URL(value); return url.host.replace(/^www\./, '') + url.pathname.replace(/\/(?:index\.\w+)?$/, '') + url.search; };
   try { return key(a) === key(b); } catch { return true; }
@@ -75,17 +70,13 @@ const hiddenImage = attrs => Object.hasOwn(attrs, 'hidden') || attrs['aria-hidde
   /(?:^|\s)(?:presentation|none)(?:\s|$)/i.test(attrs.role ?? '') ||
   /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '') ||
   (Number(attrs.width) > 0 && Number(attrs.width) <= 2) || (Number(attrs.height) > 0 && Number(attrs.height) <= 2) ||
-  // <img id="sendImage" src="">: a slot a script fills later, with no picture of its own yet.
   !['src', 'data-src', 'srcset', 'data-srcset'].some(name => attrs[name]?.trim());
 
 export function imagesWithoutAlt(html) {
-  // alt="" marks a decorative image on purpose; only a missing attribute leaves the image unnamed.
   return htmlElements(html, 'img').filter(attrs => !hiddenImage(attrs) && !Object.hasOwn(attrs, 'alt'))
     .map(attrs => attrs.src ?? attrs['data-src'] ?? attrs.srcset ?? '').filter((src, i, all) => all.indexOf(src) === i);
 }
 
-// A desktop page that hands phones to a separate m. site carries no viewport of its own. Google reads such a pair only
-// when the desktop page names its mobile twin with <link rel="alternate" media="...">.
 function mobileTwin(html, url) {
   const declared = htmlElements(html, 'link').find(attrs => /(?:^|\s)alternate(?:\s|$)/i.test(attrs.rel ?? '') &&
     /max-width|handheld/i.test(attrs.media ?? '') && attrs.href);
@@ -143,15 +134,12 @@ export function languageIssue(html) {
   const letters = text.match(/[\p{L}]/gu)?.length ?? 0;
   const hangul = text.match(/\p{Script=Hangul}/gu)?.length ?? 0;
   const primary = lang.toLowerCase().split('-')[0];
-  // Only a page that is plainly Korean but declared otherwise, or the reverse, is a mismatch.
   if (letters >= 200 && hangul / letters >= 0.6 && primary !== 'ko') return { reason: 'html_lang_mismatch', lang, detected: 'ko' };
   if (letters >= 200 && hangul / letters < 0.02 && primary === 'ko') return { reason: 'html_lang_mismatch', lang, detected: 'not_ko',
     ...(pageLanguage(text) ? { language: pageLanguage(text) } : {}) };
   return null;
 }
 
-// The language a page's own text is plainly written in, by its letters, for a pasteable <html lang> example:
-// Korean, Japanese (kana), Chinese (Han without kana) or English (Latin). null when the text says too little.
 function pageLanguage(text) {
   const letters = text.match(/\p{L}/gu)?.length ?? 0;
   if (letters < 200) return null;
@@ -170,17 +158,13 @@ export function sitemapLastmodIssue(sitemaps = []) {
   const dated = stats.reduce((sum, row) => sum + row.dated, 0);
   const distinct = Math.max(0, ...stats.map(row => row.distinct));
   if (dated / urls < 0.5) return { status: 'fail', reason: 'sitemap_lastmod_missing', urls, dated };
-  // Every URL stamped with one time is usually the build time, which tells crawlers nothing.
   if (dated >= 5 && distinct === 1 && stats.every(row => row.distinct <= 1)) {
     return { status: 'fail', reason: 'sitemap_lastmod_identical', urls, dated };
   }
   return { status: 'pass', urls, dated };
 }
 
-// Channels Naver reads as a site's own (searchadvisor.naver.com/guide/structured-data-channel, Dec 2026):
-// it shows them beside the site in search when the home page lists them in Organization or Person sameAs.
 const NAVER_CHANNELS = /^(?:(?:m\.)?blog\.naver\.com|(?:m\.)?smartstore\.naver\.com|kin\.naver\.com|chzzk\.naver\.com|clip\.naver\.com|(?:www\.)?daangn\.com|(?:www\.)?threads\.(?:net|com)|(?:www\.)?instagram\.com|(?:www\.|m\.)?youtube\.com|story\.kakao\.com|pf\.kakao\.com|[a-z0-9-]+\.tistory\.com|(?:www\.)?tiktok\.com|(?:www\.|m\.)?facebook\.com|(?:www\.)?(?:x|twitter)\.com)$/i;
-// Share buttons, single posts and videos point at a channel's content, not at the channel itself.
 const NOT_A_PROFILE = /share|sharer|intent|\/p\/|\/reels?\/|\/status\/|\/watch|\/shorts\/|\/video\/|\/posts?\/|\/hashtag\/|\/explore\/|\/\d{6,}/i;
 
 function channelUrl(raw) {
@@ -190,7 +174,6 @@ function channelUrl(raw) {
   return url.hostname.replace(/^(?:www|m)\./i, '') + url.pathname.replace(/\/+$/, '');
 }
 
-// The home page links to the owner's channels but does not list them where Naver looks for them.
 export function naverChannelIssue(html, base) {
   const linked = new Map();
   for (const anchor of anchorTexts(html, base)) {
@@ -224,8 +207,6 @@ export function pageSignalChecks({ pages, sitemaps, enabled, now }) {
       checks.push(result('sitemap-lastmod', first, status, reason, status === 'fail' ? evidence : null));
     }
   }
-  // Naver reads the channel list from the site's root page only: the start page, when it is the home page
-  // or where the home page sends visitors (/kr/, /ko).
   const root = first && (first.depth ?? 0) === 0 &&
     (safeUrl(pageUrl(first))?.pathname ?? '/x/y').split('/').filter(Boolean).length <= 1 ? first : null;
   if (root && enabled('naver-channels-marked')) {

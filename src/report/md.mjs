@@ -9,15 +9,12 @@ import { messages as ko } from '../i18n/ko.mjs';
 import { aiReviewFailureNote, renderSkippedNote } from './terminal.mjs';
 
 const dictionary = lang => lang === 'ko' ? ko : en;
-// Backslash escapes keep Markdown syntax and raw HTML inert while the text stays readable in a plain
-// editor. Entities remain only where a GFM autolink (scheme, www., e-mail) would otherwise form.
 const literal = value => String(value ?? '').replace(/\s+/gu, ' ')
   .replace(/[\\`*_{}\[\]()<>#+!|~&"]/g, char => '\\' + char)
   .replace(/:(?=\/\/)/g, '&#58;').replace(/(^|[^\p{L}\p{N}])(www)\./giu, '$1$2&#46;').replace(/@/g, '&#64;');
 function code(value) {
   const text = String(value ?? '').replace(/\s+/gu, ' ');
   const fence = '`'.repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length)));
-  // Pad only when the text starts or ends with a backtick; otherwise the spaces show in plain-text readers.
   const pad = /^`|`$/.test(text) ? ' ' : '';
   return fence + pad + text + pad + fence;
 }
@@ -29,31 +26,23 @@ function route(value, report) {
     const url = new URL(value);
     if (report.target.preview_source === 'static_files' && ['static-preview.invalid','127.0.0.1','localhost'].includes(url.hostname))
       return code(url.pathname);
-    // Keep unsafe or unexpected URLs in the existing literal encoder.
     if (/^https?:$/.test(url.protocol) && !url.username && !url.password && !/[<>\[\]!`"\s]/u.test(value)) return code(value);
   } catch {}
   return literal(value);
 }
 const checkTitle = (fix,m) => Object.hasOwn(m.checks,fix.check_id) ? m.checks[fix.check_id][0] : literal(fix.check_id);
-// A report may be supplied by the caller, so do not trust a summary unless it exactly matches our dictionary.
 const checkSummary = (fix,m,lang) => Object.hasOwn(m.checks,fix.check_id) && fix['summary_'+lang] === m.checks[fix.check_id][1]
   ? m.checks[fix.check_id][1] : literal(fix['summary_'+lang]);
 function pageMap(report,lang) {
   if (!report.pages?.length) return [];
   const ko = lang === 'ko';
   return ['## ' + (ko ? '페이지 번호와 주소 대조표' : 'Page number and address map'), '',
-    ko ? '같은 폴더의 공유용 evidence.html에 표시되는 페이지 번호와 일치합니다. 이 표에는 비공개 주소가 포함될 수 있습니다.' :
-    'These page numbers match evidence.html from this same audit folder. This private map can contain site addresses.', '',
+    ko ? '각 페이지 번호에 해당하는 주소입니다. 이 표에는 비공개 주소가 포함될 수 있습니다.' :
+    'Page numbers and their corresponding addresses. This private map can contain site addresses.', '',
     ...report.pages.map((page,i) => '- ' + (ko?'페이지 ':'Page ') + (i+1) + ' — ' + route(page.url,report)), ''];
 }
-function scoreExplanation(lang) {
-  return lang === 'ko'
-    ? '검사 점수는 확인한 규칙에 대한 100점 만점의 가중 점수입니다. 확인 범위는 검사 대상 중 평가한 항목의 비율입니다. 둘 다 고객 비율, 매출, 전환율이 아닙니다.'
-    : 'Scores describe measured checks, not sales, conversion rates or customer satisfaction. The diagnostic score is a weighted score out of 100; coverage is the percentage of applicable checks assessed, not a customer percentage.';
-}
-const ownerBusinessNote = lang => lang === 'ko'
-  ? '실제 문의·예약·주문·매출 성과는 이 진단 점수로 알 수 없습니다. 운영 기록을 별도로 확인해야 합니다.'
-  : 'Actual inquiries, bookings, orders and sales are not established by the audit score. Review verified business records separately.';
+const scoreExplanation = m => m.md.scoreExplanation;
+const ownerBusinessNote = m => m.md.ownerBusinessNote;
 
 
 function citationLines(c, lang) {
@@ -84,7 +73,6 @@ export function renderCompareMarkdown(comparison, { lang } = {}) {
     comparison.varied_checks.map(check => m.checks?.[check]?.[0] ?? check).join(', '));
   if (comparison.escalations?.length) lines.push('- ' + m.escalation_count + ' · ' + comparison.escalations.length);
   const url = value => /^https?:\/\/[^\s<>`"\[\]!]+$/.test(String(value)) ? code(value) : literal(value);
-  // Counted in problems, like the terminal; the page-group keys stay in compare.json.
   const changes = problemChanges(comparison);
   const named = check => '- ' + (check && m.checks?.[check] ? m.checks[check][0] : literal(check));
   for (const [key, rows] of [['resolved_clusters', changes.fixed], ['new_clusters', changes.added], ['persisting_clusters', changes.left], ['common_urls', comparison.common_urls]]) {
@@ -113,35 +101,30 @@ function customerPaths(report, lang) {
   return [...lines, ''];
 }
 
-// The sentence the AI quoted and why, with the page as a link-safe route.
 function mdEvidence(row, report, lang) {
   const ko = lang === 'ko';
   return (row.quote ? (ko ? 'AI가 찾은 문장: 「' : 'Sentence the AI found: "') + literal(row.quote) + (ko ? '」' : '"') + ' · ' : '') +
     route(row.url, report) + (row.reason ? (ko ? ' · 이유: ' : ' · Why: ') + literal(row.reason) : '');
 }
 
-function readinessLine(state, lang, problemCount = 0, urgentCount = 0) {
+function readinessLine(state, lang, m, problemCount = 0, urgentCount = 0) {
   if (state === 'ready' && urgentCount) return lang === 'ko' ? '기술 항목에는 급한 문제가 없지만, 기술 점수 밖 검사(AI 내용 검사 등)에서 급한 문제 ' + urgentCount + '가지를 찾았습니다. 아래 목록 위쪽부터 보세요.' :
     'The technical checks have no urgent problem, but checks outside the technical score (such as the AI content review) found ' + urgentCount + '. Start at the top of the list below.';
   if (state === 'ready' && problemCount) return lang === 'ko' ? '「매우 급함」·「급함」 문제는 없습니다. 아래 「보통」 문제는 시간 날 때 고치면 좋습니다.' :
     'No urgent or important problem. The improvements below are worth doing when there is time.';
-  const ko = { ready: '이번에 본 페이지는 기술 기준을 모두 충족했습니다.', needs_work: '고치면 좋은 항목이 있습니다. 아래 목록의 위쪽부터 보세요. 할 일 목록은 fixes.md에 있습니다.',
-    blocked: '검색 노출을 막을 수 있는 긴급 문제(P0)가 있거나, 확인하지 못한 항목이 많아 판단을 보류했습니다. 긴급 항목부터 보세요.' };
-  const en = { ready: 'The checked pages meet the technical criteria.', needs_work: 'Some items are worth fixing. Start at the top of the list below; the to-do list is fixes.md.',
-    blocked: 'An urgent problem (P0) can keep pages out of search, or too much was unchecked to judge. Start with the urgent items.' };
-  return (lang === 'ko' ? ko : en)[state] ?? '';
+  return m.md.readiness[state] ?? '';
 }
 
 export function renderReportMarkdown(report, { lang = report.target.lang } = {}) {
   const m = dictionary(lang);
   const staticFiles = report.target.preview_source === 'static_files';
   const problems = problemsOf(report);
-  const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(lang), '',
+  const lines = ['# ' + m.report, '', staticFiles ? (lang === 'ko' ? '로컬 정적 빌드 (실제 사이트 주소 아님)' : 'Local static build (not a live website address)') : route(report.target.url,report), '', ownerBusinessNote(m), '',
     ...(report.entry_gate ? ['> **' + entryGateNote(report.entry_gate, lang) + '**', ''] : []),
     ...(partialRunNote(report, lang) ? ['> ' + partialRunNote(report, lang), ''] : []),
     ...(report.entry_gate ? ['## ' + m.readiness + ' · ' + gateStatus(report.entry_gate, lang), '', ...gateNextSteps(report.entry_gate, report.entry_gate.url ?? report.target.url, lang).map(line => '- ' + line), '',
       lang === 'ko' ? '그 첫 화면을 검사한 원자료(그 화면의 점수 포함)는 기록용으로 report.json에만 남겼습니다. 사이트 점수가 아니니 쓰지 마세요.' : 'The raw record of that first screen (its score included) is kept in report.json for the record only; it is not the site score.', ''] :
-      ['## ' + m.readiness + ' · ' + readinessText(report, lang, m), '', readinessLine(report.ship_readiness, lang, problems.length, problems.filter(isUrgent).length), ''])];
+      ['## ' + m.readiness + ' · ' + readinessText(report, lang, m), '', readinessLine(report.ship_readiness, lang, m, problems.length, problems.filter(isUrgent).length), ''])];
   if (report.entry_gate) return finish(lines);
   if (report.target.preview_source === 'static_files') lines.push(lang === 'ko' ? '로컬 파일만 검사했습니다. 경로·상태는 파일 검사 결과입니다. 실제 접속, 화면 동작, 속도, 검색 노출 및 전환은 미확인입니다.' : 'Static files only: synthetic route/status; live HTTP, browser, CWV, indexing and conversion unverified.', '');
   const handoff = report.sitebrew_handoff;
@@ -159,7 +142,7 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
     lines.push('- **' + checkTitle(problem,m) + '** — ' + m.severities[problem.severity] + ' (' + (lang==='ko' ? m.affected + ' ' + problem.affected_urls.length + '개' : problem.affected_urls.length + ' affected pages') + ')');
   }
   if (!problems.length) lines.push(m.noFindings);
-  lines.push('', '## ' + m.planes, '', scoreExplanation(lang), '');
+  lines.push('', '## ' + m.planes, '', scoreExplanation(m), '');
   if (report.render?.lab_cwv) {
     const { lcp_ms, cls } = report.render.lab_cwv;
     const lcpGrade = lcp_ms == null ? m.unknown : lcp_ms <= 2500 ? m.grades.lcpGood : lcp_ms <= 4000 ? m.grades.lcpWarn : m.grades.lcpPoor;
@@ -228,7 +211,9 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
       if (field != null && observed != null && expected != null) detail = field + ': ' + observed + ' != ' + expected;
       else if (rawChars != null && renderedChars != null) detail = rawChars + ' -> ' + renderedChars;
       const note = row.review_note && m.reviewNotes?.[row.review_note];
-      lines.push('- ' + knownText(m.reasons,row.reason) + ' · ' + route(row.url,report) + (detail ? ' · ' + literal(detail) : '') + (note ? ' · ' + note + (row.review_why ? ': ' + literal(row.review_why) : '') : ''));
+      const why = typeof row.review_why === 'string' ? row.review_why.trim() : '';
+      const label = row.reason ? knownText(m.reasons, row.reason) : checkTitle(row, m);
+      lines.push('- ' + label + ' · ' + route(row.url, report) + (detail ? ' · ' + literal(detail) : '') + (note ? ' · ' + note + (why ? ': ' + literal(why) : '') : why ? ' · ' + literal(why) : ''));
     }
   }
   if (report.competitor) {
@@ -269,7 +254,6 @@ export function renderReportMarkdown(report, { lang = report.target.lang } = {})
   return finish(lines);
 }
 
-// Beside each page, the Open Graph tags that page lacks when pages lack different ones.
 const ogNote = (problem, url, ko) => problem.missing_by_url?.[url] ? (ko ? ' · 빠진 태그: ' : ' · missing: ') + problem.missing_by_url[url].join(', ') : '';
 
 export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) {
@@ -311,7 +295,6 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
         '  - ' + code(path + ':' + line) + ' · ' + knownText(m.confidences,confidence)));
     }
     lines.push('- ' + (ko ? '고친 뒤 이 문제만 다시 확인' : 'Recheck after fixing') + ' · ' + code(problem.fix_spec.verify_cmd));
-    // Fix record ids (fix-1, fix-6, ...) are for agents and compare.json; one problem can have several.
     lines.push('- ' + (ko ? '참고 번호' : 'Reference ids') + ' · ' + problem.fixes.map(fix => code(fix.id)).join(', ') + ' · ' + code(problem.check_id), '');
   }
   if (!problems.length) lines.push(m.noFindings);
@@ -324,7 +307,6 @@ export function renderFixesMarkdown(report, { lang = report.target.lang } = {}) 
     for (const { row, urls, units } of polish.slice(0, 30)) {
       const also = urls.length > 1 ? (ko ? ' · 같은 문장이 ' + urls.length + '쪽에 있음: ' : ' · Same sentence on ' + urls.length + ' pages: ') +
         urls.slice(1, 6).map(url => route(url, report)).join(', ') + (urls.length > 6 ? ' …' : '') : '';
-      // One sentence caught by two checks is one place with both reasons.
       const shown = units.length > 1 ? { ...row, reason: units.map(unit => (ko ? '「' : '"') + (m.checks[unit.unit_id]?.[0] ?? unit.unit_id) + (ko ? '」 ' : '" ') + (unit.reason ?? '')).join(' / ') } : row;
       lines.push('- **' + units.map(unit => unitName(unit.unit_id)).join(' · ') + '** · ' + mdEvidence(shown, report, lang) + also);
     }

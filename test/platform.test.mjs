@@ -28,8 +28,3 @@ test('steps come from the builder for mapped checks, a help pointer otherwise, a
   assert.equal(platformSteps(cafe24, 'conversion-routes-present', 'ko'), null);
   assert.equal(platformSteps(null, 'meta-description-valid', 'ko'), null);
 });
-
-test('PDF output reports a missing browser instead of failing the audit', { skip: process.platform === 'darwin' }, async () => {
-  const { writeReportPdf } = await import('../src/report/pdf.mjs');
-  assert.deepEqual(await writeReportPdf('/nonexistent', { env: { PATH: '', ProgramFiles: 'Z:\\none', 'ProgramFiles(x86)': 'Z:\\none' } }), { path: null, reason: 'chrome_not_found' });
-});
